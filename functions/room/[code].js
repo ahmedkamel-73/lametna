@@ -1,45 +1,52 @@
-const rooms = globalThis.__lamtna_rooms || (globalThis.__lamtna_rooms = new Map());
+export async function onRequest(context) {
+  const db = context.env.LAMTNA_DB;
+  const code = context.params.code;
+  
+  if (!db) {
+    return new Response(JSON.stringify({ error: "Database not bound" }), { status: 500 });
+  }
 
-function getRoom(code) {
-  if (!rooms.has(code)) rooms.set(code, new Set());
-  return rooms.get(code);
-}
-function broadcast(roomCode, data, except) {
-  const clients = rooms.get(roomCode);
-  if (!clients) return;
-  const msg = JSON.stringify(data);
-  for (const ws of clients) {
-    if (ws !== except) {
-      try { ws.send(msg); } catch {}
-    }
-  }
-}
-export async function onRequest({ request, params }) {
-  const code = (params.code || '').toUpperCase();
-  if (!code) return new Response('need code', { status: 400 });
-  if (request.headers.get('Upgrade') !== 'websocket') {
-    return new Response('Expected websocket', { status: 426 });
-  }
-  const pair = new WebSocketPair();
-  const [client, server] = Object.values(pair);
-  server.accept();
-  const room = getRoom(code);
-  room.add(server);
-  broadcast(code, { type: 'user-joined', count: room.size }, server);
-  server.addEventListener('message', e => {
+  const url = new URL(context.request.url);
+
+  // جلب المنشورات
+  if (context.request.method === "GET") {
     try {
-      const data = JSON.parse(e.data);
-      broadcast(code, data, server);
-    } catch {
-      broadcast(code, { type: 'raw', data: e.data }, server);
+      const { results } = await db.prepare(
+        "SELECT data FROM wall WHERE id LIKE ? ORDER BY created_at DESC"
+      ).bind(`${code}:%`).all();
+      
+      const posts = results.map(r => {
+        try { return JSON.parse(r.data); } catch { return null; }
+      }).filter(Boolean);
+
+      return new Response(JSON.stringify(posts), {
+        headers: { "Content-Type": "application/json" }
+      });
+    } catch (e) {
+      return new Response(JSON.stringify([]), {
+        headers: { "Content-Type": "application/json" }
+      });
     }
-  });
-  const close = () => {
-    room.delete(server);
-    broadcast(code, { type: 'user-left', count: room.size });
-    if (room.size === 0) rooms.delete(code);
-  };
-  server.addEventListener('close', close);
-  server.addEventListener('error', close);
-  return new Response(null, { status: 101, webSocket: client });
+  }
+
+  // نشر منشور جديد
+  if (context.request.method === "POST") {
+    try {
+      const body = await context.request.json();
+      const id = `${code}:${Date.now()}:${Math.random().toString(36).slice(2,8)}`;
+      const data = JSON.stringify(body);
+      
+      await db.prepare(
+        "INSERT INTO wall (id, data, created_at) VALUES (?, ?, ?)"
+      ).bind(id, data, Date.now()).run();
+
+      return new Response(JSON.stringify({ success: true }), {
+        headers: { "Content-Type": "application/json" }
+      });
+    } catch (e) {
+      return new Response(JSON.stringify({ error: e.message }), { status: 500 });
+    }
+  }
+
+  return new Response("Method not allowed", { status: 405 });
 }
