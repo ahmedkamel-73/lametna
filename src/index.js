@@ -13,6 +13,16 @@ const SECURITY_HEADERS = {
   'permissions-policy': 'microphone=(self), camera=(), geolocation=()',
 };
 
+const SHELL_PATHS = new Set([
+  '/',
+  '/index.html',
+  '/app.js',
+  '/styles.css',
+  '/room-client.js',
+  '/sw.js',
+  '/manifest.json',
+]);
+
 function withHeaders(response) {
   const headers = new Headers(response.headers);
   for (const [k, v] of Object.entries(SECURITY_HEADERS)) headers.set(k, v);
@@ -84,6 +94,10 @@ export default {
     }
     // الباقي: الملفات الثابتة من مجلد public
     const asset = await env.ASSETS.fetch(request);
-    return withHeaders(asset);
+    const out = withHeaders(asset);
+    // قشرة التطبيق ما تتخزنش في كاش المتصفح، عشان التحديثات توصل فوراً
+    // (الكاش القديم كان بيخلي الواجهة القديمة تفضل ظاهرة بعد النشر).
+    if (SHELL_PATHS.has(path)) out.headers.set('cache-control', 'no-cache, must-revalidate');
+    return out;
   },
 };

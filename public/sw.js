@@ -1,5 +1,5 @@
 // Service Worker: شبكة أولاً للواجهة (عشان التحديثات توصل فوراً)، و كاش احتياطي لما النت يقطع.
-const CACHE = 'lametna-v2-5';
+const CACHE = 'lametna-v2-6';
 const SHELL = ['/', '/index.html', '/styles.css', '/app.js', '/room-client.js', '/manifest.json'];
 
 self.addEventListener('install', (event) => {
