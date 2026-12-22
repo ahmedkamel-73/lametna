@@ -57,6 +57,35 @@ export function normalizeHandle(name) {
     .toLocaleLowerCase('ar');
 }
 
+/**
+ * اسم المستخدم: فريد، بيتكتب بـ@، و بيفضل ثابت.
+ * بيسمح بحروف عربي أو إنجليزي و أرقام و _ ، من ٣ لـ ٢٠.
+ */
+export function normalizeUsername(value) {
+  let name = String(value ?? '')
+    .normalize('NFC')
+    .replace(/[\u0000-\u001f\u007f]/g, '')
+    .trim()
+    .replace(/^@+/, '')
+    .replace(/\s+/g, '_')
+    .toLocaleLowerCase('en');
+  return name;
+}
+
+export function validUsername(value) {
+  const name = normalizeUsername(value);
+  if (name.length < 3 || name.length > 20) {
+    throw new HttpError(400, 'bad_username', 'اسم المستخدم من ٣ لـ ٢٠ حرف.');
+  }
+  if (!/^[\p{L}\p{N}_]+$/u.test(name)) {
+    throw new HttpError(400, 'bad_username', 'اسم المستخدم بحروف و أرقام و _ بس.');
+  }
+  if (/^[\p{N}_]+$/u.test(name)) {
+    throw new HttpError(400, 'bad_username', 'اسم المستخدم لازم يكون فيه حرف.');
+  }
+  return name;
+}
+
 /** نص المستخدم: تنظيف بدون تغيير المعنى، مع حد أقصى. */
 export function cleanText(value, max) {
   if (typeof value !== 'string') {

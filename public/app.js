@@ -162,10 +162,15 @@ $('#login-form').addEventListener('submit', async (event) => {
   try {
     const data = await api('/api/session', {
       method: 'POST',
-      body: { name: $('#login-name').value, code: $('#login-code').value },
+      body: {
+        username: $('#login-username').value,
+        name: $('#login-name').value || undefined,
+        code: $('#login-code').value,
+      },
     });
     state.me = data.user;
     showApp();
+    applySharedPayload();
     loadStories();
     refreshUnread();
     setInterval(refreshUnread, 45000);
@@ -364,6 +369,7 @@ function renderPost(post, { compact = false, chain = null } = {}) {
         'div',
         { class: 'post-author-line' },
         el('span', { class: 'post-author', text: post.author.name }),
+        post.author.username ? el('span', { class: 'post-handle', text: `@${post.author.username}` }) : null,
         post.author.verified ? iconEl('verified', 'verified') : null
       ),
       el('div', { class: 'post-time', text: timeAgo(post.created_at) })
@@ -716,6 +722,9 @@ async function loadProfile() {
     const data = await api('/api/me');
     state.me = data.user;
     $('#profile-name').value = data.user.name;
+    $('#profile-username').value = data.user.username || '';
+    const handleLine = $('#profile-handle');
+    if (handleLine) handleLine.textContent = data.user.username ? `@${data.user.username}` : '';
     $('#profile-bio').value = data.user.bio || '';
     fillAvatar($('#avatar-button'), data.user, 'large');
     const stats = data.user.stats || {};
@@ -806,6 +815,7 @@ async function loadPeople(query) {
             'div',
             { class: 'person-body' },
             el('div', { class: 'person-name', text: person.name }),
+            el('div', { class: 'person-handle', text: person.username ? `@${person.username}` : '' }),
             el('div', { class: 'person-bio', text: person.bio || '' })
           ),
           el('button', {
@@ -838,9 +848,15 @@ $('#profile-save').addEventListener('click', async () => {
   try {
     const data = await api('/api/me', {
       method: 'PATCH',
-      body: { display_name: $('#profile-name').value, bio: $('#profile-bio').value },
+      body: {
+        display_name: $('#profile-name').value,
+        username: $('#profile-username').value,
+        bio: $('#profile-bio').value,
+      },
     });
     state.me = { ...state.me, ...data.user };
+    const handleLine = $('#profile-handle');
+    if (handleLine) handleLine.textContent = data.user.username ? `@${data.user.username}` : '';
     toast('اتحفظ');
   } catch (error) {
     toast(error.message, true);
@@ -1650,6 +1666,11 @@ async function openDm(thread) {
   if (thread.other.verified) title.append(iconEl('verified', 'tiny'));
   $('#dm-messages').replaceChildren(el('p', { class: 'hint', text: 'بنحمّل…' }));
   await loadDmMessages();
+  if (state.dmPrefill) {
+    $('#dm-input').value = state.dmPrefill;
+    state.dmPrefill = null;
+    hideShareBanner();
+  }
   $('#dm-input').focus();
   clearInterval(dmState.timer);
   dmState.timer = setInterval(() => {
@@ -1732,7 +1753,8 @@ $('#dm-search').addEventListener('input', () => {
       }
       for (const person of data.people.slice(0, 12)) {
         const row = el('button', { class: 'dm-row', type: 'button' });
-        row.append(avatarNode(person, 'small'), el('span', { class: 'dm-row-name', text: person.name }));
+        const label = person.username ? `${person.name} · @${person.username}` : person.name;
+        row.append(avatarNode(person, 'small'), el('span', { class: 'dm-row-name', text: label }));
         row.addEventListener('click', async () => {
           try {
             const created = await api('/api/dm/threads', { method: 'POST', body: { user_id: person.id } });
@@ -1763,6 +1785,111 @@ function stopDmPolling() {
   clearInterval(dmState.timer);
   dmState.timer = null;
 }
+
+/* ---------------- فحص اسم المستخدم ---------------- */
+
+let usernameCheckTimer = null;
+$('#login-username').addEventListener('input', () => {
+  const hint = $('#login-username-hint');
+  const value = $('#login-username').value.trim();
+  clearTimeout(usernameCheckTimer);
+  if (!value) {
+    hint.hidden = true;
+    return;
+  }
+  usernameCheckTimer = setTimeout(async () => {
+    try {
+      const data = await api(`/api/username-available?u=${encodeURIComponent(value)}`);
+      hint.hidden = false;
+      if (data.available) {
+        hint.textContent = `@${data.username} متاح`;
+        hint.className = 'field-hint ok';
+      } else if (data.reason === 'invalid') {
+        hint.textContent = data.message || 'اسم المستخدم مش صالح.';
+        hint.className = 'field-hint bad';
+      } else {
+        hint.textContent = `@${data.username} ماخوذ — لو ده حسابك اكتب رمزك، أو اختار اسم تاني.`;
+        hint.className = 'field-hint bad';
+      }
+    } catch {
+      hint.hidden = true;
+    }
+  }, 400);
+});
+
+/* ---------------- المشاركة من تطبيق تاني (Web Share Target) ---------------- */
+
+const SHARE_CACHE = 'lametna-share';
+
+async function takeSharedPayload() {
+  if (!('caches' in window)) return null;
+  try {
+    const cache = await caches.open(SHARE_CACHE);
+    const response = await cache.match('/__share');
+    if (!response) return null;
+    const data = await response.json();
+    await cache.delete('/__share');
+    return data;
+  } catch {
+    return null;
+  }
+}
+
+function sharedComposerText(payload) {
+  const text = (payload.text || '').trim();
+  const url = (payload.url || '').trim();
+  const parts = [];
+  if (text) parts.push(text);
+  if (url && !text.includes(url)) parts.push(url);
+  let out = parts.join('\n');
+  if (out.length > 280) out = `${out.slice(0, 279).trimEnd()}…`;
+  return out;
+}
+
+function showShareBanner(text) {
+  const banner = $('#share-banner');
+  if (!banner) return;
+  $('#share-banner-text').textContent = text;
+  banner.hidden = false;
+}
+
+function hideShareBanner() {
+  const banner = $('#share-banner');
+  if (banner) banner.hidden = true;
+  state.shared = null;
+}
+
+async function applySharedPayload() {
+  const payload = await takeSharedPayload();
+  if (!payload) return false;
+  const text = sharedComposerText(payload);
+  if (!text) return false;
+  state.shared = text;
+  switchView('timeline');
+  const box = composerBoxes()[0];
+  if (box) {
+    box.value = text;
+    updateCounter();
+    box.focus();
+  }
+  showShareBanner(text);
+  toast('وصلتك مشاركة — جاهزة للنشر');
+  return true;
+}
+
+$('#share-clear').addEventListener('click', () => {
+  hideShareBanner();
+  resetComposer();
+});
+
+$('#share-to-dm').addEventListener('click', () => {
+  if (!state.shared) return;
+  state.dmPrefill = state.shared;
+  $('#dm-search').value = '';
+  $('#dm-search-results').replaceChildren();
+  $('#dm-new-sheet').hidden = false;
+  $('#dm-search').focus();
+});
 
 /* ---------------- الإقلاع ---------------- */
 

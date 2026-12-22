@@ -11,7 +11,7 @@
   <link rel="manifest" href="/manifest.json">
   <link rel="icon" href="/icons/icon-192.png">
   <link rel="apple-touch-icon" href="/icons/icon-192.png">
-  <link rel="stylesheet" href="/styles.css?v=2.4">
+  <link rel="stylesheet" href="/styles.css?v=2.8">
 </head>
 <body>
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
@@ -23,16 +23,22 @@
       <p class="tagline">مساحة حرة للحديث</p>
       <form id="login-form" autocomplete="on">
         <label class="field">
-          <span>اسمك</span>
-          <input id="login-name" name="name" type="text" maxlength="24" required
-                 placeholder="اكتب اسمك" autocomplete="username" dir="auto">
+          <span>اسم المستخدم</span>
+          <input id="login-username" name="username" type="text" maxlength="21" required
+                 placeholder="@اسمك_المميز" autocomplete="username" dir="ltr">
+          <small id="login-username-hint" class="field-hint" hidden></small>
+        </label>
+        <label class="field" id="login-name-field">
+          <span>اسمك اللي هيظهر (لو أول مرة)</span>
+          <input id="login-name" name="name" type="text" maxlength="24"
+                 placeholder="اكتب اسمك" autocomplete="name" dir="auto">
         </label>
         <label class="field">
           <span>رمزك</span>
           <input id="login-code" name="code" type="password" minlength="6" maxlength="64" required
                  placeholder="٦ حروف أو أرقام على الأقل" autocomplete="current-password">
         </label>
-        <p class="hint">أول مرة تدخل؟ اكتب اسمك واختار رمز. الاسم والرمز هما حسابك، فاحفظهم.</p>
+        <p class="hint">أول مرة تدخل؟ اختار اسم مستخدم فريد و اسمك اللي هيظهر و رمز. اسم المستخدم و الرمز هما حسابك، فاحفظهم.</p>
         <button id="login-submit" class="btn primary wide" type="submit">دخول</button>
         <p id="login-error" class="error" hidden></p>
       </form>
@@ -55,6 +61,13 @@
     <main class="views">
       <!-- التايملاين -->
       <section id="view-timeline" class="view" hidden>
+        <div id="share-banner" class="share-banner" hidden>
+          <div class="share-banner-text" id="share-banner-text"></div>
+          <div class="share-banner-actions">
+            <button id="share-to-dm" class="btn ghost small" type="button">ارسله في رسالة خاصة</button>
+            <button id="share-clear" class="btn ghost small" type="button">مسح</button>
+          </div>
+        </div>
         <div class="stories" id="stories-bar" aria-label="الستوري"></div>
         <div class="composer card">
           <div class="composer-head">
@@ -134,6 +147,11 @@
             <label class="field">
               <span>الاسم</span>
               <input id="profile-name" type="text" maxlength="24" dir="auto">
+            </label>
+            <div id="profile-handle" class="profile-handle" dir="ltr"></div>
+            <label class="field">
+              <span>اسم المستخدم</span>
+              <input id="profile-username" type="text" maxlength="21" dir="ltr">
             </label>
             <label class="field">
               <span>نبذة</span>
@@ -313,6 +331,6 @@
     </div>
   </div>
 
-  <script type="module" src="/app.js?v=2.4"></script>
+  <script type="module" src="/app.js?v=2.8"></script>
 </body>
 </html>

@@ -10,6 +10,8 @@ import {
   cleanText,
   validName,
   validCode,
+  validUsername,
+  normalizeUsername,
   clientIp,
   requireRate,
 } from './util.js';
@@ -48,7 +50,7 @@ async function currentUser(request, env) {
   const session = await readSession(token, env.SESSION_SECRET);
   if (!session) return null;
   return env.DB.prepare(
-    `SELECT id, handle, display_name, bio, created_at, role, status, verified, deleted_at
+    `SELECT id, handle, username, display_name, bio, created_at, role, status, verified, deleted_at
      FROM users WHERE id = ?`
   )
     .bind(session.uid)
@@ -95,19 +97,26 @@ async function login(request, env) {
   await requireRate(env, `login:${ip}`, 20, 10 * 60 * 1000, 'محاولات دخول كتير. استنى ١٠ دقايق.');
 
   const body = await readJson(request);
-  const displayName = validName(body.name);
   const code = validCode(body.code);
-  const handle = normalizeHandle(displayName);
+  // الدخول باسم المستخدم (بـ@ أو من غيره). الاسم الظاهر مقبول كمان
+  // بس بشرط يكون فريد، و إلا بنطلب اسم المستخدم.
+  const identifier = String(body.username ?? body.name ?? '').trim();
+  if (!identifier) throw new HttpError(400, 'bad_username', 'اكتب اسم المستخدم.');
 
-  const existing = await env.DB.prepare(
-    `SELECT u.id, u.handle, u.display_name, u.bio, u.code_hash, u.role, u.status, u.verified,
+  const asUsername = normalizeUsername(identifier);
+  const asName = normalizeHandle(identifier);
+  const found = await env.DB.prepare(
+    `SELECT u.id, u.handle, u.username, u.display_name, u.bio, u.code_hash, u.role, u.status, u.verified,
             u.deleted_at,
             (SELECT count(*) FROM avatars a WHERE a.user_id = u.id) AS has_avatar,
             (SELECT '/api/avatar/' || u.id || '?v=' || a.updated_at FROM avatars a WHERE a.user_id = u.id) AS avatar_url
-     FROM users u WHERE u.handle = ?`
+     FROM users u WHERE u.username = ?1 OR u.handle = ?2
+     ORDER BY (u.username = ?1) DESC LIMIT 2`
   )
-    .bind(handle)
-    .first();
+    .bind(asUsername, asName)
+    .all();
+  const rows = found.results || [];
+  const existing = rows[0] || null;
 
   let user;
   if (existing) {
@@ -116,13 +125,14 @@ async function login(request, env) {
     if (existing.status === 'banned') throw new HttpError(403, 'banned', 'الحساب موقوف نهائياً.');
     const ok = await verifyCode(code, existing.code_hash);
     if (!ok) throw new HttpError(401, 'wrong_code', 'الاسم أو الرمز غلط.');
-    await env.DB.prepare('UPDATE users SET last_seen_at = ?, display_name = ? WHERE id = ?')
-      .bind(now(), displayName, existing.id)
+    await env.DB.prepare('UPDATE users SET last_seen_at = ? WHERE id = ?')
+      .bind(now(), existing.id)
       .run();
     user = {
       id: existing.id,
-      handle,
-      display_name: displayName,
+      handle: existing.handle,
+      username: existing.username,
+      display_name: existing.display_name,
       bio: existing.bio,
       role: existing.role,
       status: existing.status,
@@ -131,19 +141,24 @@ async function login(request, env) {
       avatar_url: existing.avatar_url || null,
     };
   } else {
+    const displayName = validName(body.name);
+    const username = validUsername(body.username);
+    const taken = await env.DB.prepare('SELECT id FROM users WHERE username = ?').bind(username).first();
+    if (taken) throw new HttpError(409, 'username_taken', 'اسم المستخدم ده ماخوذ. جرّب غيره.');
     const id = newId();
     const ts = now();
     const codeHash = await hashCode(code);
     const isFirst = !(await env.DB.prepare('SELECT id FROM users LIMIT 1').first());
     await env.DB.prepare(
-      `INSERT INTO users (id, handle, display_name, bio, code_hash, created_at, last_seen_at, role)
-       VALUES (?, ?, ?, '', ?, ?, ?, ?)`
+      `INSERT INTO users (id, handle, username, display_name, bio, code_hash, created_at, last_seen_at, role)
+       VALUES (?, ?, ?, ?, '', ?, ?, ?, ?)`
     )
-      .bind(id, handle, displayName, codeHash, ts, ts, isFirst ? 'admin' : 'user')
+      .bind(id, normalizeHandle(displayName), username, displayName, codeHash, ts, ts, isFirst ? 'admin' : 'user')
       .run();
     user = {
       id,
-      handle,
+      handle: normalizeHandle(displayName),
+      username,
       display_name: displayName,
       bio: '',
       role: isFirst ? 'admin' : 'user',
@@ -169,6 +184,7 @@ function publicUser(user, extra = {}) {
     name: user.display_name,
     bio: user.bio || '',
     handle: user.handle,
+    username: user.username || null,
     role: user.role || 'user',
     status: user.status || 'active',
     verified: !!user.verified,
@@ -226,6 +242,15 @@ async function patchMe(request, env) {
     fields.push('display_name = ?', 'handle = ?');
     values.push(name, handle);
   }
+  if (body.username !== undefined) {
+    const username = validUsername(body.username);
+    const clash = await env.DB.prepare('SELECT id FROM users WHERE username = ? AND id != ?')
+      .bind(username, user.id)
+      .first();
+    if (clash) throw new HttpError(409, 'username_taken', 'اسم المستخدم ده ماخوذ. جرّب غيره.');
+    fields.push('username = ?');
+    values.push(username);
+  }
   if (body.bio !== undefined) {
     const bio = String(body.bio ?? '').replace(/[\u0000-\u001f\u007f]/g, '').trim();
     if (bio.length > BIO_MAX) throw new HttpError(400, 'bio_too_long', `أقصى طول للنبذة ${BIO_MAX} حرف.`);
@@ -239,7 +264,7 @@ async function patchMe(request, env) {
     .run();
 
   const fresh = await env.DB.prepare(
-    'SELECT id, handle, display_name, bio, role, status, verified FROM users WHERE id = ?'
+    'SELECT id, handle, username, display_name, bio, role, status, verified FROM users WHERE id = ?'
   )
     .bind(user.id)
     .first();
@@ -318,7 +343,8 @@ async function getAvatar(env, userId, request) {
 const POST_COLUMNS = `
   p.id, p.text, p.created_at, p.user_id, p.parent_id, p.quoted_id, p.repost_of,
   p.pinned, p.hidden,
-  u.display_name AS author_name, u.handle AS author_handle, u.verified AS author_verified,
+  u.display_name AS author_name, u.handle AS author_handle, u.username AS author_username,
+  u.verified AS author_verified,
   (SELECT count(*) FROM likes l WHERE l.post_id = p.id) AS likes,
   (SELECT count(*) FROM replies r WHERE r.post_id = p.id AND r.deleted_at IS NULL) AS replies,
   (SELECT count(*) FROM posts rp WHERE rp.repost_of = p.id AND rp.deleted_at IS NULL) AS reposts,
@@ -340,6 +366,7 @@ function shapePost(row, viewerId, extra = {}) {
       id: row.user_id,
       name: row.author_name,
       handle: row.author_handle,
+      username: row.author_username || null,
       verified: !!row.author_verified,
       avatar: row.avatar_url || null,
     },
@@ -576,7 +603,8 @@ async function unlikePost(request, env, postId) {
 async function getReplies(request, env, postId) {
   await requireUser(request, env);
   const { results } = await env.DB.prepare(
-    `SELECT r.id, r.text, r.created_at, r.user_id, u.display_name AS author_name, u.verified AS author_verified,
+    `SELECT r.id, r.text, r.created_at, r.user_id, u.display_name AS author_name, u.username AS author_username,
+            u.verified AS author_verified,
             (SELECT count(*) FROM avatars a WHERE a.user_id = r.user_id) AS has_avatar,
             (SELECT '/api/avatar/' || r.user_id || '?v=' || a.updated_at FROM avatars a WHERE a.user_id = r.user_id) AS avatar_url
      FROM replies r JOIN users u ON u.id = r.user_id
@@ -593,6 +621,7 @@ async function getReplies(request, env, postId) {
       author: {
         id: r.user_id,
         name: r.author_name,
+        username: r.author_username || null,
         verified: !!r.author_verified,
         avatar: r.avatar_url || null,
       },
@@ -783,17 +812,36 @@ async function deleteAccount(request, env) {
 /* الناس                                                              */
 /* ------------------------------------------------------------------ */
 
+async function usernameAvailable(request, env, url) {
+  // متاح قبل الدخول (شاشة التسجيل بتحتاجه)، فمحدود بالـIP.
+  await requireRate(env, `uname:${clientIp(request)}`, 120, 60 * 60 * 1000, 'فحوصات كتير. استنى شوية.');
+  const raw = (url.searchParams.get('u') || '').trim();
+  if (!raw) return json({ available: false, reason: 'empty' });
+  let username;
+  try {
+    username = validUsername(raw);
+  } catch (error) {
+    return json({ available: false, reason: 'invalid', message: error.message });
+  }
+  const row = await env.DB.prepare('SELECT id FROM users WHERE username = ?').bind(username).first();
+  return json({ available: !row, username });
+}
+
 async function getPeople(request, env, url) {
   const user = await requireUser(request, env);
-  const q = (url.searchParams.get('q') || '').trim();
+  const raw = (url.searchParams.get('q') || '').trim();
+  const q = raw.replace(/^@+/, '');
+  const asUsername = normalizeUsername(q);
+  const asName = normalizeHandle(q);
   const stmt = q
     ? env.DB.prepare(
-        `SELECT id, display_name, handle, bio, verified,
+        `SELECT id, display_name, handle, username, bio, verified,
                 (SELECT count(*) FROM avatars a WHERE a.user_id = users.id) AS has_avatar,
             (SELECT '/api/avatar/' || users.id || '?v=' || a.updated_at FROM avatars a WHERE a.user_id = users.id) AS avatar_url
-         FROM users WHERE handle LIKE ? AND id != ? AND deleted_at IS NULL AND status != 'banned'
-         ORDER BY last_seen_at DESC LIMIT 30`
-      ).bind(`%${normalizeHandle(q)}%`, user.id)
+         FROM users
+         WHERE (username LIKE ?1 OR handle LIKE ?2) AND id != ?3 AND deleted_at IS NULL AND status != 'banned'
+         ORDER BY (username = ?4) DESC, last_seen_at DESC LIMIT 30`
+      ).bind(`%${asUsername}%`, `%${asName}%`, user.id, asUsername)
     : env.DB.prepare(
         `SELECT id, display_name, handle, bio, verified,
                 (SELECT count(*) FROM avatars a WHERE a.user_id = users.id) AS has_avatar,
@@ -807,6 +855,7 @@ async function getPeople(request, env, url) {
       id: u.id,
       name: u.display_name,
       handle: u.handle,
+      username: u.username || null,
       bio: u.bio,
       verified: !!u.verified,
       avatar: u.avatar_url || null,
@@ -1569,6 +1618,7 @@ export async function handleApi(request, env, ctx, url) {
 
     // الناس
     if (path === '/api/people' && method === 'GET') return await getPeople(request, env, url);
+    if (path === '/api/username-available' && method === 'GET') return await usernameAvailable(request, env, url);
 
     // الرسائل الخاصة
     if (path === '/api/dm/threads' && method === 'GET') return await listDmThreads(request, env);

@@ -365,3 +365,20 @@ textarea { resize: vertical; }
 }
 
 .badge[hidden] { display: none; }
+
+/* ---------- المشاركة من تطبيق تاني ---------- */
+.share-banner { display: flex; flex-direction: column; gap: .4rem; background: var(--brand-soft); border: 1px solid #f6d9a8; border-radius: 14px; padding: .6rem .75rem; }
+.share-banner[hidden] { display: none; }
+.share-banner-text { font-size: .9rem; color: #7c4a03; white-space: pre-wrap; word-break: break-word; max-height: 4.5em; overflow: hidden; }
+.share-banner-actions { display: flex; gap: .4rem; flex-wrap: wrap; }
+
+/* ---------- اسم المستخدم ---------- */
+.post-handle, .person-handle { color: var(--muted); font-size: .8rem; direction: ltr; unicode-bidi: isolate; }
+.post-author-line { display: flex; align-items: center; gap: .3rem; flex-wrap: wrap; }
+
+.field-hint { display: block; margin-top: .25rem; font-size: .8rem; }
+.field-hint.ok { color: var(--ok); }
+.field-hint.bad { color: var(--danger); }
+.field-hint[hidden] { display: none; }
+
+.profile-handle { color: var(--muted); font-size: .95rem; margin-bottom: .35rem; }

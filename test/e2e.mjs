@@ -24,6 +24,8 @@ function check(name, condition, detail = '') {
 const PNG_1PX =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 
+const usernameFor = (name) => `u${Buffer.from(name).toString('hex').slice(0, 14)}`;
+
 class Client {
   constructor(label) {
     this.label = label;
@@ -53,8 +55,8 @@ class Client {
     return { status: response.status, data, headers: response.headers, text };
   }
 
-  async login(name, code) {
-    const result = await this.req('/api/session', { method: 'POST', body: { name, code } });
+  async login(name, code, username = usernameFor(name)) {
+    const result = await this.req('/api/session', { method: 'POST', body: { name, code, username } });
     if (result.status === 200) {
       this.user = result.data.user;
       this.token = result.data.token;
@@ -616,6 +618,62 @@ async function main() {
   const blockedStories = await dmB.req('/api/stories');
   check('ستوري المحجوب مش ظاهر', !blockedStories.data?.groups?.some((g) => g.user.id === dmA.user.id));
   await dmB.req(`/api/users/${dmA.user.id}/block`, { method: 'DELETE' });
+
+  console.log('\n١٩) أسماء المستخدمين');
+  const userA = new Client('unA');
+  await userA.login(`سالم ${stamp}`, 'code-414141');
+  check('الحساب الجديد بياخد اسم مستخدم', !!userA.user.username, userA.user?.username);
+  check('اسم المستخدم بيبدأ بحرف لاتيني', /^u[0-9a-f]+$/.test(userA.user.username || ''), userA.user.username);
+  const meWithUsername = await userA.req('/api/me');
+  check('/api/me بيرجّع اسم المستخدم', meWithUsername.data?.user?.username === userA.user.username);
+
+  const checkTaken = await userA.req('/api/username-available?u=' + encodeURIComponent(userA.user.username));
+  check('فحص اسم مستخدم ماخوذ بيرجّع مش متاح', checkTaken.data?.available === false, JSON.stringify(checkTaken.data));
+  const checkFree = await userA.req('/api/username-available?u=' + encodeURIComponent(`free_${stamp}`));
+  check('فحص اسم جديد بيرجّع متاح', checkFree.data?.available === true, JSON.stringify(checkFree.data));
+  const dup = new Client('unDup');
+  const dupResult = await dup.req('/api/session', {
+    method: 'POST',
+    body: { name: `سالم تاني ${stamp}`, username: userA.user.username, code: 'code-424242' },
+  });
+  check('محاولة انتحال اسم ماخوذ مرفوضة = 401', dupResult.status === 401, `status ${dupResult.status}`);
+
+  const badUsername = await new Client('unBad').req('/api/session', {
+    method: 'POST',
+    body: { name: `سيء ${stamp}`, username: 'a!b', code: 'code-434343' },
+  });
+  check('اسم مستخدم فيه رمز مرفوض = 400', badUsername.status === 400, `status ${badUsername.status}`);
+
+  const byUsername = new Client('unLogin');
+  const byUsernameResult = await byUsername.req('/api/session', {
+    method: 'POST',
+    body: { username: `@${userA.user.username}`, code: 'code-414141' },
+  });
+  check('الدخول باسم المستخدم بـ@ = 200', byUsernameResult.status === 200, `status ${byUsernameResult.status}`);
+  check('نفس الحساب اترجع', byUsernameResult.data?.user?.id === userA.user.id);
+
+  const changeUsername = await userA.req('/api/me', {
+    method: 'PATCH',
+    body: { username: `salem_${stamp}`.slice(0, 20) },
+  });
+  check('تغيير اسم المستخدم = 200', changeUsername.status === 200, `status ${changeUsername.status}`);
+  const newUsername = changeUsername.data?.user?.username;
+  check('الاسم الجديد اتسجل', newUsername === `salem_${stamp}`.slice(0, 20), newUsername);
+
+  const stealUsername = await userA.req('/api/me', { method: 'PATCH', body: { username: newUsername } });
+  check('نفس الاسم لنفس الحساب مقبول = 200', stealUsername.status === 200, `status ${stealUsername.status}`);
+
+  const userB = new Client('unB');
+  const otherUsername = `manal_${stamp}`.slice(0, 20);
+  await userB.login(`منال ${stamp}`, 'code-444444', otherUsername);
+  const searchExact = await userA.req('/api/people?q=' + encodeURIComponent(`@${otherUsername}`));
+  check('البحث بـ@ بيرجّع الحساب الصح', searchExact.data?.people?.[0]?.id === userB.user?.id, JSON.stringify(searchExact.data).slice(0, 200));
+  const searchPartial = await userA.req('/api/people?q=' + encodeURIComponent(otherUsername.slice(0, 4)));
+  check('البحث بجزء من الاسم بيرجّع نتايج', (searchPartial.data?.people || []).length >= 1, `${(searchPartial.data?.people || []).length}`);
+
+  const postWithUsername = await userA.req('/api/posts', { method: 'POST', body: { text: `منشور باسم المستخدم ${stamp}` } });
+  check('المنشور بيرجّع اسم المستخدم', !!postWithUsername.data?.post?.author?.username, postWithUsername.data?.post?.author?.username);
+  check('اسم المستخدم في المنشور صح', postWithUsername.data?.post?.author?.username === newUsername);
 
   console.log(`\n=== النتيجة: ${passed} نجح، ${failures.length} فشل ===`);
   if (failures.length) {
