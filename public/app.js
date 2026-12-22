@@ -1331,6 +1331,15 @@ $('#post-sheet').addEventListener('click', async (event) => {
       toast(link);
     }
   }
+  if (act === 'story') {
+    try {
+      await api('/api/stories', { method: 'POST', body: { kind: 'post', post_id: post.id } });
+      toast('اتنشر في ستوريك');
+      loadStories();
+    } catch (error) {
+      toast(error.message, true);
+    }
+  }
   if (act === 'save') toggleSave(post);
   if (act === 'report') {
     const reason = prompt('سبب البلاغ؟ (مثال: إساءة، سبام)', 'إساءة');
@@ -2481,6 +2490,19 @@ function showStory() {
   body.className = `story-body bg-${story.bg || 'amber'}`;
   if (story.kind === 'image' && story.has_media) {
     body.append(el('img', { class: 'story-image', src: `/api/stories/${story.id}/media`, alt: '' }));
+  }
+  if (story.kind === 'post' && story.shared) {
+    const card = el(
+      'div',
+      { class: 'story-post-card' },
+      el('div', { class: 'story-post-author', text: story.shared.author }),
+      el('div', { class: 'story-post-text', text: story.shared.text })
+    );
+    card.addEventListener('click', () => {
+      closeStoryViewer();
+      if (story.shared.code) openThreadByCode(story.shared.code);
+    });
+    body.append(card);
   }
   if (story.text) body.append(el('p', { class: 'story-text', text: story.text }));
 

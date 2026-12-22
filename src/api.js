@@ -12,7 +12,6 @@ import {
   validCode,
   validUsername,
   normalizeUsername,
-  clientIp,
   requireRate,
 } from './util.js';
 import {
@@ -107,8 +106,8 @@ async function ensureFirstAdmin(env) {
 const isHttps = (request) => new URL(request.url).protocol === 'https:';
 
 async function login(request, env) {
-  const ip = clientIp(request);
-  await requireRate(env, `login:${ip}`, 20, 10 * 60 * 1000, 'محاولات دخول كتير. استنى ١٠ دقايق.');
+  // من غير أي بيانات عن الجهاز أو العنوان: حد عام لمحاولات الدخول بس
+  await requireRate(env, 'login:all', 200, 10 * 60 * 1000, 'محاولات دخول كتير. استنى ١٠ دقايق.');
 
   const body = await readJson(request);
   const code = validCode(body.code);
@@ -1422,7 +1421,8 @@ async function postStats(request, env, postId) {
 
 async function usernameAvailable(request, env, url) {
   // متاح قبل الدخول (شاشة التسجيل بتحتاجه)، فمحدود بالـIP.
-  await requireRate(env, `uname:${clientIp(request)}`, 120, 60 * 60 * 1000, 'فحوصات كتير. استنى شوية.');
+  // فحص أسماء المستخدمين: حد عام من غير ما نخزّن أي حاجة عن الجهاز
+  await requireRate(env, 'uname:all', 600, 60 * 60 * 1000, 'فحوصات كتير. استنى شوية.');
   const raw = (url.searchParams.get('u') || '').trim();
   if (!raw) return json({ available: false, reason: 'empty' });
   let username;
@@ -2193,6 +2193,10 @@ function shapeStory(row, viewerId) {
     id: row.id,
     kind: row.kind,
     text: row.text || '',
+    post_id: row.post_id || '',
+    shared: row.shared_text
+      ? { text: row.shared_text, author: row.shared_author || '', code: row.shared_code || '' }
+      : null,
     bg: row.bg || 'amber',
     has_media: !!row.media_b64,
     created_at: row.created_at,
@@ -2210,6 +2214,9 @@ async function listStories(request, env) {
     `SELECT s.*, u.display_name AS author_name, u.handle AS author_handle, ((u.is_owner = 1 OR u.verified = 1 OR EXISTS(SELECT 1 FROM verifications v WHERE v.user_id = u.id AND v.status = 'active' AND v.period_end > (strftime('%s','now') * 1000)))) AS author_verified,
             (SELECT count(*) FROM avatars a WHERE a.user_id = s.user_id) AS has_avatar,
             (SELECT '/api/avatar/' || s.user_id || '?v=' || a.updated_at FROM avatars a WHERE a.user_id = s.user_id) AS avatar_url,
+            (SELECT p.text FROM posts p WHERE p.id = s.post_id AND p.deleted_at IS NULL) AS shared_text,
+            (SELECT u3.display_name FROM posts p JOIN users u3 ON u3.id = p.user_id WHERE p.id = s.post_id) AS shared_author,
+            (SELECT p.short_code FROM posts p WHERE p.id = s.post_id) AS shared_code,
             EXISTS(SELECT 1 FROM story_views v WHERE v.story_id = s.id AND v.user_id = ?1) AS viewed,
             (SELECT count(*) FROM story_views v2 WHERE v2.story_id = s.id) AS views
      FROM stories s JOIN users u ON u.id = s.user_id
@@ -2281,6 +2288,23 @@ async function createStory(request, env) {
       .bind(id, user.id, caption, mime, b64, 'dark', ts, expires)
       .run();
     return json({ story: { id, kind: 'image', text: caption || '', created_at: ts, expires_at: expires, mine: true } }, 201);
+  }
+
+  if (body.kind === 'post') {
+    const postId = String(body.post_id || '');
+    const shared = await env.DB.prepare(
+      'SELECT id FROM posts WHERE id = ? AND deleted_at IS NULL AND hidden = 0'
+    )
+      .bind(postId)
+      .first();
+    if (!shared) throw new HttpError(404, 'not_found', 'المنشور مش موجود.');
+    await env.DB.prepare(
+      `INSERT INTO stories (id, user_id, kind, text, post_id, created_at, expires_at)
+       VALUES (?, ?, 'post', '', ?, ?, ?)`
+    )
+      .bind(id, user.id, postId, ts, expires)
+      .run();
+    return json({ story: { id, kind: 'post', post_id: postId, created_at: ts, expires_at: expires, mine: true } }, 201);
   }
 
   const text = cleanText(body.text, STORY_TEXT_MAX);

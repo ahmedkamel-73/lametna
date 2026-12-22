@@ -632,3 +632,19 @@ textarea { resize: vertical; }
   cursor: pointer;
 }
 .quoted-image { width: 100%; max-height: 260px; object-fit: cover; border-radius: 10px; margin-top: .4rem; }
+
+/* ستوري فيه منشور مشارك */
+.story-post-card {
+  background: rgba(255, 255, 255, .94);
+  color: #2b2118;
+  border-radius: 18px;
+  padding: 1rem 1.1rem;
+  max-width: 88%;
+  display: flex;
+  flex-direction: column;
+  gap: .5rem;
+  cursor: pointer;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .25);
+}
+.story-post-author { font-weight: 700; font-size: .95rem; }
+.story-post-text { font-size: 1.05rem; line-height: 1.6; }

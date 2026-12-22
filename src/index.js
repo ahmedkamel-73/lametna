@@ -194,6 +194,18 @@ export default {
       const page = await renderPostPage(request, env, postPage[1]);
       if (page) return withHeaders(page);
     }
+    // صفحة الخصوصية: ملف ثابت، لازم تتقدّم على مسار التطبيق
+    if (path === '/privacy' || path === '/privacy.html') {
+      const privacy = await env.ASSETS.fetch(
+        new Request(`${url.origin}/privacy.html`, { headers: request.headers })
+      );
+      if (privacy.ok) {
+        const out = withHeaders(privacy);
+        out.headers.set('cache-control', 'public, max-age=300');
+        return out;
+      }
+    }
+
     // الباقي: الملفات الثابتة من مجلد public
     const asset = await env.ASSETS.fetch(request);
     const out = withHeaders(asset);

@@ -11,7 +11,7 @@
   <link rel="manifest" href="/manifest.json">
   <link rel="icon" href="/icons/icon-192.png">
   <link rel="apple-touch-icon" href="/icons/icon-192.png">
-  <link rel="stylesheet" href="/styles.css?v=3.16">
+  <link rel="stylesheet" href="/styles.css?v=3.17">
 </head>
 <body>
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
@@ -193,6 +193,7 @@
 
       <!-- الملف الشخصي -->
       <section id="view-profile" class="view" hidden>
+        <a class="btn ghost wide" href="/privacy.html" style="margin-bottom:.6rem">الخصوصية — إيه اللي بنخزنه و إيه اللي لأ</a>
         <div class="card profile-card">
           <button id="avatar-button" class="avatar large" type="button" title="تغيير الصورة"></button>
           <input id="avatar-input" type="file" accept="image/png,image/jpeg,image/webp" hidden>
@@ -394,6 +395,7 @@
     <div class="sheet-card">
       <h3 id="post-sheet-title">خيارات المنشور</h3>
       <button class="btn wide" data-post-act="copy" type="button">نسخ الرابط</button>
+      <button class="btn wide" data-post-act="story" type="button">انشرها في ستوريك</button>
       <button class="btn wide" data-post-act="save" type="button">حفظ</button>
       <button class="btn wide" data-post-act="report" type="button">بلاغ</button>
       <button class="btn wide danger" data-post-act="delete" type="button" hidden>حذف</button>
@@ -401,6 +403,6 @@
     </div>
   </div>
 
-  <script type="module" src="/app.js?v=3.17"></script>
+  <script type="module" src="/app.js?v=3.18"></script>
 </body>
 </html>

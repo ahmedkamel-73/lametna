@@ -1,0 +1,1 @@
+ALTER TABLE stories ADD COLUMN post_id TEXT NOT NULL DEFAULT '';
