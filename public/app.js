@@ -3550,42 +3550,79 @@ async function pushSubscription() {
   }
 }
 
-async function enablePush() {
-  if (!pushSupported()) {
-    toast('الإشعارات غير مدعومة في هذا المتصفح.');
-    return false;
+const PUSH_DENIED_HELP =
+  'الإشعارات مقفولة من المتصفح لهذا الموقع. افتحها من أيقونة القفل جنب العنوان ← الأذونات ← الإشعارات ← سماح، أو من إعدادات كروم ← إعدادات المواقع ← الإشعارات ← لمتنا ← سماح، ثم اضغط «إعادة المحاولة».';
+
+function pushDeniedHelp() {
+  const hint = $('#push-hint');
+  if (hint) hint.textContent = PUSH_DENIED_HELP;
+  const toggle = $('#push-toggle');
+  if (toggle) {
+    toggle.textContent = 'إعادة المحاولة';
+    toggle.disabled = false;
+    toggle.setAttribute('aria-pressed', 'false');
   }
-  const permission = await Notification.requestPermission();
-  if (permission !== 'granted') {
-    toast('لم يتم السماح بالإشعارات.');
+  toast('الإشعارات مقفولة من المتصفح — افتحها من إعدادات الموقع.', true);
+}
+
+function pushFail(reason) {
+  const text = `تعذّر تشغيل الإشعارات: ${reason}`;
+  try {
+    console.error('push_failed', reason);
+  } catch {
+    /* ignore */
+  }
+  toast(text, true);
+  const hint = $('#push-hint');
+  if (hint) hint.textContent = text;
+}
+
+// الجزء اللي بعد الإذن: مفتاح السيرفر، الاشتراك، و حفظه. كل خطأ بيظهر بسببه.
+async function completePushSubscribe() {
+  if (!pushSupported()) {
+    pushFail('المتصفح لا يدعم الإشعارات.');
     return false;
   }
   try {
-    const { key } = await api('/api/push/key');
+    let key = '';
+    try {
+      const data = await api('/api/push/key');
+      key = data?.key || '';
+    } catch (error) {
+      pushFail(`السيرفر لم يرجّع مفتاح الإشعارات (${error?.message || 'خطأ في الشبكة'}).`);
+      return false;
+    }
     if (!key) {
-      toast('الإشعارات غير مضبوطة على السيرفر.');
+      pushFail('مفتاح الإشعارات (VAPID) غير مضبوط على السيرفر.');
       return false;
     }
     const reg = await navigator.serviceWorker.ready;
     let sub = await reg.pushManager.getSubscription();
     if (!sub) {
-      sub = await reg.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey: b64uToU8(key),
-      });
+      try {
+        sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64uToU8(key) });
+      } catch (error) {
+        pushFail(`الاشتراك فشل في المتصفح (${error?.name || 'خطأ'}: ${error?.message || ''}).`.trim());
+        return false;
+      }
     }
     const raw = sub.toJSON();
-    await api('/api/push/subscribe', {
-      method: 'POST',
-      body: { endpoint: raw.endpoint, keys: raw.keys, ua: navigator.userAgent.slice(0, 180) },
-    });
+    try {
+      await api('/api/push/subscribe', {
+        method: 'POST',
+        body: { endpoint: raw.endpoint, keys: raw.keys, ua: navigator.userAgent.slice(0, 180) },
+      });
+    } catch (error) {
+      pushFail(`السيرفر رفض حفظ الاشتراك (${error?.message || 'خطأ غير معروف'}).`);
+      return false;
+    }
     localStorage.setItem(PUSH_ASKED_KEY, 'yes');
     hidePushAsk();
     refreshPushState();
     toast('الإشعارات اتشغلت');
     return true;
   } catch (error) {
-    toast('تعذّر تشغيل الإشعارات.', true);
+    pushFail(`${error?.name || 'خطأ'}: ${error?.message || ''}`.trim());
     return false;
   }
 }
@@ -3616,8 +3653,17 @@ async function refreshPushState() {
     hint.textContent = 'هذا المتصفح لا يدعم الإشعارات. جرّب متصفحًا أحدث أو أضف التطبيق إلى الشاشة الرئيسية.';
     return;
   }
+  if (Notification.permission === 'denied') {
+    toggle.disabled = false;
+    toggle.textContent = 'إعادة المحاولة';
+    toggle.classList.remove('danger');
+    toggle.setAttribute('aria-pressed', 'false');
+    hint.textContent = PUSH_DENIED_HELP;
+    return;
+  }
   const sub = await pushSubscription();
   const on = !!sub && Notification.permission === 'granted';
+  toggle.disabled = false;
   toggle.textContent = on ? 'إيقاف' : 'تشغيل';
   toggle.classList.toggle('danger', on);
   toggle.setAttribute('aria-pressed', on ? 'true' : 'false');
@@ -3676,13 +3722,43 @@ async function boot() {
   }
 }
 
-$('#push-toggle')?.addEventListener('click', async () => {
-  const sub = await pushSubscription();
-  const on = !!sub && Notification.permission === 'granted';
-  if (on) await disablePush();
-  else await enablePush();
+$('#push-toggle')?.addEventListener('click', () => {
+  // لازم نطلب الإذن كأول حاجة جوه الضغطة نفسها، قبل أي await، و إلا كروم يرفضه.
+  if (!pushSupported()) {
+    pushFail('المتصفح لا يدعم الإشعارات.');
+    return;
+  }
+  const permission = Notification.permission;
+  if (permission === 'granted') {
+    const sub = pushSubscription();
+    sub.then((current) => (current ? disablePush() : completePushSubscribe()));
+    return;
+  }
+  if (permission === 'denied') {
+    pushDeniedHelp();
+    return;
+  }
+  Notification.requestPermission()
+    .then((result) => {
+      if (result === 'granted') completePushSubscribe();
+      else if (result === 'denied') pushDeniedHelp();
+      else toast('لم يتم اختيار السماح بالإشعارات.');
+    })
+    .catch((error) => pushFail(`${error?.name || 'خطأ'}: ${error?.message || ''}`.trim()));
 });
-$('#push-ask-yes')?.addEventListener('click', () => enablePush());
+$('#push-ask-yes')?.addEventListener('click', () => {
+  if (!pushSupported()) return pushFail('المتصفح لا يدعم الإشعارات.');
+  const permission = Notification.permission;
+  if (permission === 'granted') return void completePushSubscribe();
+  if (permission === 'denied') return pushDeniedHelp();
+  Notification.requestPermission()
+    .then((result) => {
+      if (result === 'granted') completePushSubscribe();
+      else if (result === 'denied') pushDeniedHelp();
+      else toast('لم يتم اختيار السماح بالإشعارات.');
+    })
+    .catch((error) => pushFail(`${error?.name || 'خطأ'}: ${error?.message || ''}`.trim()));
+});
 $('#push-ask-no')?.addEventListener('click', () => {
   localStorage.setItem(PUSH_ASKED_KEY, 'later');
   hidePushAsk();
