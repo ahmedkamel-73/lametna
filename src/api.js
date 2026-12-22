@@ -895,6 +895,52 @@ function verifyState(row, ts = Date.now()) {
   return { ...base, days_left: daysLeft, expiring_soon: daysLeft <= VERIFY_WARN_DAYS };
 }
 
+/** مدد التوثيق و أسعارها — بيانات في القاعدة، الأدمن بيعدّلها من اللوحة. */
+async function listVerifyPlans(env, onlyActive = true) {
+  const rows = await env.DB.prepare(
+    `SELECT months, label, price_egp, active, sort_order FROM verify_plans
+     ${onlyActive ? 'WHERE active = 1' : ''} ORDER BY sort_order, months`
+  ).all();
+  return rows.results || [];
+}
+
+async function getVerifyPlans(request, env) {
+  await requireUser(request, env);
+  const plans = await listVerifyPlans(env, true);
+  return json({
+    plans: plans.map((p) => ({ months: p.months, label: p.label, price_egp: p.price_egp })),
+  });
+}
+
+async function adminVerifyPlans(request, env) {
+  await requireAdmin(request, env);
+  const plans = await listVerifyPlans(env, false);
+  return json({ plans });
+}
+
+async function adminUpdateVerifyPlan(request, env, months) {
+  await requireAdmin(request, env);
+  const plan = await env.DB.prepare('SELECT * FROM verify_plans WHERE months = ?')
+    .bind(months)
+    .first();
+  if (!plan) throw new HttpError(404, 'not_found', 'المدة دي مش موجودة.');
+  const body = await readJson(request);
+  const price =
+    body.price_egp === null || body.price_egp === '' || body.price_egp === undefined
+      ? null
+      : Math.max(0, Math.round(Number(body.price_egp)));
+  if (price !== null && !Number.isFinite(price)) {
+    throw new HttpError(400, 'bad_price', 'السعر مش رقم.');
+  }
+  const active = body.active === undefined ? plan.active : body.active ? 1 : 0;
+  await env.DB.prepare(
+    'UPDATE verify_plans SET price_egp = ?, active = ?, updated_at = ? WHERE months = ?'
+  )
+    .bind(price, active, now(), months)
+    .run();
+  return json({ plan: { months, price_egp: price, active: !!active } });
+}
+
 async function getMyVerification(request, env) {
   const user = await requireUser(request, env);
   const row = await env.DB.prepare(
@@ -915,6 +961,17 @@ async function getMyVerification(request, env) {
 
 async function requestVerification(request, env) {
   const user = await requireActiveUser(request, env);
+  let body = {};
+  try {
+    body = await readJson(request);
+  } catch {
+    body = {};
+  }
+  const months = Math.min(Math.max(Number(body.months) || 1, 1), 12);
+  const plan = await env.DB.prepare('SELECT months, price_egp, active FROM verify_plans WHERE months = ?')
+    .bind(months)
+    .first();
+  if (!plan || !plan.active) throw new HttpError(400, 'bad_plan', 'المدة دي مش متاحة.');
   const open = await env.DB.prepare(
     "SELECT id, status FROM verifications WHERE user_id = ? AND status IN ('requested','active')"
   )
@@ -930,11 +987,11 @@ async function requestVerification(request, env) {
   const id = newId();
   await env.DB.prepare(
     `INSERT INTO verifications (id, user_id, status, months, price_egp, requested_at)
-     VALUES (?, ?, 'requested', 1, ?, ?)`
+     VALUES (?, ?, 'requested', ?, ?, ?)`
   )
-    .bind(id, user.id, VERIFY_PRICE_EGP, now())
+    .bind(id, user.id, plan.months, plan.price_egp ?? null, now())
     .run();
-  return json({ verification: { status: 'requested', id } }, 201);
+  return json({ verification: { status: 'requested', id, months: plan.months, price_egp: plan.price_egp ?? null } }, 201);
 }
 
 async function adminVerifications(request, env) {
@@ -966,7 +1023,7 @@ async function adminVerificationAction(request, env, id, action) {
   } catch {
     body = {};
   }
-  const months = Math.min(Math.max(Number(body.months) || 1, 1), 12);
+  const months = Math.min(Math.max(Number(body.months) || row.months || 1, 1), 12);
   const ts = now();
 
   if (action === 'approve') {
@@ -978,6 +1035,14 @@ async function adminVerificationAction(request, env, id, action) {
       .run();
   } else if (action === 'renew') {
     const base = row.period_end && row.period_end > ts ? row.period_end : ts;
+    const plan = await env.DB.prepare('SELECT price_egp FROM verify_plans WHERE months = ?')
+      .bind(months)
+      .first();
+    if (plan) {
+      await env.DB.prepare('UPDATE verifications SET price_egp = ? WHERE id = ?')
+        .bind(plan.price_egp ?? null, id)
+        .run();
+    }
     await env.DB.prepare(
       `UPDATE verifications SET status = 'active', months = ?, decided_at = ?, decided_by = ?,
        period_start = COALESCE(period_start, ?), period_end = ? WHERE id = ?`
@@ -1888,6 +1953,7 @@ export async function handleApi(request, env, ctx, url) {
 
     // الناس
     if (path === '/api/verify/me' && method === 'GET') return await getMyVerification(request, env);
+    if (path === '/api/verify/plans' && method === 'GET') return await getVerifyPlans(request, env);
     if (path === '/api/verify/request' && method === 'POST') return await requestVerification(request, env);
 
     if (path === '/api/people' && method === 'GET') return await getPeople(request, env, url);
@@ -1923,6 +1989,9 @@ export async function handleApi(request, env, ctx, url) {
 
     // الإدارة
     if (path === '/api/admin/verifications' && method === 'GET') return await adminVerifications(request, env);
+    if (path === '/api/admin/verify-plans' && method === 'GET') return await adminVerifyPlans(request, env);
+    const planMatch = /^\/api\/admin\/verify-plans\/(\d{1,2})$/.exec(path);
+    if (planMatch && method === 'POST') return await adminUpdateVerifyPlan(request, env, Number(planMatch[1]));
     const verifyActMatch = /^\/api\/admin\/verifications\/([\w-]{8,64})\/(approve|renew|reject|end)$/.exec(path);
     if (verifyActMatch && method === 'POST') {
       return await adminVerificationAction(request, env, verifyActMatch[1], verifyActMatch[2]);

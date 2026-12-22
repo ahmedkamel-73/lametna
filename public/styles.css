@@ -470,3 +470,7 @@ textarea { resize: vertical; }
   flex-wrap: wrap;
 }
 .admin-row-main { display: flex; flex-direction: column; }
+
+/* أسعار مدد التوثيق */
+.admin-plans { border-bottom: 1px solid var(--line); margin-bottom: .6rem; padding-bottom: .4rem; }
+.plan-price { width: 9rem; padding: .35rem .5rem; border: 1px solid var(--line); border-radius: 10px; }

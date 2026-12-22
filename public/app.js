@@ -955,6 +955,30 @@ function fmtDate(ts) {
   }
 }
 
+function priceText(plan) {
+  if (plan.price_egp == null) return 'السعر لسه ما اتحددش';
+  return `${plan.price_egp} جنيه`;
+}
+
+async function loadVerifyPlans() {
+  const select = $('#verify-plan');
+  const field = $('#verify-plan-field');
+  if (!select) return [];
+  try {
+    const { plans } = await api('/api/verify/plans');
+    select.replaceChildren(
+      ...plans.map((plan) =>
+        el('option', { value: String(plan.months), text: `${plan.label} — ${priceText(plan)}` })
+      )
+    );
+    field.hidden = !plans.length;
+    return plans;
+  } catch {
+    field.hidden = true;
+    return [];
+  }
+}
+
 async function loadVerification() {
   const line = $('#verify-line');
   const flag = $('#verify-flag');
@@ -962,6 +986,7 @@ async function loadVerification() {
   const renewBtn = $('#verify-renew');
   if (!line) return;
   try {
+    await loadVerifyPlans();
     const { verification } = await api('/api/verify/me');
     flag.hidden = verification.status !== 'active';
     requestBtn.hidden = !verification.can_request;
@@ -989,7 +1014,8 @@ async function loadVerification() {
 
 async function requestVerificationFromProfile() {
   try {
-    await api('/api/verify/request', { method: 'POST' });
+    const months = Number($('#verify-plan')?.value) || 1;
+    await api('/api/verify/request', { method: 'POST', body: { months } });
     await loadVerification();
     toast('وصل طلبك للإدارة');
   } catch (error) {
@@ -1364,12 +1390,60 @@ async function resolveReport(reportId, action) {
   }
 }
 
+async function renderAdminPlans() {
+  const box = el('div', { class: 'admin-plans' });
+  box.append(el('h3', { class: 'card-title', text: 'مدد التوثيق و أسعارها' }));
+  try {
+    const { plans } = await api('/api/admin/verify-plans');
+    for (const plan of plans) {
+      const input = el('input', {
+        type: 'number',
+        min: '0',
+        step: '1',
+        class: 'plan-price',
+        value: plan.price_egp == null ? '' : String(plan.price_egp),
+        placeholder: 'السعر بالجنيه',
+        'aria-label': `سعر ${plan.label}`,
+      });
+      box.append(
+        el(
+          'div',
+          { class: 'admin-row' },
+          el('b', { text: plan.label }),
+          input,
+          el('button', {
+            class: 'btn ghost small',
+            type: 'button',
+            text: 'حفظ',
+            onclick: async () => {
+              try {
+                await api(`/api/admin/verify-plans/${plan.months}`, {
+                  method: 'POST',
+                  body: { price_egp: input.value === '' ? null : Number(input.value) },
+                });
+                toast('اتحفظ');
+                renderAdminTab('verifications');
+              } catch (error) {
+                toast(error.message, true);
+              }
+            },
+          })
+        )
+      );
+    }
+  } catch (error) {
+    box.append(el('p', { class: 'hint', text: error.message }));
+  }
+  return box;
+}
+
 async function renderAdminVerifications(body) {
   body.replaceChildren(el('p', { class: 'hint', text: 'بنحمّل…' }));
+  const plansBox = await renderAdminPlans();
   try {
     const data = await api('/api/admin/verifications');
     if (!data.verifications.length) {
-      body.replaceChildren(el('p', { class: 'hint', text: 'مفيش طلبات توثيق.' }));
+      body.replaceChildren(plansBox, el('p', { class: 'hint', text: 'مفيش طلبات توثيق.' }));
       return;
     }
     const rows = data.verifications.map((item) => {
@@ -1377,7 +1451,7 @@ async function renderAdminVerifications(body) {
         item.status === 'requested'
           ? 'طلب جديد'
           : item.status === 'active'
-          ? `شغال — فاضل ${item.days_left} يوم`
+          ? `شغال — فاضل ${item.days_left} يوم (${item.months} شهر)`
           : item.status === 'expired'
           ? 'منتهي'
           : item.status === 'rejected'
@@ -1426,7 +1500,7 @@ async function renderAdminVerifications(body) {
         actions
       );
     });
-    body.replaceChildren(...rows);
+    body.replaceChildren(plansBox, ...rows);
   } catch (error) {
     body.replaceChildren(el('p', { class: 'hint', text: error.message }));
   }
