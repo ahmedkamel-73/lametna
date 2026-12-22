@@ -78,10 +78,16 @@
           </div>
           <div class="composer-foot">
             <div class="composer-tools">
+              <button id="composer-photo" class="btn ghost small" type="button" title="صورة من الجهاز">صورة</button>
               <button id="thread-add" class="btn ghost small" type="button" title="أضف منشور للتسلسل">+ ثريد</button>
               <span id="composer-count" class="counter" dir="ltr">0 / 280</span>
             </div>
             <button id="post-submit" class="btn primary" type="button">نشر</button>
+          </div>
+          <input id="composer-photo-file" type="file" accept="image/*" hidden>
+          <div id="composer-photo-preview" class="composer-photo" hidden>
+            <img id="composer-photo-img" alt="">
+            <button id="composer-photo-clear" class="btn ghost small" type="button">شيل الصورة</button>
           </div>
         </div>
         <div id="wall" class="wall"></div>
@@ -165,6 +171,18 @@
           <div id="profile-stats" class="stats"></div>
         </div>
 
+        <div class="card" id="verify-card">
+          <div class="panel-head">
+            <h2 class="card-title">التوثيق</h2>
+            <span id="verify-flag" class="verify-flag" hidden>موثّق</span>
+          </div>
+          <p id="verify-line" class="hint">بنحمّل…</p>
+          <div class="row">
+            <button id="verify-request" class="btn primary small" type="button" hidden>اطلب التوثيق</button>
+            <button id="verify-renew" class="btn ghost small" type="button" hidden>جدّد شهر</button>
+          </div>
+        </div>
+
         <div class="card">
           <div class="panel-head">
             <h2 class="card-title">منشوراتي</h2>
@@ -212,6 +230,7 @@
           <button class="seg" data-admin="posts" type="button">المنشورات</button>
           <button class="seg" data-admin="reports" type="button">البلاغات</button>
           <button class="seg" data-admin="rooms" type="button">الغرف</button>
+          <button class="seg" data-admin="verifications" type="button">التوثيق</button>
         </div>
         <div id="admin-body" class="admin-body"></div>
       </section>
@@ -331,6 +350,6 @@
     </div>
   </div>
 
-  <script type="module" src="/app.js?v=3.0"></script>
+  <script type="module" src="/app.js?v=3.4"></script>
 </body>
 </html>

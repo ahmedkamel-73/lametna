@@ -25,7 +25,11 @@ import {
   clearCookie,
 } from './auth.js';
 
-const POST_MAX = 280;          // حد المنشور (سيرفر و واجهة)
+const POST_MAX = 280;
+const POST_IMAGE_MAX = 3 * 1024 * 1024;   // 3 ميجا للصورة
+const DAY_MS = 24 * 60 * 60 * 1000;
+const VERIFY_WARN_DAYS = 7;        // آخر أسبوع: تحذير قبل ما الشارة تختفي
+const VERIFY_PRICE_EGP = null;     // لسه مفيش تحصيل — السعر بيتحدد لما نختار طريقة الدفع
 const REPLY_MAX = 500;
 const THREAD_MAX = 10;         // أقصى عدد منشورات في التسلسل الواحد
 const BIO_MAX = 300;
@@ -50,7 +54,7 @@ async function currentUser(request, env) {
   const session = await readSession(token, env.SESSION_SECRET);
   if (!session) return null;
   return env.DB.prepare(
-    `SELECT id, handle, username, display_name, bio, created_at, role, status, verified, deleted_at
+    `SELECT id, handle, username, display_name, bio, created_at, role, status, ((users.verified = 1 OR EXISTS(SELECT 1 FROM verifications v WHERE v.user_id = users.id AND v.status = 'active' AND v.period_end > (strftime('%s','now') * 1000)))) AS verified, deleted_at
      FROM users WHERE id = ?`
   )
     .bind(session.uid)
@@ -106,7 +110,7 @@ async function login(request, env) {
   const asUsername = normalizeUsername(identifier);
   const asName = normalizeHandle(identifier);
   const found = await env.DB.prepare(
-    `SELECT u.id, u.handle, u.username, u.display_name, u.bio, u.code_hash, u.role, u.status, u.verified,
+    `SELECT u.id, u.handle, u.username, u.display_name, u.bio, u.code_hash, u.role, u.status, ((u.verified = 1 OR EXISTS(SELECT 1 FROM verifications v WHERE v.user_id = u.id AND v.status = 'active' AND v.period_end > (strftime('%s','now') * 1000)))) AS verified,
             u.deleted_at,
             (SELECT count(*) FROM avatars a WHERE a.user_id = u.id) AS has_avatar,
             (SELECT '/api/avatar/' || u.id || '?v=' || a.updated_at FROM avatars a WHERE a.user_id = u.id) AS avatar_url
@@ -264,7 +268,7 @@ async function patchMe(request, env) {
     .run();
 
   const fresh = await env.DB.prepare(
-    'SELECT id, handle, username, display_name, bio, role, status, verified FROM users WHERE id = ?'
+    `SELECT id, handle, username, display_name, bio, role, status, ((users.verified = 1 OR EXISTS(SELECT 1 FROM verifications v WHERE v.user_id = users.id AND v.status = 'active' AND v.period_end > (strftime('%s','now') * 1000)))) AS verified FROM users WHERE id = ?`
   )
     .bind(user.id)
     .first();
@@ -344,13 +348,14 @@ const POST_COLUMNS = `
   p.id, p.text, p.created_at, p.user_id, p.parent_id, p.quoted_id, p.repost_of,
   p.pinned, p.hidden,
   u.display_name AS author_name, u.handle AS author_handle, u.username AS author_username,
-  u.verified AS author_verified,
+  ((u.verified = 1 OR EXISTS(SELECT 1 FROM verifications v WHERE v.user_id = u.id AND v.status = 'active' AND v.period_end > (strftime('%s','now') * 1000)))) AS author_verified,
   (SELECT count(*) FROM likes l WHERE l.post_id = p.id) AS likes,
   (SELECT count(*) FROM replies r WHERE r.post_id = p.id AND r.deleted_at IS NULL) AS replies,
   (SELECT count(*) FROM posts rp WHERE rp.repost_of = p.id AND rp.deleted_at IS NULL) AS reposts,
   EXISTS(SELECT 1 FROM likes l2 WHERE l2.post_id = p.id AND l2.user_id = ?1) AS liked,
   EXISTS(SELECT 1 FROM saved s WHERE s.post_id = p.id AND s.user_id = ?1) AS saved,
   EXISTS(SELECT 1 FROM posts rp2 WHERE rp2.repost_of = p.id AND rp2.user_id = ?1 AND rp2.deleted_at IS NULL) AS reposted,
+  (SELECT '/api/post-image/' || p.id || '?v=' || pi.updated_at FROM post_images pi WHERE pi.post_id = p.id) AS image_url,
   (SELECT count(*) FROM avatars a WHERE a.user_id = p.user_id) AS has_avatar,
             (SELECT '/api/avatar/' || p.user_id || '?v=' || a.updated_at FROM avatars a WHERE a.user_id = p.user_id) AS avatar_url
 `;
@@ -377,6 +382,7 @@ function shapePost(row, viewerId, extra = {}) {
     saved: !!row.saved,
     reposted: !!row.reposted,
     pinned: !!row.pinned,
+    image: row.image_url || null,
     mine: row.user_id === viewerId,
     ...extra,
   };
@@ -566,6 +572,56 @@ async function getPost(request, env, postId) {
   return json({ post, thread: chain, root_id: rootId });
 }
 
+/** صورة مع منشور: نفس مسار الستوري (base64 في TEXT) + راوت بنسخة في الرابط. */
+async function putPostImage(request, env, postId) {
+  const user = await requireActiveUser(request, env);
+  const post = await env.DB.prepare(
+    'SELECT id, user_id FROM posts WHERE id = ? AND deleted_at IS NULL'
+  )
+    .bind(postId)
+    .first();
+  if (!post) throw new HttpError(404, 'not_found', 'المنشور مش موجود.');
+  if (post.user_id !== user.id) throw new HttpError(403, 'not_author', 'تقدر تحط صورة على منشورك بس.');
+  const body = await readJson(request);
+  const data = typeof body.data === 'string' ? body.data : '';
+  const match = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=\s]+)$/.exec(data);
+  if (!match) throw new HttpError(400, 'bad_image', 'الصورة مش مقروءة. استخدم JPG أو PNG.');
+  const mime = match[1];
+  const b64 = match[2].replace(/\s+/g, '');
+  const bytes = Math.floor((b64.length * 3) / 4);
+  if (bytes > POST_IMAGE_MAX) throw new HttpError(400, 'image_too_big', 'الصورة كبيرة. جرّب صورة أصغر.');
+  const ts = now();
+  await env.DB.prepare(
+    `INSERT INTO post_images (post_id, mime, data_b64, updated_at) VALUES (?1, ?2, ?3, ?4)
+     ON CONFLICT(post_id) DO UPDATE SET mime = ?2, data_b64 = ?3, updated_at = ?4`
+  )
+    .bind(postId, mime, b64, ts)
+    .run();
+  return json({ image: `/api/post-image/${postId}?v=${ts}` });
+}
+
+async function getPostImage(env, postId) {
+  const row = await env.DB.prepare(
+    `SELECT pi.mime, pi.data_b64, pi.updated_at FROM post_images pi
+     JOIN posts p ON p.id = pi.post_id
+     WHERE pi.post_id = ? AND p.deleted_at IS NULL AND p.hidden = 0`
+  )
+    .bind(postId)
+    .first();
+  if (!row || !row.data_b64) return fail(404, 'not_found', 'مفيش صورة.');
+  const bytes = Uint8Array.from(atob(row.data_b64), (c) => c.charCodeAt(0));
+  return new Response(bytes, {
+    status: 200,
+    headers: {
+      'content-type': row.mime || 'image/jpeg',
+      // نسخة في الرابط + منع الكاش الطويل: الصورة المتغيرة ما تفضلش قديمة
+      'cache-control': 'private, max-age=0, must-revalidate',
+      etag: `"${row.updated_at}"`,
+      'x-content-type-options': 'nosniff',
+    },
+  });
+}
+
 async function deletePost(request, env, postId) {
   const user = await requireUser(request, env);
   const post = await env.DB.prepare('SELECT id, user_id FROM posts WHERE id = ? AND deleted_at IS NULL')
@@ -604,7 +660,7 @@ async function getReplies(request, env, postId) {
   await requireUser(request, env);
   const { results } = await env.DB.prepare(
     `SELECT r.id, r.text, r.created_at, r.user_id, u.display_name AS author_name, u.username AS author_username,
-            u.verified AS author_verified,
+            ((u.verified = 1 OR EXISTS(SELECT 1 FROM verifications v WHERE v.user_id = u.id AND v.status = 'active' AND v.period_end > (strftime('%s','now') * 1000)))) AS author_verified,
             (SELECT count(*) FROM avatars a WHERE a.user_id = r.user_id) AS has_avatar,
             (SELECT '/api/avatar/' || r.user_id || '?v=' || a.updated_at FROM avatars a WHERE a.user_id = r.user_id) AS avatar_url
      FROM replies r JOIN users u ON u.id = r.user_id
@@ -812,6 +868,209 @@ async function deleteAccount(request, env) {
 /* الناس                                                              */
 /* ------------------------------------------------------------------ */
 
+/* ------------------------------------------------------------------ */
+/* التوثيق كاشتراك: طلب → موافقة → مدة → تجديد → انتهاء لوحده          */
+/* ------------------------------------------------------------------ */
+
+/**
+ * حالة التوثيق محسوبة من نهاية المدة في كل قراءة — مفيش علم مخزّن،
+ * فالشارة بتختفي لوحدها أول ما المدة تخلص، من غير ما أدمن يفتكر حاجة.
+ */
+function verifyState(row, ts = Date.now()) {
+  if (!row) {
+    return { status: 'none', days_left: 0, period_end: null, expiring_soon: false, price_egp: VERIFY_PRICE_EGP };
+  }
+  const base = {
+    status: row.status,
+    period_end: row.period_end || null,
+    months: row.months || 1,
+    price_egp: row.price_egp ?? VERIFY_PRICE_EGP,
+    days_left: 0,
+    expiring_soon: false,
+  };
+  if (row.status !== 'active') return base;
+  const end = row.period_end || 0;
+  if (end <= ts) return { ...base, status: 'expired', days_left: 0 };
+  const daysLeft = Math.ceil((end - ts) / DAY_MS);
+  return { ...base, days_left: daysLeft, expiring_soon: daysLeft <= VERIFY_WARN_DAYS };
+}
+
+async function getMyVerification(request, env) {
+  const user = await requireUser(request, env);
+  const row = await env.DB.prepare(
+    'SELECT * FROM verifications WHERE user_id = ? ORDER BY requested_at DESC LIMIT 1'
+  )
+    .bind(user.id)
+    .first();
+  const state = verifyState(row);
+  return json({
+    verification: {
+      ...state,
+      requested_at: row?.requested_at || null,
+      decided_at: row?.decided_at || null,
+      can_request: state.status === 'none' || state.status === 'expired' || state.status === 'rejected' || state.status === 'canceled',
+    },
+  });
+}
+
+async function requestVerification(request, env) {
+  const user = await requireActiveUser(request, env);
+  const open = await env.DB.prepare(
+    "SELECT id, status FROM verifications WHERE user_id = ? AND status IN ('requested','active')"
+  )
+    .bind(user.id)
+    .first();
+  if (open) {
+    throw new HttpError(
+      409,
+      'already_open',
+      open.status === 'active' ? 'التوثيق شغال عندك بالفعل.' : 'طلبك مستني موافقة الإدارة.'
+    );
+  }
+  const id = newId();
+  await env.DB.prepare(
+    `INSERT INTO verifications (id, user_id, status, months, price_egp, requested_at)
+     VALUES (?, ?, 'requested', 1, ?, ?)`
+  )
+    .bind(id, user.id, VERIFY_PRICE_EGP, now())
+    .run();
+  return json({ verification: { status: 'requested', id } }, 201);
+}
+
+async function adminVerifications(request, env) {
+  await requireAdmin(request, env);
+  const rows = await env.DB.prepare(
+    `SELECT v.*, u.display_name, u.username FROM verifications v
+     JOIN users u ON u.id = v.user_id
+     ORDER BY CASE v.status WHEN 'requested' THEN 0 ELSE 1 END, v.requested_at DESC
+     LIMIT 100`
+  ).all();
+  return json({
+    verifications: (rows.results || []).map((row) => ({
+      id: row.id,
+      user: { id: row.user_id, name: row.display_name, username: row.username || null },
+      ...verifyState(row),
+      requested_at: row.requested_at,
+      decided_at: row.decided_at || null,
+    })),
+  });
+}
+
+async function adminVerificationAction(request, env, id, action) {
+  const admin = await requireAdmin(request, env);
+  const row = await env.DB.prepare('SELECT * FROM verifications WHERE id = ?').bind(id).first();
+  if (!row) throw new HttpError(404, 'not_found', 'الطلب مش موجود.');
+  let body = {};
+  try {
+    body = await readJson(request);
+  } catch {
+    body = {};
+  }
+  const months = Math.min(Math.max(Number(body.months) || 1, 1), 12);
+  const ts = now();
+
+  if (action === 'approve') {
+    await env.DB.prepare(
+      `UPDATE verifications SET status = 'active', months = ?, decided_at = ?, decided_by = ?,
+       period_start = ?, period_end = ? WHERE id = ?`
+    )
+      .bind(months, ts, admin.id, ts, ts + months * 30 * DAY_MS, id)
+      .run();
+  } else if (action === 'renew') {
+    const base = row.period_end && row.period_end > ts ? row.period_end : ts;
+    await env.DB.prepare(
+      `UPDATE verifications SET status = 'active', months = ?, decided_at = ?, decided_by = ?,
+       period_start = COALESCE(period_start, ?), period_end = ? WHERE id = ?`
+    )
+      .bind(months, ts, admin.id, ts, base + months * 30 * DAY_MS, id)
+      .run();
+  } else if (action === 'reject') {
+    await env.DB.prepare(
+      "UPDATE verifications SET status = 'rejected', decided_at = ?, decided_by = ? WHERE id = ?"
+    )
+      .bind(ts, admin.id, id)
+      .run();
+  } else if (action === 'end') {
+    await env.DB.prepare(
+      "UPDATE verifications SET status = 'canceled', period_end = ? WHERE id = ?"
+    )
+      .bind(ts, id)
+      .run();
+  } else {
+    throw new HttpError(400, 'bad_action', 'إجراء غير معروف.');
+  }
+  const updated = await env.DB.prepare('SELECT * FROM verifications WHERE id = ?').bind(id).first();
+  return json({ verification: { id, ...verifyState(updated) } });
+}
+
+/* ------------------------------------------------------------------ */
+/* إحصائيات المنشور (لصاحب المنشور بس)                                 */
+/* ------------------------------------------------------------------ */
+
+/**
+ * يسجل أحداث المنشور: impression (ظهر في تايملاين حد) أو open (حد فتحه).
+ * بيتسجل مرة واحدة لكل مستخدم لكل منشور، و مش بيعد صاحب المنشور نفسه.
+ */
+async function recordPostEvents(request, env) {
+  const user = await requireUser(request, env);
+  const body = await readJson(request);
+  const kind = body.kind === 'open' ? 'open' : body.kind === 'impression' ? 'impression' : null;
+  if (!kind) throw new HttpError(400, 'bad_kind', 'نوع الحدث غير معروف.');
+  const ids = Array.isArray(body.ids) ? body.ids.map((id) => String(id)).slice(0, 50) : [];
+  if (!ids.length) return json({ recorded: 0 });
+  const ts = now();
+  const stmt = env.DB.prepare(
+    `INSERT OR IGNORE INTO post_events (post_id, user_id, kind, created_at)
+     SELECT id, ?1, ?2, ?3 FROM posts
+     WHERE id = ?4 AND user_id != ?1 AND deleted_at IS NULL`
+  );
+  await env.DB.batch(ids.map((id) => stmt.bind(user.id, kind, ts, id)));
+  return json({ recorded: ids.length });
+}
+
+async function postStats(request, env, postId) {
+  const user = await requireUser(request, env);
+  const post = await env.DB.prepare(
+    'SELECT id, user_id FROM posts WHERE id = ? AND deleted_at IS NULL'
+  )
+    .bind(postId)
+    .first();
+  if (!post) throw new HttpError(404, 'not_found', 'المنشور مش موجود.');
+  if (post.user_id !== user.id && user.role !== 'admin') {
+    throw new HttpError(403, 'not_author', 'الإحصائيات دي لصاحب المنشور بس.');
+  }
+  const rows = await env.DB.prepare(
+    'SELECT kind, count(*) AS c FROM post_events WHERE post_id = ? GROUP BY kind'
+  )
+    .bind(postId)
+    .all();
+  const seen = { impression: 0, open: 0 };
+  for (const row of rows.results || []) seen[row.kind] = row.c;
+  const parts = await env.DB.prepare(
+    `SELECT
+       (SELECT count(*) FROM likes l WHERE l.post_id = ?1) AS likes,
+       (SELECT count(*) FROM replies r WHERE r.post_id = ?1 AND r.deleted_at IS NULL) AS replies,
+       (SELECT count(*) FROM posts p WHERE p.repost_of = ?1 AND p.deleted_at IS NULL) AS reposts,
+       (SELECT count(*) FROM posts p WHERE p.quoted_id = ?1 AND p.deleted_at IS NULL) AS quotes,
+       (SELECT count(*) FROM saved s WHERE s.post_id = ?1) AS saves`
+  )
+    .bind(postId)
+    .first();
+  const interactions = parts.likes + parts.replies + parts.reposts + parts.quotes + parts.saves;
+  return json({
+    stats: {
+      impressions: seen.impression,
+      opens: seen.open,
+      interactions,
+      likes: parts.likes,
+      replies: parts.replies,
+      reposts: parts.reposts,
+      quotes: parts.quotes,
+      saves: parts.saves,
+    },
+  });
+}
+
 async function usernameAvailable(request, env, url) {
   // متاح قبل الدخول (شاشة التسجيل بتحتاجه)، فمحدود بالـIP.
   await requireRate(env, `uname:${clientIp(request)}`, 120, 60 * 60 * 1000, 'فحوصات كتير. استنى شوية.');
@@ -835,7 +1094,7 @@ async function getPeople(request, env, url) {
   const asName = normalizeHandle(q);
   const stmt = q
     ? env.DB.prepare(
-        `SELECT id, display_name, handle, username, bio, verified,
+        `SELECT id, display_name, handle, username, bio, ((users.verified = 1 OR EXISTS(SELECT 1 FROM verifications v WHERE v.user_id = users.id AND v.status = 'active' AND v.period_end > (strftime('%s','now') * 1000)))) AS verified,
                 (SELECT count(*) FROM avatars a WHERE a.user_id = users.id) AS has_avatar,
             (SELECT '/api/avatar/' || users.id || '?v=' || a.updated_at FROM avatars a WHERE a.user_id = users.id) AS avatar_url
          FROM users
@@ -843,7 +1102,7 @@ async function getPeople(request, env, url) {
          ORDER BY (username = ?4) DESC, last_seen_at DESC LIMIT 30`
       ).bind(`%${asUsername}%`, `%${asName}%`, user.id, asUsername)
     : env.DB.prepare(
-        `SELECT id, display_name, handle, bio, verified,
+        `SELECT id, display_name, handle, bio, ((users.verified = 1 OR EXISTS(SELECT 1 FROM verifications v WHERE v.user_id = users.id AND v.status = 'active' AND v.period_end > (strftime('%s','now') * 1000)))) AS verified,
                 (SELECT count(*) FROM avatars a WHERE a.user_id = users.id) AS has_avatar,
             (SELECT '/api/avatar/' || users.id || '?v=' || a.updated_at FROM avatars a WHERE a.user_id = users.id) AS avatar_url
          FROM users WHERE id != ? AND deleted_at IS NULL AND status != 'banned'
@@ -1232,7 +1491,7 @@ async function listDmThreads(request, env) {
   const { results } = await env.DB.prepare(
     `SELECT t.id, t.last_message_at,
             CASE WHEN t.user_a = ?1 THEN t.user_b ELSE t.user_a END AS other_id,
-            u.display_name AS other_name, u.handle AS other_handle, u.verified AS other_verified,
+            u.display_name AS other_name, u.handle AS other_handle, ((u.verified = 1 OR EXISTS(SELECT 1 FROM verifications v WHERE v.user_id = u.id AND v.status = 'active' AND v.period_end > (strftime('%s','now') * 1000)))) AS other_verified,
             (SELECT count(*) FROM avatars a WHERE a.user_id = u.id) AS other_avatar,
             (SELECT '/api/avatar/' || u.id || '?v=' || a.updated_at FROM avatars a WHERE a.user_id = u.id) AS other_avatar_url,
             (SELECT m.body FROM dm_messages m WHERE m.thread_id = t.id AND m.deleted_at IS NULL
@@ -1275,7 +1534,7 @@ async function openDmThread(request, env) {
   if (!targetId) throw new HttpError(400, 'bad_target', 'اختار حد تبعته له.');
   if (targetId === user.id) throw new HttpError(400, 'self_dm', 'مش ممكن تبعت لنفسك.');
   const target = await env.DB.prepare(
-    'SELECT id, display_name, handle, verified FROM users WHERE id = ? AND deleted_at IS NULL'
+    `SELECT id, display_name, handle, ((users.verified = 1 OR EXISTS(SELECT 1 FROM verifications v WHERE v.user_id = users.id AND v.status = 'active' AND v.period_end > (strftime('%s','now') * 1000)))) AS verified FROM users WHERE id = ? AND deleted_at IS NULL`
   )
     .bind(targetId)
     .first();
@@ -1325,7 +1584,7 @@ async function getDmMessages(request, env, threadId) {
     .all();
   const otherId = thread.user_a === user.id ? thread.user_b : thread.user_a;
   const other = await env.DB.prepare(
-    `SELECT id, display_name, handle, verified,
+    `SELECT id, display_name, handle, ((users.verified = 1 OR EXISTS(SELECT 1 FROM verifications v WHERE v.user_id = users.id AND v.status = 'active' AND v.period_end > (strftime('%s','now') * 1000)))) AS verified,
             (SELECT count(*) FROM avatars a WHERE a.user_id = users.id) AS has_avatar,
             (SELECT '/api/avatar/' || users.id || '?v=' || a.updated_at FROM avatars a WHERE a.user_id = users.id) AS avatar_url
      FROM users WHERE id = ?`
@@ -1422,7 +1681,7 @@ async function listStories(request, env) {
   const user = await requireUser(request, env);
   const ts = now();
   const { results } = await env.DB.prepare(
-    `SELECT s.*, u.display_name AS author_name, u.handle AS author_handle, u.verified AS author_verified,
+    `SELECT s.*, u.display_name AS author_name, u.handle AS author_handle, ((u.verified = 1 OR EXISTS(SELECT 1 FROM verifications v WHERE v.user_id = u.id AND v.status = 'active' AND v.period_end > (strftime('%s','now') * 1000)))) AS author_verified,
             (SELECT count(*) FROM avatars a WHERE a.user_id = s.user_id) AS has_avatar,
             (SELECT '/api/avatar/' || s.user_id || '?v=' || a.updated_at FROM avatars a WHERE a.user_id = s.user_id) AS avatar_url,
             EXISTS(SELECT 1 FROM story_views v WHERE v.story_id = s.id AND v.user_id = ?1) AS viewed,
@@ -1585,6 +1844,9 @@ export async function handleApi(request, env, ctx, url) {
     const avatarMatch = /^\/api\/avatar\/([\w-]{8,64})$/.exec(path);
     if (avatarMatch && method === 'GET') return await getAvatar(env, avatarMatch[1], request);
 
+    const postImageMatch = /^\/api\/post-image\/([\w-]{8,64})$/.exec(path);
+    if (postImageMatch && method === 'GET') return await getPostImage(env, postImageMatch[1]);
+
     // التايملاين
     if (path === '/api/wall' && method === 'GET') return await getWall(request, env, url);
     if (path === '/api/posts' && method === 'POST') return await createPost(request, env);
@@ -1592,6 +1854,11 @@ export async function handleApi(request, env, ctx, url) {
     const postMatch = /^\/api\/posts\/([\w-]{8,64})$/.exec(path);
     if (postMatch && method === 'GET') return await getPost(request, env, postMatch[1]);
     if (postMatch && method === 'DELETE') return await deletePost(request, env, postMatch[1]);
+
+    if (path === '/api/posts/events' && method === 'POST') return await recordPostEvents(request, env);
+
+    const statsMatch = /^\/api\/posts\/([\w-]{8,64})\/stats$/.exec(path);
+    if (statsMatch && method === 'GET') return await postStats(request, env, statsMatch[1]);
 
     const likeMatch = /^\/api\/posts\/([\w-]{8,64})\/like$/.exec(path);
     if (likeMatch && method === 'POST') return await likePost(request, env, likeMatch[1]);
@@ -1608,6 +1875,9 @@ export async function handleApi(request, env, ctx, url) {
     const reportMatch = /^\/api\/posts\/([\w-]{8,64})\/report$/.exec(path);
     if (reportMatch && method === 'POST') return await createReport(request, env, reportMatch[1]);
 
+    const imageMatch = /^\/api\/posts\/([\w-]{8,64})\/image$/.exec(path);
+    if (imageMatch && method === 'PUT') return await putPostImage(request, env, imageMatch[1]);
+
     const repliesMatch = /^\/api\/posts\/([\w-]{8,64})\/replies$/.exec(path);
     if (repliesMatch && method === 'GET') return await getReplies(request, env, repliesMatch[1]);
     if (repliesMatch && method === 'POST') return await createReply(request, env, repliesMatch[1]);
@@ -1617,6 +1887,9 @@ export async function handleApi(request, env, ctx, url) {
     if (blockMatch && method === 'DELETE') return await blockUser(request, env, blockMatch[1], false);
 
     // الناس
+    if (path === '/api/verify/me' && method === 'GET') return await getMyVerification(request, env);
+    if (path === '/api/verify/request' && method === 'POST') return await requestVerification(request, env);
+
     if (path === '/api/people' && method === 'GET') return await getPeople(request, env, url);
     if (path === '/api/username-available' && method === 'GET') return await usernameAvailable(request, env, url);
 
@@ -1649,6 +1922,11 @@ export async function handleApi(request, env, ctx, url) {
     if (roomMatch && method === 'GET') return await getRoom(request, env, roomMatch[1].toUpperCase());
 
     // الإدارة
+    if (path === '/api/admin/verifications' && method === 'GET') return await adminVerifications(request, env);
+    const verifyActMatch = /^\/api\/admin\/verifications\/([\w-]{8,64})\/(approve|renew|reject|end)$/.exec(path);
+    if (verifyActMatch && method === 'POST') {
+      return await adminVerificationAction(request, env, verifyActMatch[1], verifyActMatch[2]);
+    }
     if (path === '/api/admin/stats' && method === 'GET') return await adminStats(request, env);
     if (path === '/api/admin/users' && method === 'GET') return await adminUsers(request, env, url);
     const adminUserMatch = /^\/api\/admin\/users\/([\w-]{8,64})$/.exec(path);

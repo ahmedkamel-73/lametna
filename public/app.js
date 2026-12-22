@@ -32,6 +32,8 @@ const ICONS = {
   save: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4z"/></svg>',
   more: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>',
   verified: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 2.4 2.1 3.1-.3 1 3 2.8 1.5-1 3 1 3-2.8 1.5-1 3-3.1-.3L12 22l-2.4-2.1-3.1.3-1-3L2.7 13l1-3-1-3L5.5 5.5l1-3 3.1.3z"/><path d="m10.6 15.4-2.9-2.9 1.4-1.4 1.5 1.5 4-4 1.4 1.4z" fill="#fff"/></svg>',
+  photo: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zm1 2v9l4-4 3 3 3-4 4 5V7z"/><circle cx="8.5" cy="9.5" r="1.5"/></svg>',
+  chart: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h16v2H4zM6 10h3v8H6zm5-5h3v13h-3zm5 8h3v5h-3z"/></svg>',
   pin: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2l8 8-3 1-4 4-1 5-2-2-5 5-1-1 5-5-2-2 5-1 4-4z"/></svg>',
 };
 
@@ -209,6 +211,56 @@ function composerBoxes() {
   return $$('#composer-fields textarea');
 }
 
+/* صورة مع المنشور: نفس مسار الستوري (تصغير في المتصفح ثم base64) */
+function shrinkPostImage(file) {
+  return new Promise((resolve, reject) => {
+    if (!file.type.startsWith('image/')) return reject(new Error('اختار صورة.'));
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('مش قادر أقرأ الصورة.'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('الصورة مش صالحة.'));
+      img.onload = () => {
+        const scale = Math.min(1, 1280 / img.width, 1280 / img.height);
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL('image/jpeg', 0.82));
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+function setComposerPhoto(dataUrl) {
+  state.pendingImage = dataUrl || null;
+  const box = $('#composer-photo-preview');
+  const img = $('#composer-photo-img');
+  if (dataUrl) {
+    img.src = dataUrl;
+    box.hidden = false;
+  } else {
+    img.removeAttribute('src');
+    box.hidden = true;
+  }
+}
+
+$('#composer-photo').addEventListener('click', () => $('#composer-photo-file').click());
+$('#composer-photo-clear').addEventListener('click', () => setComposerPhoto(null));
+$('#composer-photo-file').addEventListener('change', async (event) => {
+  const file = event.target.files?.[0];
+  if (!file) return;
+  try {
+    setComposerPhoto(await shrinkPostImage(file));
+  } catch (error) {
+    toast(error.message, true);
+  } finally {
+    event.target.value = '';
+  }
+});
+
 function updateCounter() {
   const boxes = composerBoxes();
   const used = boxes.reduce((sum, box) => sum + box.value.length, 0);
@@ -246,6 +298,7 @@ function resetComposer() {
   state.quoteOf = null;
   state.threadParent = null;
   state.threadExtra = [];
+  setComposerPhoto(null);
   updateCounter();
   renderQuotePreview();
 }
@@ -294,6 +347,9 @@ $('#post-submit').addEventListener('click', async () => {
       last = data.post;
       parentId = parentId || data.post.id;   // باقي السلسلة تتربط بالأول
     }
+    if (state.pendingImage && last) {
+      await api(`/api/posts/${last.id}/image`, { method: 'PUT', body: { data: state.pendingImage } });
+    }
     resetComposer();
     await loadWall(true);
     toast(texts.length > 1 ? 'التسلسل اتنشر' : 'اتنشر');
@@ -336,6 +392,7 @@ function renderWall() {
     return;
   }
   for (const post of state.posts) wall.append(renderPost(post));
+  trackPostEvents('impression', state.posts.filter((p) => !p.mine).map((p) => p.id));
 }
 
 /** بطاقة منشور كاملة (أو مدمجة جوه اقتباس/إعادة نشر). */
@@ -377,6 +434,18 @@ function renderPost(post, { compact = false, chain = null } = {}) {
 
   const text = el('p', { class: 'post-text', text: post.text });
   const parts = [head, text];
+  const linkPart = renderLinkPart(post.text);
+  if (linkPart) parts.push(linkPart);
+  if (post.image) {
+    parts.push(
+      el('img', {
+        class: 'post-image',
+        src: post.image,
+        alt: 'صورة مع المنشور',
+        loading: 'lazy',
+      })
+    );
+  }
 
   if (post.quoted) {
     const quotedCard = el(
@@ -403,6 +472,7 @@ function renderPost(post, { compact = false, chain = null } = {}) {
   parts.push(renderActions(post));
 
   article.append(...parts);
+  article.dataset.postId = post.id;
 
   if (post.thread?.length) {
     const chainBox = el('div', { class: 'chain' });
@@ -426,6 +496,133 @@ function renderPost(post, { compact = false, chain = null } = {}) {
   return article;
 }
 
+/* إحصائيات المنشور: بتتسجل مرة واحدة لكل واحد، و بتتعرض لصاحب المنشور بس */
+function trackPostEvents(kind, ids) {
+  const list = (ids || []).filter(Boolean).slice(0, 50);
+  if (!list.length) return;
+  api('/api/posts/events', { method: 'POST', body: { kind, ids: list } }).catch(() => {});
+}
+
+async function toggleStats(post) {
+  const node = document.querySelector(`[data-post-id="${post.id}"]`);
+  const existing = node?.querySelector('.post-stats');
+  if (existing) {
+    existing.remove();
+    return;
+  }
+  try {
+    const data = await api(`/api/posts/${post.id}/stats`);
+    const stats = data.stats;
+    const cell = (label, value) =>
+      el(
+        'div',
+        { class: 'stat-cell' },
+        el('span', { class: 'stat-value', text: String(value) }),
+        el('span', { class: 'stat-label', text: label })
+      );
+    const panel = el(
+      'div',
+      { class: 'post-stats' },
+      cell('شافوه', stats.impressions),
+      cell('فتحوه', stats.opens),
+      cell('تفاعلوا', stats.interactions),
+      el(
+        'div',
+        { class: 'stat-breakdown' },
+        el('span', { text: `إعجابات ${stats.likes}` }),
+        el('span', { text: `ردود ${stats.replies}` }),
+        el('span', { text: `إعادة نشر ${stats.reposts}` }),
+        el('span', { text: `اقتباس ${stats.quotes}` }),
+        el('span', { text: `محفوظات ${stats.saves}` })
+      )
+    );
+    (node || document.body).append(panel);
+  } catch (error) {
+    toast(error.message, true);
+  }
+}
+
+/* لينك في المنشور: فيديو من موقع بيسيب نفسه يتضمّن، أو كارت لينك عادي */
+function firstUrl(text) {
+  const match = /(https?:\/\/[^\s<>"']+)/i.exec(text || '');
+  return match ? match[1] : null;
+}
+
+function videoEmbedFor(rawUrl) {
+  let url;
+  try {
+    url = new URL(rawUrl);
+  } catch {
+    return null;
+  }
+  const host = url.hostname.replace(/^www\./, '').replace(/^m\./, '');
+  const path = url.pathname;
+
+  if (host === 'youtu.be') {
+    const id = path.slice(1).split('/')[0];
+    return id ? { src: `https://www.youtube-nocookie.com/embed/${id}`, site: 'يوتيوب' } : null;
+  }
+  if (host === 'youtube.com' || host === 'youtube-nocookie.com') {
+    const v = url.searchParams.get('v');
+    const shorts = /^\/shorts\/([\w-]+)/.exec(path);
+    const embed = /^\/embed\/([\w-]+)/.exec(path);
+    const id = v || (shorts && shorts[1]) || (embed && embed[1]);
+    return id ? { src: `https://www.youtube-nocookie.com/embed/${id}`, site: 'يوتيوب' } : null;
+  }
+  if (host === 'vimeo.com') {
+    const id = /^\/(\d{6,})/.exec(path);
+    return id ? { src: `https://player.vimeo.com/video/${id[1]}`, site: 'فيميو' } : null;
+  }
+  if (host === 'dailymotion.com' || host === 'dai.ly') {
+    const id = host === 'dai.ly' ? path.slice(1).split('/')[0] : (/^\/video\/([\w]+)/.exec(path) || [])[1];
+    return id ? { src: `https://www.dailymotion.com/embed/video/${id}`, site: 'ديلي موشن' } : null;
+  }
+  if (host === 'tiktok.com') {
+    const id = /\/video\/(\d+)/.exec(path);
+    return id ? { src: `https://www.tiktok.com/embed/v2/${id[1]}`, site: 'تيك توك' } : null;
+  }
+  if (host === 'facebook.com' || host === 'fb.watch') {
+    return {
+      src: `https://www.facebook.com/plugins/video.php?show_text=false&href=${encodeURIComponent(url.href)}`,
+      site: 'فيسبوك',
+    };
+  }
+  return null;
+}
+
+function renderLinkPart(text) {
+  const raw = firstUrl(text);
+  if (!raw) return null;
+  const video = videoEmbedFor(raw);
+  if (video) {
+    return el(
+      'div',
+      { class: 'video-embed' },
+      el('iframe', {
+        src: video.src,
+        title: `فيديو من ${video.site}`,
+        loading: 'lazy',
+        allowfullscreen: '',
+        allow: 'encrypted-media; picture-in-picture; fullscreen',
+        referrerpolicy: 'strict-origin-when-cross-origin',
+        frameborder: '0',
+      })
+    );
+  }
+  let host = '';
+  try {
+    host = new URL(raw).hostname.replace(/^www\./, '');
+  } catch {
+    host = raw;
+  }
+  return el(
+    'a',
+    { class: 'link-card', href: raw, target: '_blank', rel: 'noopener noreferrer' },
+    el('span', { class: 'link-card-host', text: host }),
+    el('span', { class: 'link-card-url', text: raw })
+  );
+}
+
 function renderActions(post) {
   const reply = actionButton('reply', post.replies, 'رد', () => toggleReplies(post));
   const repost = actionButton('repost', post.reposts, post.reposted ? 'إلغاء إعادة النشر' : 'إعادة نشر', () =>
@@ -438,8 +635,13 @@ function renderActions(post) {
   const save = actionButton('save', null, post.saved ? 'إزالة من المحفوظات' : 'حفظ', () => toggleSave(post));
   if (post.saved) save.classList.add('on');
   const more = actionButton('more', null, 'المزيد', () => openPostSheet(post));
+  const buttons = [reply, repost, like, quote, save];
+  if (post.mine) {
+    buttons.push(actionButton('chart', null, 'إحصائيات المنشور', () => toggleStats(post)));
+  }
+  buttons.push(more);
 
-  return el('div', { class: 'post-actions' }, reply, repost, like, quote, save, more);
+  return el('div', { class: 'post-actions' }, ...buttons);
 }
 
 function actionButton(name, count, label, onClick) {
@@ -643,6 +845,7 @@ async function openThread(postId) {
   try {
     const data = await api(`/api/posts/${postId}`);
     body.replaceChildren();
+    trackPostEvents('open', [postId]);
     const chain = data.thread?.length ? data.thread : [data.post];
     for (const item of chain) {
       const node = renderPost(item);
@@ -735,11 +938,67 @@ async function loadProfile() {
     );
     loadPeople('');
     loadProfilePanels();
+    loadVerification();
   } catch (error) {
     if (error.status === 401) showLogin('الجلسة انتهت، سجّل دخول تاني.');
     else toast(error.message, true);
   }
 }
+
+/* التوثيق: الحالة محسوبة من نهاية المدة في السيرفر في كل قراءة */
+function fmtDate(ts) {
+  if (!ts) return '';
+  try {
+    return new Date(ts).toLocaleDateString('ar-EG', { day: 'numeric', month: 'long', year: 'numeric' });
+  } catch {
+    return '';
+  }
+}
+
+async function loadVerification() {
+  const line = $('#verify-line');
+  const flag = $('#verify-flag');
+  const requestBtn = $('#verify-request');
+  const renewBtn = $('#verify-renew');
+  if (!line) return;
+  try {
+    const { verification } = await api('/api/verify/me');
+    flag.hidden = verification.status !== 'active';
+    requestBtn.hidden = !verification.can_request;
+    renewBtn.hidden = !(verification.status === 'active' || verification.status === 'expired');
+    line.classList.toggle('warn', !!verification.expiring_soon || verification.status === 'expired');
+    if (verification.status === 'active' && verification.expiring_soon) {
+      line.textContent = `التوثيق بينتهي بعد ${verification.days_left} يوم (${fmtDate(verification.period_end)}). جدّده عشان الشارة ما تختفيش.`;
+    } else if (verification.status === 'active') {
+      line.textContent = `التوثيق شغال — فاضل ${verification.days_left} يوم (بينتهي في ${fmtDate(verification.period_end)}).`;
+    } else if (verification.status === 'requested') {
+      line.textContent = 'طلبك مستني موافقة الإدارة.';
+    } else if (verification.status === 'expired') {
+      line.textContent = `التوثيق انتهى في ${fmtDate(verification.period_end)} و الشارة اختفت. جدّده و الشارة ترجع.`;
+    } else if (verification.status === 'rejected') {
+      line.textContent = 'الطلب اترفض. تقدر تطلبه تاني لو الأسباب اتغيرت.';
+    } else if (verification.status === 'canceled') {
+      line.textContent = 'التوثيق اتوقف. تقدر تطلبه من جديد.';
+    } else {
+      line.textContent = 'التوثيق مش مفعّل. اطلبه و الإدارة بتراجعه.';
+    }
+  } catch (error) {
+    line.textContent = 'مش قادر أجيب حالة التوثيق.';
+  }
+}
+
+async function requestVerificationFromProfile() {
+  try {
+    await api('/api/verify/request', { method: 'POST' });
+    await loadVerification();
+    toast('وصل طلبك للإدارة');
+  } catch (error) {
+    toast(error.message, true);
+  }
+}
+
+$('#verify-request').addEventListener('click', requestVerificationFromProfile);
+$('#verify-renew').addEventListener('click', requestVerificationFromProfile);
 
 const statBox = (value, label) =>
   el('div', { class: 'stat' }, el('b', { text: String(value ?? 0) }), el('span', { text: label }));
@@ -965,6 +1224,7 @@ async function renderAdminTab(tab) {
     if (tab === 'posts') return renderAdminPosts(body);
     if (tab === 'reports') return renderAdminReports(body);
     if (tab === 'rooms') return renderAdminRooms(body);
+    if (tab === 'verifications') return renderAdminVerifications(body);
   } catch (error) {
     body.replaceChildren(el('p', { class: 'hint', text: error.message }));
   }
@@ -1099,6 +1359,84 @@ async function resolveReport(reportId, action) {
     await api(`/api/admin/reports/${reportId}`, { method: 'POST', body: { action } });
     toast('اتحفظ');
     loadAdmin();
+  } catch (error) {
+    toast(error.message, true);
+  }
+}
+
+async function renderAdminVerifications(body) {
+  body.replaceChildren(el('p', { class: 'hint', text: 'بنحمّل…' }));
+  try {
+    const data = await api('/api/admin/verifications');
+    if (!data.verifications.length) {
+      body.replaceChildren(el('p', { class: 'hint', text: 'مفيش طلبات توثيق.' }));
+      return;
+    }
+    const rows = data.verifications.map((item) => {
+      const statusText =
+        item.status === 'requested'
+          ? 'طلب جديد'
+          : item.status === 'active'
+          ? `شغال — فاضل ${item.days_left} يوم`
+          : item.status === 'expired'
+          ? 'منتهي'
+          : item.status === 'rejected'
+          ? 'مرفوض'
+          : 'متوقف';
+      const actions = el('div', { class: 'row' });
+      if (item.status === 'requested') {
+        actions.append(
+          el('button', {
+            class: 'btn primary small',
+            type: 'button',
+            text: 'موافقة (شهر)',
+            onclick: () => adminVerify(item.id, 'approve', 1),
+          }),
+          el('button', {
+            class: 'btn ghost small',
+            type: 'button',
+            text: 'رفض',
+            onclick: () => adminVerify(item.id, 'reject', 1),
+          })
+        );
+      } else if (item.status === 'active' || item.status === 'expired') {
+        actions.append(
+          el('button', {
+            class: 'btn ghost small',
+            type: 'button',
+            text: 'تجديد شهر',
+            onclick: () => adminVerify(item.id, 'renew', 1),
+          }),
+          el('button', {
+            class: 'btn ghost small',
+            type: 'button',
+            text: 'إيقاف',
+            onclick: () => adminVerify(item.id, 'end', 1),
+          })
+        );
+      }
+      return el(
+        'div',
+        { class: 'admin-row' },
+        el('div', { class: 'admin-row-main' },
+          el('b', { text: item.user.name }),
+          el('span', { class: 'hint', text: item.user.username ? `@${item.user.username}` : '' })
+        ),
+        el('span', { class: 'hint', text: statusText }),
+        actions
+      );
+    });
+    body.replaceChildren(...rows);
+  } catch (error) {
+    body.replaceChildren(el('p', { class: 'hint', text: error.message }));
+  }
+}
+
+async function adminVerify(id, action, months) {
+  try {
+    await api(`/api/admin/verifications/${id}/${action}`, { method: 'POST', body: { months } });
+    toast('اتعمل');
+    renderAdminTab('verifications');
   } catch (error) {
     toast(error.message, true);
   }

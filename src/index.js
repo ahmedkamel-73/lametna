@@ -40,6 +40,7 @@ function withHeaders(response) {
         "base-uri 'none'",
         "form-action 'self'",
         "frame-ancestors 'none'",
+        "frame-src https://www.youtube-nocookie.com https://www.youtube.com https://player.vimeo.com https://www.dailymotion.com https://www.tiktok.com https://www.facebook.com",
       ].join('; ')
     );
   }
