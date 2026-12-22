@@ -807,6 +807,25 @@ const NOTIF_TEXT = {
   dm: 'أرسل إليك رسالة',
 };
 
+
+// رقم على أيقونة التطبيق بعدد الإشعارات غير المقروءة (Badging API).
+function syncAppBadge(count) {
+  const value = Number(count) || 0;
+  try {
+    if (value > 0) {
+      if (navigator.setAppBadge) {
+        const done = navigator.setAppBadge(value);
+        if (done && done.catch) done.catch(() => {});
+      }
+    } else if (navigator.clearAppBadge) {
+      const done = navigator.clearAppBadge();
+      if (done && done.catch) done.catch(() => {});
+    }
+  } catch {
+    /* المتصفح مش بيدعم الرقم على الأيقونة: نتجاهل بهدوء */
+  }
+}
+
 async function loadNotifBadge() {
   try {
     const data = await api('/api/notifications/unread');
@@ -814,6 +833,7 @@ async function loadNotifBadge() {
     if (!badge) return;
     badge.textContent = data.unread > 99 ? '99+' : String(data.unread);
     badge.hidden = !data.unread;
+    syncAppBadge(data.unread);
   } catch {
     /* غير حرج */
   }
@@ -2717,6 +2737,11 @@ function openRoom(code) {
 window.addEventListener('online', () => state.room?.restartAll?.());
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && state.room) state.room.restartAll?.();
+  // رجع للتطبيق: نظبط الرقم على اللي على السيرفر
+  if (document.visibilityState === 'visible' && state.me) loadNotifBadge();
+});
+window.addEventListener('focus', () => {
+  if (state.me) loadNotifBadge();
 });
 
 function showRoomNotice(text) {

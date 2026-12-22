@@ -1,5 +1,5 @@
 // Service Worker: الشبكة أولًا للواجهة (لتصل التحديثات فورًا)، و كاش احتياطي عند انقطاع الشبكة.
-const CACHE = 'lametna-v2-38';
+const CACHE = 'lametna-v2-39';
 const SHARE_CACHE = 'lametna-share';
 const SHELL = ['/', '/index.html', '/styles.css', '/app.js', '/room-client.js', '/manifest.json'];
 
@@ -80,7 +80,18 @@ self.addEventListener('push', (event) => {
     tag: data.tag || 'lametna',
     data: { url: data.url || '/' },
   };
-  event.waitUntil(self.registration.showNotification(title, options));
+  event.waitUntil(
+    (async () => {
+      await self.registration.showNotification(title, options);
+      // رقم على أيقونة التطبيق بعدد غير المقروء (لو المتصفح بيدعمه)
+      try {
+        const count = Number(data.badge) || 0;
+        if (count > 0 && self.navigator.setAppBadge) await self.navigator.setAppBadge(count);
+      } catch {
+        /* مش مدعوم */
+      }
+    })()
+  );
 });
 
 self.addEventListener('notificationclick', (event) => {

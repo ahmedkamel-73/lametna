@@ -2692,7 +2692,18 @@ async function pushForEvent(env, { userId, actorId, kind, postId = '', threadId 
       ? PUSH_GROUPED[kind] || 'لديك جديد على لمتنا'
       : (PUSH_TEXT[kind] || ((n) => `${n} — جديد على لمتنا`))(name);
     const url = postId ? `/p/${postId}` : threadId ? `/messages/${threadId}` : roomCode ? `/?room=${roomCode}` : '/';
-    const payload = { title: 'لمتنا', body: text, url, tag: `lametna-${kind}` };
+    let unread = 0;
+    try {
+      const row = await env.DB.prepare(
+        'SELECT COUNT(*) AS n FROM notifications WHERE user_id = ?1 AND read_at IS NULL'
+      )
+        .bind(userId)
+        .first();
+      unread = Number(row?.n) || 0;
+    } catch {
+      unread = 0;
+    }
+    const payload = { title: 'لمتنا', body: text, url, tag: `lametna-${kind}`, badge: unread };
     const send = sendPushToUser(env, userId, payload);
     if (env.__ctx?.waitUntil) env.__ctx.waitUntil(send);
     else await send;
