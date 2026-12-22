@@ -85,7 +85,7 @@ export class RoomClient extends EventTarget {
         this.members = msg.members || [];
         this.room = msg.room || null;
         this.emit('welcome', { self: this.self, members: this.members, room: this.room, messages: msg.messages || [] });
-        // الوافد الجديد هو اللي بيبدأ العرض لكل الموجودين
+        // الوافد الجديد هو اللي بيبدأ العرض لكل الموجودون
         for (const member of this.members) {
           if (member.peerId === this.self.peerId) continue;
           this.createOffer(member.peerId);
@@ -227,7 +227,7 @@ export class RoomClient extends EventTarget {
 
   toggleMic() {
     if (this.micDenied) {
-      this.emit('server-error', { code: 'no_mic', message: 'المتصفح مش مسموح له بالميكروفون.' });
+      this.emit('server-error', { code: 'no_mic', message: 'المتصفح غير مسموح له باستخدام الميكروفون.' });
       return;
     }
     this.applyMute(!this.muted);

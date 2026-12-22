@@ -28,11 +28,11 @@ const POST_MAX = 280;
 // D1 بحد 2,000,000 بايت للصف، و base64 بياخد 1.37 من حجم الصورة تقريباً.
 // فالسقف على طول النص المخزّن نفسه، مش على حجم الصورة بس.
 const POST_IMAGE_MAX_B64 = 1600000;      // ≈ 1.2 ميجا صورة بعد الترميز
-const VIDEO_MAX_MS = 60 * 1000;          // أقصى مدة: ٦٠ ثانية
-const VIDEO_MAX_BYTES = 9 * 1024 * 1024; // سقف السيرفر الصارم (المتصفح بيطلع ٦-٨ ميجا)
+const VIDEO_MAX_MS = 60 * 1000;          // أقصى مدة: 60 ثانية
+const VIDEO_MAX_BYTES = 9 * 1024 * 1024; // سقف السيرفر الصارم (المتصفح بيطلع 6-8 ميجا)
 const DAY_MS = 24 * 60 * 60 * 1000;
 const VERIFY_WARN_DAYS = 7;        // آخر أسبوع: تحذير قبل ما الشارة تختفي
-const VERIFY_PRICE_EGP = null;     // لسه مفيش تحصيل — السعر بيتحدد لما نختار طريقة الدفع
+const VERIFY_PRICE_EGP = null;     // لسه لا يوجد تحصيل — السعر بيتحدد لما نختار طريقة الدفع
 const REPLY_MAX = 500;
 const THREAD_MAX = 10;         // أقصى عدد منشورات في التسلسل الواحد
 const BIO_MAX = 300;
@@ -42,7 +42,7 @@ const AVATAR_MIMES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gi
 
 /**
  * رابط الصورة مربوط بـupdated_at، فأي تغيير في الصورة بيغيّر الرابط نفسه.
- * كده مفيش متصفح أو كاش يقدر يعرض صورة قديمة أو 404 قديم بعد الرفع.
+ * كده لا يوجد متصفح أو كاش يقدر يعرض صورة قديمة أو 404 قديم بعد الرفع.
  */
 const avatarUrlSql = (expr) =>
   `(SELECT '/api/avatar/' || ${expr} || '?v=' || a.updated_at FROM avatars a WHERE a.user_id = ${expr})`;
@@ -73,25 +73,25 @@ async function currentUser(request, env) {
 async function requireUser(request, env) {
   const user = await currentUser(request, env);
   if (!user || user.deleted_at) throw new HttpError(401, 'unauthorized', 'لازم تسجل دخول الأول.');
-  if (user.status === 'banned') throw new HttpError(403, 'banned', 'الحساب موقوف نهائياً.');
+  if (user.status === 'banned') throw new HttpError(403, 'banned', 'الحساب موقوف نهائيًا.');
   return user;
 }
 
 async function requireActiveUser(request, env) {
   const user = await requireUser(request, env);
   if (user.status === 'suspended') {
-    throw new HttpError(403, 'suspended', 'الحساب موقوف مؤقتاً. مش ممكن تنشر دلوقتي.');
+    throw new HttpError(403, 'suspended', 'الحساب موقوف مؤقتًا. لا يمكنك النشر الآن.');
   }
   return user;
 }
 
 async function requireAdmin(request, env) {
   const user = await requireUser(request, env);
-  if (user.role !== 'admin') throw new HttpError(403, 'forbidden', 'ده إجراء إدارة.');
+  if (user.role !== 'admin') throw new HttpError(403, 'forbidden', 'هذا إجراء إداري.');
   return user;
 }
 
-/** أول أدمن: لو مفيش أدمن خالص، أقدم حساب بياخده. بيشتغل مرة واحدة بس. */
+/** أول أدمن: لو لا يوجد أدمن خالص، أقدم حساب بياخده. بيشتغل مرة واحدة بس. */
 async function ensureFirstAdmin(env) {
   const admin = await env.DB.prepare("SELECT id FROM users WHERE role = 'admin' AND deleted_at IS NULL LIMIT 1").first();
   if (admin) return;
@@ -107,7 +107,7 @@ const isHttps = (request) => new URL(request.url).protocol === 'https:';
 
 async function login(request, env) {
   // من غير أي بيانات عن الجهاز أو العنوان: حد عام لمحاولات الدخول بس
-  await requireRate(env, 'login:all', 200, 10 * 60 * 1000, 'محاولات دخول كتير. استنى ١٠ دقايق.');
+  await requireRate(env, 'login:all', 200, 10 * 60 * 1000, 'محاولات دخول كثيرة. انتظر 10 دقائق.');
 
   const body = await readJson(request);
   const code = validCode(body.code);
@@ -133,9 +133,9 @@ async function login(request, env) {
 
   let user;
   if (existing) {
-    await requireRate(env, `login-user:${existing.id}`, 10, 10 * 60 * 1000, 'محاولات كتير على الحساب ده.');
-    if (existing.deleted_at) throw new HttpError(403, 'deleted', 'الحساب ده اتحذف.');
-    if (existing.status === 'banned') throw new HttpError(403, 'banned', 'الحساب موقوف نهائياً.');
+    await requireRate(env, `login-user:${existing.id}`, 10, 10 * 60 * 1000, 'محاولات كثيرة على هذا الحساب.');
+    if (existing.deleted_at) throw new HttpError(403, 'deleted', 'تم حذف هذا الحساب.');
+    if (existing.status === 'banned') throw new HttpError(403, 'banned', 'الحساب موقوف نهائيًا.');
     const ok = await verifyCode(code, existing.code_hash);
     if (!ok) throw new HttpError(401, 'wrong_code', 'الاسم أو الرمز غلط.');
     await env.DB.prepare('UPDATE users SET last_seen_at = ? WHERE id = ?')
@@ -157,7 +157,7 @@ async function login(request, env) {
     const displayName = validName(body.name);
     const username = validUsername(body.username);
     const taken = await env.DB.prepare('SELECT id FROM users WHERE username = ?').bind(username).first();
-    if (taken) throw new HttpError(409, 'username_taken', 'اسم المستخدم ده ماخوذ. جرّب غيره.');
+    if (taken) throw new HttpError(409, 'username_taken', 'اسم المستخدم هذا مستخدم بالفعل. جرّب اسمًا غيره.');
     const id = newId();
     const ts = now();
     const codeHash = await hashCode(code);
@@ -251,7 +251,7 @@ async function patchMe(request, env) {
     const clash = await env.DB.prepare('SELECT id FROM users WHERE handle = ? AND id != ?')
       .bind(handle, user.id)
       .first();
-    if (clash) throw new HttpError(409, 'name_taken', 'الاسم ده ماخوذ.');
+    if (clash) throw new HttpError(409, 'name_taken', 'هذا الاسم مستخدم بالفعل.');
     fields.push('display_name = ?', 'handle = ?');
     values.push(name, handle);
   }
@@ -260,7 +260,7 @@ async function patchMe(request, env) {
     const clash = await env.DB.prepare('SELECT id FROM users WHERE username = ? AND id != ?')
       .bind(username, user.id)
       .first();
-    if (clash) throw new HttpError(409, 'username_taken', 'اسم المستخدم ده ماخوذ. جرّب غيره.');
+    if (clash) throw new HttpError(409, 'username_taken', 'اسم المستخدم هذا مستخدم بالفعل. جرّب اسمًا غيره.');
     fields.push('username = ?');
     values.push(username);
   }
@@ -270,7 +270,7 @@ async function patchMe(request, env) {
     fields.push('bio = ?');
     values.push(bio);
   }
-  if (!fields.length) throw new HttpError(400, 'nothing_to_update', 'مفيش حاجة تتعدل.');
+  if (!fields.length) throw new HttpError(400, 'nothing_to_update', 'لا يوجد ما يمكن تعديله.');
 
   await env.DB.prepare(`UPDATE users SET ${fields.join(', ')} WHERE id = ?`)
     .bind(...values, user.id)
@@ -293,7 +293,7 @@ async function patchMe(request, env) {
 
 async function putAvatar(request, env) {
   const user = await requireUser(request, env);
-  await rate(user, env, `avatar:${user.id}`, 10, 60 * 60 * 1000, 'تغييرات صورة كتير.');
+  await rate(user, env, `avatar:${user.id}`, 10, 60 * 60 * 1000, 'تغييرات صورة كثيرة.');
 
   const body = await readJson(request, AVATAR_MAX_BYTES * 2);
   const dataUrl = String(body.data_url || '');
@@ -307,7 +307,7 @@ async function putAvatar(request, env) {
   const padding = b64.endsWith('==') ? 2 : b64.endsWith('=') ? 1 : 0;
   const byteLength = Math.floor((b64.length * 3) / 4) - padding;
   if (byteLength > AVATAR_MAX_BYTES) {
-    throw new HttpError(413, 'image_too_large', 'أقصى حجم للصورة ٢٠٠ كيلوبايت.');
+    throw new HttpError(413, 'image_too_large', 'أقصى حجم للصورة 200 كيلوبايت.');
   }
 
   const ts = now();
@@ -328,7 +328,7 @@ async function getAvatar(env, userId, request) {
   if (!row?.data_b64) return new Response('not found', { status: 404, headers: { 'cache-control': 'no-store' } });
 
   const etag = `"a${row.updated_at}"`;
-  // مفيش كاش طويل: الصورة تتأكد من السيرفر كل مرة (etag بيخلي الرد 304 رخيص)
+  // لا يوجد كاش طويل: الصورة تتأكد من السيرفر كل مرة (etag بيخلي الرد 304 رخيص)
   const fresh = 'private, max-age=0, must-revalidate';
   if (request.headers.get('if-none-match') === etag) {
     return new Response(null, { status: 304, headers: { etag, 'cache-control': fresh } });
@@ -350,7 +350,7 @@ async function getAvatar(env, userId, request) {
 }
 
 /* ------------------------------------------------------------------ */
-/* التايملاين                                                          */
+/* الخط الزمني                                                          */
 /* ------------------------------------------------------------------ */
 
 const POST_COLUMNS = `
@@ -488,7 +488,7 @@ async function getWall(request, env, url) {
 
 async function createPost(request, env) {
   const user = await requireActiveUser(request, env);
-  await rate(user, env, `post:${user.id}`, 12, 10 * 60 * 1000, 'نشر كتير في وقت قصير.');
+  await rate(user, env, `post:${user.id}`, 12, 10 * 60 * 1000, 'نشر كثير في وقت قصير.');
   const body = await readJson(request);
   const text = cleanText(body.text, POST_MAX);
 
@@ -499,7 +499,7 @@ async function createPost(request, env) {
     )
       .bind(String(body.parent_id))
       .first();
-    if (!parent) throw new HttpError(404, 'not_found', 'المنشور الأصلي مش موجود.');
+    if (!parent) throw new HttpError(404, 'not_found', 'المنشور الأصلي غير موجود.');
     parentId = parent.parent_id || parent.id;   // نربط دايماً بجذر السلسلة
     const count = await env.DB.prepare(
       'SELECT count(*) AS c FROM posts WHERE (id = ? OR parent_id = ?) AND deleted_at IS NULL'
@@ -517,7 +517,7 @@ async function createPost(request, env) {
     const quoted = await env.DB.prepare('SELECT id, user_id FROM posts WHERE id = ? AND deleted_at IS NULL')
       .bind(String(body.quoted_id))
       .first();
-    if (!quoted) throw new HttpError(404, 'not_found', 'المنشور اللي بتقتبسه مش موجود.');
+    if (!quoted) throw new HttpError(404, 'not_found', 'المنشور الذي تقتبسه غير موجود.');
     quotedId = quoted.id;
     quotedOwner = quoted.user_id;
   }
@@ -540,15 +540,15 @@ async function createPost(request, env) {
 
 async function repostPost(request, env, postId) {
   const user = await requireActiveUser(request, env);
-  await rate(user, env, `repost:${user.id}`, 60, 10 * 60 * 1000, 'إعادة نشر كتير في وقت قصير.');
+  await rate(user, env, `repost:${user.id}`, 60, 10 * 60 * 1000, 'إعادة نشر كثير في وقت قصير.');
   const original = await env.DB.prepare(
     'SELECT id, user_id, repost_of FROM posts WHERE id = ? AND deleted_at IS NULL'
   )
     .bind(postId)
     .first();
-  if (!original) throw new HttpError(404, 'not_found', 'المنشور مش موجود.');
-  if (original.repost_of) throw new HttpError(400, 'cannot_repost', 'مش ممكن تعيد نشر إعادة نشر.');
-  if (original.user_id === user.id) throw new HttpError(400, 'own_post', 'ده منشورك أصلاً.');
+  if (!original) throw new HttpError(404, 'not_found', 'المنشور غير موجود.');
+  if (original.repost_of) throw new HttpError(400, 'cannot_repost', 'لا يمكنك إعادة نشر منشور معاد نشره.');
+  if (original.user_id === user.id) throw new HttpError(400, 'own_post', 'هذا منشورك أصلًا.');
 
   const existing = await env.DB.prepare(
     'SELECT id FROM posts WHERE repost_of = ? AND user_id = ? AND deleted_at IS NULL'
@@ -581,7 +581,7 @@ async function unrepostPost(request, env, postId) {
 async function getPost(request, env, postId) {
   const user = await requireUser(request, env);
   let post = await fetchPost(env, postId, user.id);
-  if (!post) throw new HttpError(404, 'not_found', 'المنشور مش موجود.');
+  if (!post) throw new HttpError(404, 'not_found', 'المنشور غير موجود.');
 
   // لو ده جزء من تسلسل، نرجّع السلسلة كلها
   const rootId = post.parent_id || post.id;
@@ -598,7 +598,7 @@ async function getPost(request, env, postId) {
   return json({ post, thread: chain, root_id: rootId });
 }
 
-/** صورة مع منشور: نفس مسار الستوري (base64 في TEXT) + راوت بنسخة في الرابط. */
+/** صورة مع منشور: نفس مسار القصة (base64 في TEXT) + راوت بنسخة في الرابط. */
 async function putPostImage(request, env, postId) {
   const user = await requireActiveUser(request, env);
   const post = await env.DB.prepare(
@@ -606,13 +606,13 @@ async function putPostImage(request, env, postId) {
   )
     .bind(postId)
     .first();
-  if (!post) throw new HttpError(404, 'not_found', 'المنشور مش موجود.');
+  if (!post) throw new HttpError(404, 'not_found', 'المنشور غير موجود.');
   if (post.user_id !== user.id) throw new HttpError(403, 'not_author', 'تقدر تحط صورة على منشورك بس.');
-  // حد الجسم لازم يسمح بالنص المشفّر نفسه، مش ٦٤ كيلو الافتراضي
+  // حد الجسم لازم يسمح بالنص المشفّر نفسه، مش 64 كيلو الافتراضي
   const body = await readJson(request, 2600000);
   const data = typeof body.data === 'string' ? body.data : '';
   const match = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=\s]+)$/.exec(data);
-  if (!match) throw new HttpError(400, 'bad_image', 'الصورة مش مقروءة. استخدم JPG أو PNG.');
+  if (!match) throw new HttpError(400, 'bad_image', 'الصورة غير مقروءة. استخدم JPG أو PNG.');
   const mime = match[1];
   const b64 = match[2].replace(/\s+/g, '');
   if (b64.length > POST_IMAGE_MAX_B64) {
@@ -637,7 +637,7 @@ async function getPostImage(env, postId) {
   )
     .bind(postId)
     .first();
-  if (!row || !row.data_b64) return fail(404, 'not_found', 'مفيش صورة.');
+  if (!row || !row.data_b64) return fail(404, 'not_found', 'لا توجد صورة.');
   const bytes = Uint8Array.from(atob(row.data_b64), (c) => c.charCodeAt(0));
   return new Response(bytes, {
     status: 200,
@@ -657,21 +657,21 @@ async function putPostVideo(request, env, postId, url) {
   const post = await env.DB.prepare('SELECT id, user_id FROM posts WHERE id = ? AND deleted_at IS NULL')
     .bind(postId)
     .first();
-  if (!post) throw new HttpError(404, 'not_found', 'المنشور مش موجود.');
-  if (post.user_id !== user.id) throw new HttpError(403, 'not_author', 'تقدر تحط فيديو على منشورك بس.');
+  if (!post) throw new HttpError(404, 'not_found', 'المنشور غير موجود.');
+  if (post.user_id !== user.id) throw new HttpError(403, 'not_author', 'يمكنك إضافة فيديو إلى منشورك فقط.');
 
   const durationMs = Math.round(Number(url.searchParams.get('duration_ms')) || 0);
   if (!durationMs || durationMs > VIDEO_MAX_MS) {
-    throw new HttpError(400, 'video_too_long', 'أقصى مدة للفيديو ٦٠ ثانية. قصّه و جرّب تاني.');
+    throw new HttpError(400, 'video_too_long', 'أقصى مدة للفيديو 60 ثانية. اقتطعه وجرّب مرة أخرى.');
   }
 
   const mime = (request.headers.get('content-type') || '').split(';')[0].trim();
   if (!['video/mp4', 'video/webm', 'video/quicktime'].includes(mime)) {
-    throw new HttpError(400, 'bad_video', 'الفيديو مش مقروء. جرّب MP4.');
+    throw new HttpError(400, 'bad_video', 'الفيديو غير مقروء. جرّب ملف MP4.');
   }
 
   const buf = await request.arrayBuffer();
-  if (!buf || buf.byteLength === 0) throw new HttpError(400, 'empty_video', 'الفيديو فاضي.');
+  if (!buf || buf.byteLength === 0) throw new HttpError(400, 'empty_video', 'الفيديو فارغ.');
   if (buf.byteLength > VIDEO_MAX_BYTES) {
     const mb = Math.round((VIDEO_MAX_BYTES / 1000000));
     throw new HttpError(413, 'video_too_big', `حجم الفيديو أكبر من ${mb} ميجا. جرّب فيديو أقصر.`);
@@ -709,11 +709,11 @@ async function getPostVideo(request, env, postId) {
   )
     .bind(postId)
     .first();
-  if (!row) return fail(404, 'not_found', 'مفيش فيديو.');
+  if (!row) return fail(404, 'not_found', 'لا يوجد فيديو.');
 
   const range = request.headers.get('range');
   const object = await env.MEDIA.get(row.object_key, range ? { range: request.headers } : undefined);
-  if (!object) return fail(404, 'not_found', 'مفيش فيديو.');
+  if (!object) return fail(404, 'not_found', 'لا يوجد فيديو.');
 
   const headers = new Headers();
   headers.set('content-type', row.mime || 'video/mp4');
@@ -741,10 +741,10 @@ async function deletePost(request, env, postId) {
   )
     .bind(postId)
     .first();
-  if (!post) throw new HttpError(404, 'not_found', 'المنشور مش موجود.');
-  if (post.is_owner) throw new HttpError(403, 'owner_protected', 'مش ممكن تحذف منشور صاحب الموقع.');
+  if (!post) throw new HttpError(404, 'not_found', 'المنشور غير موجود.');
+  if (post.is_owner) throw new HttpError(403, 'owner_protected', 'لا يمكنك حذف منشور صاحب الموقع.');
   if (post.user_id !== user.id && user.role !== 'admin') {
-    throw new HttpError(403, 'forbidden', 'ده مش منشورك.');
+    throw new HttpError(403, 'forbidden', 'هذا ليس منشورك.');
   }
   await env.DB.prepare('UPDATE posts SET deleted_at = ? WHERE id = ?').bind(now(), postId).run();
   return json({ ok: true });
@@ -752,11 +752,11 @@ async function deletePost(request, env, postId) {
 
 async function likePost(request, env, postId) {
   const user = await requireActiveUser(request, env);
-  await rate(user, env, `like:${user.id}`, 120, 10 * 60 * 1000, 'تفاعل كتير في وقت قصير.');
+  await rate(user, env, `like:${user.id}`, 120, 10 * 60 * 1000, 'تفاعل كثير في وقت قصير.');
   const post = await env.DB.prepare('SELECT id, user_id, text FROM posts WHERE id = ? AND deleted_at IS NULL')
     .bind(postId)
     .first();
-  if (!post) throw new HttpError(404, 'not_found', 'المنشور مش موجود.');
+  if (!post) throw new HttpError(404, 'not_found', 'المنشور غير موجود.');
   const liked = await env.DB.prepare('INSERT OR IGNORE INTO likes (post_id, user_id, created_at) VALUES (?, ?, ?)')
     .bind(postId, user.id, now())
     .run();
@@ -805,13 +805,13 @@ async function getReplies(request, env, postId) {
 
 async function createReply(request, env, postId) {
   const user = await requireActiveUser(request, env);
-  await rate(user, env, `reply:${user.id}`, 40, 10 * 60 * 1000, 'ردود كتير في وقت قصير.');
+  await rate(user, env, `reply:${user.id}`, 40, 10 * 60 * 1000, 'ردود كثيرة في وقت قصير.');
   const body = await readJson(request);
   const text = cleanText(body.text, REPLY_MAX);
   const post = await env.DB.prepare('SELECT id, user_id, text FROM posts WHERE id = ? AND deleted_at IS NULL')
     .bind(postId)
     .first();
-  if (!post) throw new HttpError(404, 'not_found', 'المنشور مش موجود.');
+  if (!post) throw new HttpError(404, 'not_found', 'المنشور غير موجود.');
   const id = newId();
   const ts = now();
   await env.DB.prepare('INSERT INTO replies (id, post_id, user_id, text, created_at) VALUES (?, ?, ?, ?, ?)')
@@ -847,7 +847,7 @@ async function toggleSave(request, env, postId, save) {
     const post = await env.DB.prepare('SELECT id FROM posts WHERE id = ? AND deleted_at IS NULL')
       .bind(postId)
       .first();
-    if (!post) throw new HttpError(404, 'not_found', 'المنشور مش موجود.');
+    if (!post) throw new HttpError(404, 'not_found', 'المنشور غير موجود.');
     await env.DB.prepare('INSERT OR IGNORE INTO saved (user_id, post_id, created_at) VALUES (?, ?, ?)')
       .bind(user.id, postId, now())
       .run();
@@ -888,12 +888,12 @@ async function myPosts(request, env) {
 
 async function blockUser(request, env, targetId, block) {
   const user = await requireUser(request, env);
-  if (targetId === user.id) throw new HttpError(400, 'self_block', 'مش ممكن تحجب نفسك.');
+  if (targetId === user.id) throw new HttpError(400, 'self_block', 'لا يمكنك حجب نفسك.');
   const target = await env.DB.prepare('SELECT id, is_owner FROM users WHERE id = ? AND deleted_at IS NULL')
     .bind(targetId)
     .first();
-  if (!target) throw new HttpError(404, 'not_found', 'المستخدم مش موجود.');
-  if (target.is_owner) throw new HttpError(403, 'owner_protected', 'مش ممكن تحجب صاحب الموقع.');
+  if (!target) throw new HttpError(404, 'not_found', 'المستخدم غير موجود.');
+  if (target.is_owner) throw new HttpError(403, 'owner_protected', 'لا يمكنك حجب صاحب الموقع.');
   if (block) {
     await env.DB.prepare('INSERT OR IGNORE INTO blocks (blocker_id, blocked_id, created_at) VALUES (?, ?, ?)')
       .bind(user.id, targetId, now())
@@ -929,7 +929,7 @@ async function listBlocks(request, env) {
 
 async function createReport(request, env, postId) {
   const user = await requireUser(request, env);
-  await rate(user, env, `report:${user.id}`, 20, 60 * 60 * 1000, 'بلاغات كتير.');
+  await rate(user, env, `report:${user.id}`, 20, 60 * 60 * 1000, 'بلاغات كثيرة.');
   const body = await readJson(request);
   const reason = cleanText(body.reason || 'أخرى', 80);
   const note = body.note ? cleanText(body.note, 300) : null;
@@ -939,14 +939,14 @@ async function createReport(request, env, postId) {
   )
     .bind(postId)
     .first();
-  if (!post) throw new HttpError(404, 'not_found', 'المنشور مش موجود.');
-  if (post.is_owner) throw new HttpError(403, 'owner_protected', 'مش ممكن تبلّغ عن منشور صاحب الموقع.');
+  if (!post) throw new HttpError(404, 'not_found', 'المنشور غير موجود.');
+  if (post.is_owner) throw new HttpError(403, 'owner_protected', 'لا يمكنك الإبلاغ عن منشور صاحب الموقع.');
   const existing = await env.DB.prepare(
     "SELECT id FROM reports WHERE post_id = ? AND reporter_id = ? AND status = 'open'"
   )
     .bind(postId, user.id)
     .first();
-  if (existing) throw new HttpError(409, 'already_reported', 'انت بلّغت عن المنشور ده قبل كده.');
+  if (existing) throw new HttpError(409, 'already_reported', 'لقد أبلغت عن هذا المنشور من قبل.');
 
   await env.DB.prepare(
     `INSERT INTO reports (id, post_id, target_user_id, reporter_id, reason, note, created_at)
@@ -1001,7 +1001,7 @@ async function deleteAccount(request, env) {
 /* ------------------------------------------------------------------ */
 
 /**
- * حالة التوثيق محسوبة من نهاية المدة في كل قراءة — مفيش علم مخزّن،
+ * حالة التوثيق محسوبة من نهاية المدة في كل قراءة — لا يوجد علم مخزّن،
  * فالشارة بتختفي لوحدها أول ما المدة تخلص، من غير ما أدمن يفتكر حاجة.
  */
 function verifyState(row, ts = Date.now()) {
@@ -1051,14 +1051,14 @@ async function adminUpdateVerifyPlan(request, env, months) {
   const plan = await env.DB.prepare('SELECT * FROM verify_plans WHERE months = ?')
     .bind(months)
     .first();
-  if (!plan) throw new HttpError(404, 'not_found', 'المدة دي مش موجودة.');
+  if (!plan) throw new HttpError(404, 'not_found', 'هذه المدة غير موجودة.');
   const body = await readJson(request);
   const price =
     body.price_egp === null || body.price_egp === '' || body.price_egp === undefined
       ? null
       : Math.max(0, Math.round(Number(body.price_egp)));
   if (price !== null && !Number.isFinite(price)) {
-    throw new HttpError(400, 'bad_price', 'السعر مش رقم.');
+    throw new HttpError(400, 'bad_price', 'السعر ليس رقمًا.');
   }
   const active = body.active === undefined ? plan.active : body.active ? 1 : 0;
   await env.DB.prepare(
@@ -1114,7 +1114,7 @@ async function requestVerification(request, env) {
   const plan = await env.DB.prepare('SELECT months, price_egp, active FROM verify_plans WHERE months = ?')
     .bind(months)
     .first();
-  if (!plan || !plan.active) throw new HttpError(400, 'bad_plan', 'المدة دي مش متاحة.');
+  if (!plan || !plan.active) throw new HttpError(400, 'bad_plan', 'هذه المدة غير متاحة.');
   const open = await env.DB.prepare(
     "SELECT id, status FROM verifications WHERE user_id = ? AND status IN ('requested','active')"
   )
@@ -1124,7 +1124,7 @@ async function requestVerification(request, env) {
     throw new HttpError(
       409,
       'already_open',
-      open.status === 'active' ? 'التوثيق شغال عندك بالفعل.' : 'طلبك مستني موافقة الإدارة.'
+      open.status === 'active' ? 'التوثيق شغال عندك بالفعل.' : 'طلبك في انتظار موافقة الإدارة.'
     );
   }
   const id = newId();
@@ -1159,7 +1159,7 @@ async function adminVerifications(request, env) {
 async function adminVerificationAction(request, env, id, action) {
   const admin = await requireAdmin(request, env);
   const row = await env.DB.prepare('SELECT * FROM verifications WHERE id = ?').bind(id).first();
-  if (!row) throw new HttpError(404, 'not_found', 'الطلب مش موجود.');
+  if (!row) throw new HttpError(404, 'not_found', 'الطلب غير موجود.');
   let body = {};
   try {
     body = await readJson(request);
@@ -1214,7 +1214,7 @@ async function adminVerificationAction(request, env, id, action) {
 async function getPostByCode(request, env, code) {
   const user = await requireUser(request, env);
   const post = await postByCode(env, code, user.id);
-  if (!post) throw new HttpError(404, 'not_found', 'المنشور مش موجود.');
+  if (!post) throw new HttpError(404, 'not_found', 'المنشور غير موجود.');
   return json({ post });
 }
 
@@ -1250,16 +1250,16 @@ const LINK_PREVIEW_VERSION = 2;
 
 async function linkPreview(request, env, url) {
   const user = await requireUser(request, env);
-  await rate(user, env, `preview:${user.id}`, 60, 10 * 60 * 1000, 'معاينات كتير في وقت قصير.');
+  await rate(user, env, `preview:${user.id}`, 60, 10 * 60 * 1000, 'معاينات كثيرة في وقت قصير.');
   const raw = (url.searchParams.get('url') || '').trim();
   let target;
   try {
     target = new URL(raw);
   } catch {
-    throw new HttpError(400, 'bad_url', 'اللينك مش صالح.');
+    throw new HttpError(400, 'bad_url', 'الرابط غير صالح.');
   }
   if (!['http:', 'https:'].includes(target.protocol)) {
-    throw new HttpError(400, 'bad_url', 'اللينك مش صالح.');
+    throw new HttpError(400, 'bad_url', 'الرابط غير صالح.');
   }
 
   const cacheKey = new Request(`https://lametna.us.ci/__link-preview?v=${LINK_PREVIEW_VERSION}&u=${encodeURIComponent(target.href)}`, { method: 'GET' });
@@ -1350,7 +1350,7 @@ async function linkPreview(request, env, url) {
 /* ------------------------------------------------------------------ */
 
 /**
- * يسجل أحداث المنشور: impression (ظهر في تايملاين حد) أو open (حد فتحه).
+ * يسجل أحداث المنشور: impression (ظهر في خط زمني حد) أو open (حد فتحه).
  * بيتسجل مرة واحدة لكل مستخدم لكل منشور، و مش بيعد صاحب المنشور نفسه.
  */
 async function recordPostEvents(request, env) {
@@ -1378,9 +1378,9 @@ async function postStats(request, env, postId) {
   )
     .bind(postId)
     .first();
-  if (!post) throw new HttpError(404, 'not_found', 'المنشور مش موجود.');
+  if (!post) throw new HttpError(404, 'not_found', 'المنشور غير موجود.');
   if (post.user_id !== user.id && user.role !== 'admin') {
-    throw new HttpError(403, 'not_author', 'الإحصائيات دي لصاحب المنشور بس.');
+    throw new HttpError(403, 'not_author', 'هذه الإحصائيات لصاحب المنشور فقط.');
   }
   const rows = await env.DB.prepare(
     'SELECT kind, count(*) AS c FROM post_events WHERE post_id = ? GROUP BY kind'
@@ -1422,7 +1422,7 @@ async function postStats(request, env, postId) {
 async function usernameAvailable(request, env, url) {
   // متاح قبل الدخول (شاشة التسجيل بتحتاجه)، فمحدود بالـIP.
   // فحص أسماء المستخدمين: حد عام من غير ما نخزّن أي حاجة عن الجهاز
-  await requireRate(env, 'uname:all', 600, 60 * 60 * 1000, 'فحوصات كتير. استنى شوية.');
+  await requireRate(env, 'uname:all', 600, 60 * 60 * 1000, 'فحوصات كثيرة. انتظر قليلًا.');
   const raw = (url.searchParams.get('u') || '').trim();
   if (!raw) return json({ available: false, reason: 'empty' });
   let username;
@@ -1477,7 +1477,7 @@ async function getPeople(request, env, url) {
 
 const ROOM_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
-/** كود قصير للمنشور: ٨ حروف base36. */
+/** كود قصير للمنشور: 8 حروف base36. */
 function shortCode(length = 8) {
   const bytes = crypto.getRandomValues(new Uint8Array(length));
   const alphabet = '0123456789abcdefghijklmnopqrstuvwxyz';
@@ -1517,21 +1517,21 @@ function randomRoomCode(length = 6) {
 export function validRoomCode(value) {
   const code = String(value ?? '').trim().toUpperCase();
   if (!/^[A-Z0-9-]{4,12}$/.test(code)) {
-    throw new HttpError(400, 'bad_room_code', 'كود الغرفة ٤ إلى ١٢ حرف إنجليزي أو رقم.');
+    throw new HttpError(400, 'bad_room_code', 'كود الغرفة 4 إلى 12 حرف إنجليزي أو رقم.');
   }
   return code;
 }
 
 async function createRoom(request, env) {
   const user = await requireActiveUser(request, env);
-  await rate(user, env, `room-create:${user.id}`, 10, 60 * 60 * 1000, 'غرف كتير في وقت قصير.');
+  await rate(user, env, `room-create:${user.id}`, 10, 60 * 60 * 1000, 'غرف كثيرة في وقت قصير.');
   const body = await readJson(request);
   const title = cleanText(body.title || 'غرفة بدون اسم', 60);
   let code = body.code ? validRoomCode(body.code) : randomRoomCode();
 
   if (body.code) {
     const taken = await env.DB.prepare('SELECT code FROM rooms WHERE code = ?').bind(code).first();
-    if (taken) throw new HttpError(409, 'code_taken', 'الكود ده مستخدم، جرّب كود تاني.');
+    if (taken) throw new HttpError(409, 'code_taken', 'هذا الرمز مستخدم، جرّب رمزًا آخر.');
   } else {
     for (let i = 0; i < 5; i++) {
       const taken = await env.DB.prepare('SELECT code FROM rooms WHERE code = ?').bind(code).first();
@@ -1569,7 +1569,7 @@ async function getRoom(request, env, code) {
   )
     .bind(code)
     .first();
-  if (!room) throw new HttpError(404, 'not_found', 'الغرفة مش موجودة.');
+  if (!room) throw new HttpError(404, 'not_found', 'الغرفة غير موجودة.');
   return json({ room });
 }
 
@@ -1633,7 +1633,7 @@ async function adminUserActivity(request, env, userId) {
   )
     .bind(userId)
     .first();
-  if (!user) throw new HttpError(404, 'not_found', 'المستخدم مش موجود.');
+  if (!user) throw new HttpError(404, 'not_found', 'المستخدم غير موجود.');
   const counts = await env.DB.prepare(
     `SELECT
        (SELECT count(*) FROM posts WHERE user_id = ?1 AND deleted_at IS NULL) AS posts,
@@ -1670,7 +1670,7 @@ async function adminSetUser(request, env, userId) {
       throw new HttpError(400, 'bad_status', 'حالة غير معروفة.');
     }
     if (userId === admin.id && status !== 'active') {
-      throw new HttpError(400, 'self_status', 'مش ممكن توقف حسابك انت.');
+      throw new HttpError(400, 'self_status', 'لا يمكنك إيقاف حسابك أنت.');
     }
     fields.push('status = ?');
     values.push(status);
@@ -1683,17 +1683,17 @@ async function adminSetUser(request, env, userId) {
     const role = String(body.role);
     if (!['user', 'admin'].includes(role)) throw new HttpError(400, 'bad_role', 'دور غير معروف.');
     if (userId === admin.id && role !== 'admin') {
-      throw new HttpError(400, 'self_role', 'مش ممكن تشيل الإدارة من نفسك.');
+      throw new HttpError(400, 'self_role', 'لا يمكنك إزالة صفة الإدارة عن نفسك.');
     }
     fields.push('role = ?');
     values.push(role);
   }
-  if (!fields.length) throw new HttpError(400, 'nothing_to_update', 'مفيش حاجة تتعدل.');
+  if (!fields.length) throw new HttpError(400, 'nothing_to_update', 'لا يوجد ما يمكن تعديله.');
 
   const exists = await env.DB.prepare('SELECT id FROM users WHERE id = ? AND deleted_at IS NULL')
     .bind(userId)
     .first();
-  if (!exists) throw new HttpError(404, 'not_found', 'المستخدم مش موجود.');
+  if (!exists) throw new HttpError(404, 'not_found', 'المستخدم غير موجود.');
 
   await env.DB.prepare(`UPDATE users SET ${fields.join(', ')} WHERE id = ?`)
     .bind(...values, userId)
@@ -1737,7 +1737,7 @@ async function adminPostAction(request, env, postId) {
   const post = await env.DB.prepare('SELECT id FROM posts WHERE id = ? AND deleted_at IS NULL')
     .bind(postId)
     .first();
-  if (!post) throw new HttpError(404, 'not_found', 'المنشور مش موجود.');
+  if (!post) throw new HttpError(404, 'not_found', 'المنشور غير موجود.');
 
   if (body.delete) {
     await env.DB.prepare('UPDATE posts SET deleted_at = ? WHERE id = ?').bind(now(), postId).run();
@@ -1756,7 +1756,7 @@ async function adminPostAction(request, env, postId) {
       .run();
     return json({ ok: true, pinned: !!body.pinned });
   }
-  throw new HttpError(400, 'nothing_to_do', 'مفيش إجراء.');
+  throw new HttpError(400, 'nothing_to_do', 'لا يوجد إجراء.');
 }
 
 async function adminReports(request, env, url) {
@@ -1784,7 +1784,7 @@ async function adminResolveReport(request, env, reportId) {
   const report = await env.DB.prepare('SELECT id, post_id, target_user_id FROM reports WHERE id = ?')
     .bind(reportId)
     .first();
-  if (!report) throw new HttpError(404, 'not_found', 'البلاغ مش موجود.');
+  if (!report) throw new HttpError(404, 'not_found', 'البلاغ غير موجود.');
 
   if (action === 'remove_post' && report.post_id) {
     await env.DB.prepare('UPDATE posts SET deleted_at = ? WHERE id = ?').bind(now(), report.post_id).run();
@@ -1835,8 +1835,8 @@ async function adminCloseRoom(request, env, code) {
 /* ------------------------------------------------------------------ */
 
 const DM_MAX = 1000;                 // أقصى طول رسالة خاصة
-const STORY_TEXT_MAX = 280;          // أقصى طول ستوري نصي
-const STORY_MEDIA_MAX = 400 * 1024;  // أقصى حجم لصورة الستوري
+const STORY_TEXT_MAX = 280;          // أقصى طول قصة نصي
+const STORY_MEDIA_MAX = 400 * 1024;  // أقصى حجم لصورة القصة
 const STORY_TTL = 24 * 60 * 60 * 1000;
 const STORY_BGS = new Set(['amber', 'blue', 'green', 'rose', 'dark']);
 
@@ -1854,9 +1854,9 @@ async function blockedBetween(env, a, b) {
 
 async function dmThreadFor(env, threadId, userId) {
   const row = await env.DB.prepare('SELECT * FROM dm_threads WHERE id = ?').bind(threadId).first();
-  if (!row) throw new HttpError(404, 'not_found', 'المحادثة مش موجودة.');
+  if (!row) throw new HttpError(404, 'not_found', 'المحادثة غير موجودة.');
   if (row.user_a !== userId && row.user_b !== userId) {
-    throw new HttpError(403, 'forbidden', 'المحادثة دي مش بتاعتك.');
+    throw new HttpError(403, 'forbidden', 'هذه المحادثة ليست لك.');
   }
   return row;
 }
@@ -1917,15 +1917,15 @@ async function openDmThread(request, env) {
   const body = await readJson(request);
   const targetId = String(body.user_id || '');
   if (!targetId) throw new HttpError(400, 'bad_target', 'اختار حد تبعته له.');
-  if (targetId === user.id) throw new HttpError(400, 'self_dm', 'مش ممكن تبعت لنفسك.');
+  if (targetId === user.id) throw new HttpError(400, 'self_dm', 'لا يمكنك مراسلة نفسك.');
   const target = await env.DB.prepare(
     `SELECT id, display_name, handle, ((users.is_owner = 1 OR users.verified = 1 OR EXISTS(SELECT 1 FROM verifications v WHERE v.user_id = users.id AND v.status = 'active' AND v.period_end > (strftime('%s','now') * 1000)))) AS verified FROM users WHERE id = ? AND deleted_at IS NULL`
   )
     .bind(targetId)
     .first();
-  if (!target) throw new HttpError(404, 'not_found', 'المستخدم مش موجود.');
+  if (!target) throw new HttpError(404, 'not_found', 'المستخدم غير موجود.');
   if (await blockedBetween(env, user.id, targetId)) {
-    throw new HttpError(403, 'blocked', 'مش ممكن تبدأ محادثة مع الشخص ده.');
+    throw new HttpError(403, 'blocked', 'لا يمكنك بدء محادثة مع هذا الشخص.');
   }
   const [a, b] = user.id < targetId ? [user.id, targetId] : [targetId, user.id];
   const ts = now();
@@ -1996,9 +1996,9 @@ async function sendDmMessage(request, env, threadId) {
   const thread = await dmThreadFor(env, threadId, user.id);
   const otherId = thread.user_a === user.id ? thread.user_b : thread.user_a;
   if (await blockedBetween(env, user.id, otherId)) {
-    throw new HttpError(403, 'blocked', 'مش ممكن تبعت للشخص ده.');
+    throw new HttpError(403, 'blocked', 'لا يمكنك المراسلة هذا الشخص.');
   }
-  await rate(user, env, `dm:${user.id}`, 40, 5 * 60 * 1000, 'رسايل كتير في وقت قصير. استنى شوية.');
+  await rate(user, env, `dm:${user.id}`, 40, 5 * 60 * 1000, 'رسائل كثيرة في وقت قصير. انتظر قليلًا.');
   const body = await readJson(request);
   const text = cleanText(body.body, DM_MAX);
   const ts = now();
@@ -2185,7 +2185,7 @@ async function markNotificationsRead(request, env) {
 }
 
 /* ------------------------------------------------------------------ */
-/* الستوري                                                            */
+/* القصة                                                            */
 /* ------------------------------------------------------------------ */
 
 function shapeStory(row, viewerId) {
@@ -2265,7 +2265,7 @@ async function listStories(request, env) {
 
 async function createStory(request, env) {
   const user = await requireActiveUser(request, env);
-  await rate(user, env, `story:${user.id}`, 20, 60 * 60 * 1000, 'ستوريات كتير في وقت قصير.');
+  await rate(user, env, `story:${user.id}`, 20, 60 * 60 * 1000, 'قصص كثيرة في وقت قصير.');
   const body = await readJson(request);
   const kind = body.kind === 'image' ? 'image' : 'text';
   const ts = now();
@@ -2275,7 +2275,7 @@ async function createStory(request, env) {
   if (kind === 'image') {
     const data = typeof body.data === 'string' ? body.data : '';
     const match = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=\s]+)$/.exec(data);
-    if (!match) throw new HttpError(400, 'bad_image', 'الصورة مش مقروءة.');
+    if (!match) throw new HttpError(400, 'bad_image', 'الصورة غير مقروءة.');
     const mime = match[1];
     const b64 = match[2].replace(/\s+/g, '');
     const bytes = Math.floor((b64.length * 3) / 4);
@@ -2297,7 +2297,7 @@ async function createStory(request, env) {
     )
       .bind(postId)
       .first();
-    if (!shared) throw new HttpError(404, 'not_found', 'المنشور مش موجود.');
+    if (!shared) throw new HttpError(404, 'not_found', 'المنشور غير موجود.');
     await env.DB.prepare(
       `INSERT INTO stories (id, user_id, kind, text, post_id, created_at, expires_at)
        VALUES (?, ?, 'post', '', ?, ?, ?)`
@@ -2324,7 +2324,7 @@ async function getStoryMedia(env, storyId) {
   )
     .bind(storyId, now())
     .first();
-  if (!row || !row.media_b64) return fail(404, 'not_found', 'الستوري مش موجود.');
+  if (!row || !row.media_b64) return fail(404, 'not_found', 'القصة غير موجودة.');
   const bytes = Uint8Array.from(atob(row.media_b64), (c) => c.charCodeAt(0));
   return new Response(bytes, {
     status: 200,
@@ -2343,7 +2343,7 @@ async function viewStory(request, env, storyId) {
   )
     .bind(storyId, now())
     .first();
-  if (!story) throw new HttpError(404, 'not_found', 'الستوري مش موجود.');
+  if (!story) throw new HttpError(404, 'not_found', 'القصة غير موجودة.');
   if (story.user_id !== user.id) {
     await env.DB.prepare('INSERT OR IGNORE INTO story_views (story_id, user_id, viewed_at) VALUES (?, ?, ?)')
       .bind(storyId, user.id, now())
@@ -2357,9 +2357,9 @@ async function deleteStory(request, env, storyId) {
   const story = await env.DB.prepare('SELECT id, user_id FROM stories WHERE id = ? AND deleted_at IS NULL')
     .bind(storyId)
     .first();
-  if (!story) throw new HttpError(404, 'not_found', 'الستوري مش موجود.');
+  if (!story) throw new HttpError(404, 'not_found', 'القصة غير موجودة.');
   if (story.user_id !== user.id && user.role !== 'admin') {
-    throw new HttpError(403, 'forbidden', 'ده ستوري حد تاني.');
+    throw new HttpError(403, 'forbidden', 'هذه قصة شخص آخر.');
   }
   await env.DB.prepare('UPDATE stories SET deleted_at = ? WHERE id = ?').bind(now(), storyId).run();
   return json({ ok: true });
@@ -2374,7 +2374,7 @@ export async function handleApi(request, env, ctx, url) {
   const method = request.method;
 
   if (!env.SESSION_SECRET) {
-    return fail(503, 'not_configured', 'SESSION_SECRET مش مضبوط على السيرفر.');
+    return fail(503, 'not_configured', 'SESSION_SECRET غير مضبوط على الخادم.');
   }
 
   try {
@@ -2397,7 +2397,7 @@ export async function handleApi(request, env, ctx, url) {
     const postImageMatch = /^\/api\/post-image\/([\w-]{8,64})$/.exec(path);
     if (postImageMatch && method === 'GET') return await getPostImage(env, postImageMatch[1]);
 
-    // التايملاين
+    // الخط الزمني
     if (path === '/api/wall' && method === 'GET') return await getWall(request, env, url);
     if (path === '/api/posts' && method === 'POST') return await createPost(request, env);
 
@@ -2470,7 +2470,7 @@ export async function handleApi(request, env, ctx, url) {
     if (dmReadMatch && method === 'POST') return await markDmRead(request, env, dmReadMatch[1]);
     if (dmThreadMatch && method === 'GET') return await getDmMessages(request, env, dmThreadMatch[1]);
 
-    // الستوري
+    // القصة
     if (path === '/api/stories' && method === 'GET') return await listStories(request, env);
     if (path === '/api/stories' && method === 'POST') return await createStory(request, env);
     const storyMediaMatch = /^\/api\/stories\/([\w-]{8,64})\/media$/.exec(path);
@@ -2515,7 +2515,7 @@ export async function handleApi(request, env, ctx, url) {
       return json({ ok: !!row?.ok, time: now() });
     }
 
-    return fail(404, 'not_found', 'المسار مش موجود.');
+    return fail(404, 'not_found', 'المسار غير موجود.');
   } catch (error) {
     if (error instanceof HttpError) return fail(error.status, error.code, error.message);
     console.error('api_error', path, error?.stack || error);

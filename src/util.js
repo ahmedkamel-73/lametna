@@ -59,7 +59,7 @@ export function normalizeHandle(name) {
 
 /**
  * اسم المستخدم: فريد، بيتكتب بـ@، و بيفضل ثابت.
- * بيسمح بحروف عربي أو إنجليزي و أرقام و _ ، من ٣ لـ ٢٠.
+ * بيسمح بحروف عربي أو إنجليزي و أرقام و _ ، من 3 لـ 20.
  */
 export function normalizeUsername(value) {
   const name = String(value ?? '')
@@ -83,13 +83,13 @@ export function normalizeUsername(value) {
 export function validUsername(value) {
   const name = normalizeUsername(value);
   if (name.length < 3 || name.length > 20) {
-    throw new HttpError(400, 'bad_username', 'اسم المستخدم من ٣ لـ ٢٠ حرف.');
+    throw new HttpError(400, 'bad_username', 'اسم المستخدم من 3 لـ 20 حرف.');
   }
   if (!/^[\p{L}\p{N}_]+$/u.test(name)) {
     throw new HttpError(400, 'bad_username', 'اسم المستخدم بحروف و أرقام و _ بس.');
   }
   if (/^[\p{N}_]+$/u.test(name)) {
-    throw new HttpError(400, 'bad_username', 'اسم المستخدم لازم يكون فيه حرف.');
+    throw new HttpError(400, 'bad_username', 'يجب أن يحتوي اسم المستخدم على حرف.');
   }
   return name;
 }
@@ -115,14 +115,14 @@ export function cleanText(value, max) {
 export function validName(value) {
   const name = cleanText(value, 40).replace(/\s+/g, ' ');
   if (name.length < 2) throw new HttpError(400, 'bad_name', 'الاسم قصير جداً.');
-  if (name.length > 24) throw new HttpError(400, 'bad_name', 'الاسم أطول من ٢٤ حرف.');
+  if (name.length > 24) throw new HttpError(400, 'bad_name', 'الاسم أطول من 24 حرف.');
   if (!/[\p{L}\p{N}]/u.test(name)) throw new HttpError(400, 'bad_name', 'الاسم لازم يحتوي حروف.');
   return name;
 }
 
 export function validCode(value) {
   const code = String(value ?? '').trim();
-  if (code.length < 6) throw new HttpError(400, 'bad_code', 'الرمز لازم ٦ حروف أو أرقام على الأقل.');
+  if (code.length < 6) throw new HttpError(400, 'bad_code', 'الرمز لازم 6 حروف أو أرقام على الأقل.');
   if (code.length > 64) throw new HttpError(400, 'bad_code', 'الرمز أطول من المسموح.');
   return code;
 }
@@ -156,6 +156,6 @@ export async function allowRequest(env, bucket, limit, windowMs) {
 
 export function requireRate(env, bucket, limit, windowMs, message) {
   return allowRequest(env, bucket, limit, windowMs).then((ok) => {
-    if (!ok) throw new HttpError(429, 'rate_limited', message || 'محاولات كتير، جرّب بعد شوية.');
+    if (!ok) throw new HttpError(429, 'rate_limited', message || 'محاولات كثيرة، جرّب بعد قليل.');
   });
 }

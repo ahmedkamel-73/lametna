@@ -49,7 +49,7 @@ function withHeaders(response) {
 
 async function handleRoomSocket(request, env, ctx, url) {
   if ((request.headers.get('upgrade') || '').toLowerCase() !== 'websocket') {
-    return fail(426, 'upgrade_required', 'المسار ده للـWebSocket بس.');
+    return fail(426, 'upgrade_required', 'هذا المسار مخصص لـ WebSocket فقط.');
   }
   const token = tokenFrom(request) || url.searchParams.get('token') || '';
   const session = await readSession(token, env.SESSION_SECRET);
@@ -61,10 +61,10 @@ async function handleRoomSocket(request, env, ctx, url) {
   const user = await env.DB.prepare('SELECT id, display_name FROM users WHERE id = ?')
     .bind(session.uid)
     .first();
-  if (!user) return fail(401, 'unauthorized', 'الحساب مش موجود.');
+  if (!user) return fail(401, 'unauthorized', 'الحساب غير موجود.');
 
   const room = await env.DB.prepare('SELECT code, title, closed_at FROM rooms WHERE code = ?').bind(code).first();
-  if (!room) return fail(404, 'not_found', 'الغرفة مش موجودة.');
+  if (!room) return fail(404, 'not_found', 'الغرفة غير موجودة.');
   if (room.closed_at) return fail(410, 'room_closed', 'الغرفة اتقفلت.');
 
   ctx.waitUntil(

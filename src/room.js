@@ -166,7 +166,7 @@ export class RoomDO {
         const text = cleanMessage(msg.text);
         const target = this.findSocket(msg.to);
         if (!text || !target) {
-          return safeSend(ws, { t: 'error', code: 'no_target', message: 'الشخص ده مش في الغرفة.' });
+          return safeSend(ws, { t: 'error', code: 'no_target', message: 'هذا الشخص ليس في الغرفة.' });
         }
         const targetPeer = target.deserializeAttachment();
         const record = this.save({ kind: 'private', from: peer, toId: targetPeer.peerId, text });
@@ -188,7 +188,7 @@ export class RoomDO {
         if (!target) return;
         const targetPeer = target.deserializeAttachment();
         if (targetPeer.role === ROLE_HOST) {
-          return safeSend(ws, { t: 'error', code: 'forbidden', message: 'مش ممكن تكتم المضيف.' });
+          return safeSend(ws, { t: 'error', code: 'forbidden', message: 'لا يمكنك كتم المضيف.' });
         }
         if (targetPeer.role === ROLE_COHOST && peer.role !== ROLE_HOST) {
           return safeSend(ws, { t: 'error', code: 'forbidden', message: 'المساعد بيكتمه المضيف بس.' });
@@ -207,10 +207,10 @@ export class RoomDO {
         if (!target) return;
         const targetPeer = target.deserializeAttachment();
         if (targetPeer.role === ROLE_HOST) {
-          return safeSend(ws, { t: 'error', code: 'forbidden', message: 'مش ممكن تطرد المضيف.' });
+          return safeSend(ws, { t: 'error', code: 'forbidden', message: 'لا يمكنك طرد المضيف.' });
         }
         if (targetPeer.role === ROLE_COHOST && peer.role !== ROLE_HOST) {
-          return safeSend(ws, { t: 'error', code: 'forbidden', message: 'المساعد بيطرده المضيف بس.' });
+          return safeSend(ws, { t: 'error', code: 'forbidden', message: 'المضيف وحده يستطيع طرد المساعد.' });
         }
         safeSend(target, { t: 'kicked', reason: `طردك ${peer.name}`, by: peer.name });
         try {
@@ -292,7 +292,7 @@ export class RoomDO {
     if (!target) return;
     const targetPeer = target.deserializeAttachment();
     if (targetPeer.role === ROLE_HOST) {
-      return safeSend(ws, { t: 'error', code: 'forbidden', message: 'مش ممكن تغير دور المضيف.' });
+      return safeSend(ws, { t: 'error', code: 'forbidden', message: 'لا يمكنك تغيير دور المضيف.' });
     }
     targetPeer.role = role;
     target.serializeAttachment(targetPeer);
@@ -310,7 +310,7 @@ export class RoomDO {
     peer.role = ROLE_HOST;
     socket.serializeAttachment(peer);
     safeSend(socket, { t: 'role', role: ROLE_HOST, reason: 'host_left' });
-    this.broadcast({ t: 'notice', text: `${peer.name} بقى مضيف الغرفة.` });
+    this.broadcast({ t: 'notice', text: `${peer.name} أصبح مضيف الغرفة.` });
   }
 
   save({ kind, from, toId, text }) {

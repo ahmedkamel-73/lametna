@@ -179,7 +179,7 @@ $('#login-form').addEventListener('submit', async (event) => {
     loadStories();
     refreshUnread();
     setInterval(refreshUnread, 45000);
-    toast(data.new_account ? 'أهلاً بيك في لمتنا' : 'أهلاً بيك تاني');
+    toast(data.new_account ? 'أهلاً بيك في لمتنا' : 'أهلًا بك مرة أخرى');
   } catch (error) {
     errorBox.textContent = error.message;
     errorBox.hidden = false;
@@ -216,17 +216,17 @@ function composerBoxes() {
   return $$('#composer-fields textarea');
 }
 
-/* صورة مع المنشور: نفس مسار الستوري (تصغير في المتصفح ثم base64) */
+/* صورة مع المنشور: نفس مسار القصة (تصغير في المتصفح ثم base64) */
 function shrinkPostImage(file) {
   return new Promise((resolve, reject) => {
-    if (!file.type.startsWith('image/')) return reject(new Error('اختار صورة.'));
+    if (!file.type.startsWith('image/')) return reject(new Error('اختر صورة.'));
     const reader = new FileReader();
-    reader.onerror = () => reject(new Error('مش قادر أقرأ الصورة.'));
+    reader.onerror = () => reject(new Error('لم أتمكن من قراءة الصورة.'));
     reader.onload = () => {
       const img = new Image();
-      img.onerror = () => reject(new Error('الصورة مش صالحة.'));
+      img.onerror = () => reject(new Error('الصورة غير صالحة.'));
       img.onload = () => {
-        // ١٢٨٠ بكسل و جودة ٠.٨٢ بتخلي الصور العادية ١٥٠-٤٠٠ كيلو.
+        // 1280 بكسل و جودة 0.82 بتخلي الصور العادية 150-400 كيلو.
         // لو صورة مليانة تفاصيل طلعت أكبر من سقف السيرفر، بنعيدها أصغر.
         const encode = (maxSide, quality) => {
           const scale = Math.min(1, maxSide / img.width, maxSide / img.height);
@@ -247,9 +247,9 @@ function shrinkPostImage(file) {
   });
 }
 
-/* فيديو مع المنشور: تصغير في المتصفح (٧٢٠p) ثم رفع مباشر لـR2 عبر السيرفر */
+/* فيديو مع المنشور: تصغير في المتصفح (720p) ثم رفع مباشر لـR2 عبر السيرفر */
 const VIDEO_MAX_MS = 60 * 1000;
-const VIDEO_TARGET_BPS = 900000;   // ~٦-٨ ميجا للدقيقة مع الصوت
+const VIDEO_TARGET_BPS = 900000;   // ~6-8 ميجا للدقيقة مع الصوت
 
 function setVideoProgress(percent, label) {
   const box = $('#composer-video-progress');
@@ -277,19 +277,19 @@ function videoMeta(file) {
     const el = document.createElement('video');
     el.preload = 'metadata';
     el.onloadedmetadata = () => resolve({ el, duration: el.duration * 1000, width: el.videoWidth, height: el.videoHeight });
-    el.onerror = () => reject(new Error('الفيديو مش مقروء. جرّب فيديو تاني.'));
+    el.onerror = () => reject(new Error('الفيديو غير مقروء. جرّب فيديو آخر.'));
     el.src = URL.createObjectURL(file);
   });
 }
 
-/** يعيد ترميز الفيديو إلى ٧٢٠p بسرعة بت قليلة، و بيحافظ على الصوت. */
+/** يعيد ترميز الفيديو إلى 720p بسرعة بت قليلة، و بيحافظ على الصوت. */
 async function shrinkVideo(file, onProgress) {
   const { el, duration, width, height } = await videoMeta(file);
   if (!duration || duration > VIDEO_MAX_MS + 500) {
-    throw new Error('أقصى مدة للفيديو ٦٠ ثانية. قصّه و جرّب تاني.');
+    throw new Error('أقصى مدة للفيديو 60 ثانية. اقتطعه وجرّب مرة أخرى.');
   }
   const mime = pickRecorderMime();
-  if (!mime) throw new Error('المتصفح ده مش قادر يجهّز الفيديو.');
+  if (!mime) throw new Error('هذا المتصفح لا يستطيع تجهيز الفيديو.');
 
   const scale = Math.min(1, 720 / (height || 720));
   const canvas = document.createElement('canvas');
@@ -354,7 +354,7 @@ async function shrinkVideo(file, onProgress) {
   recorder.stop();
   outStream.getTracks().forEach((track) => track.stop());
   const blob = await done;
-  if (!blob.size) throw new Error('مقدرتش أجهّز الفيديو. جرّب فيديو تاني.');
+  if (!blob.size) throw new Error('لم أتمكن من تجهيز الفيديو. جرّب فيديو آخر.');
   return { blob, durationMs: Math.round(duration) };
 }
 
@@ -380,14 +380,14 @@ $('#composer-video-file').addEventListener('change', async (event) => {
   const file = event.target.files?.[0];
   if (!file) return;
   try {
-    setVideoProgress(0, 'بنجهّز الفيديو…');
+    setVideoProgress(0, 'جارٍ تجهيز الفيديو…');
     const video = await shrinkVideo(file, (percent) =>
-      setVideoProgress(percent, `بنجهّز الفيديو… ${Math.round(percent)}٪`)
+      setVideoProgress(percent, `جارٍ تجهيز الفيديو… ${Math.round(percent)}٪`)
     );
     setComposerVideo(video);
     setVideoProgress(null);
     const mb = (video.blob.size / (1024 * 1024)).toFixed(1);
-    toast(`الفيديو جاهز (${mb} ميجا)`);
+    toast(`الفيديو جاهز (${mb} ميجابايت)`);
   } catch (error) {
     setVideoProgress(null);
     setComposerVideo(null);
@@ -421,7 +421,7 @@ function uploadVideo(postId, video, onProgress) {
         reject(new Error(message));
       }
     };
-    xhr.onerror = () => reject(new Error('الرفع فشل. جرّب تاني.'));
+    xhr.onerror = () => reject(new Error('فشل الرفع. جرّب مرة أخرى.'));
     xhr.send(video.blob);
   });
 }
@@ -545,15 +545,15 @@ $('#post-submit').addEventListener('click', async () => {
       await api(`/api/posts/${last.id}/image`, { method: 'PUT', body: { data: state.pendingImage } });
     }
     if (state.pendingVideo && last) {
-      setVideoProgress(0, 'بنرفع الفيديو…');
+      setVideoProgress(0, 'جارٍ رفع الفيديو…');
       await uploadVideo(last.id, state.pendingVideo, (percent) =>
-        setVideoProgress(percent, `بنرفع الفيديو… ${Math.round(percent)}٪`)
+        setVideoProgress(percent, `جارٍ رفع الفيديو… ${Math.round(percent)}٪`)
       );
       setVideoProgress(null);
     }
     resetComposer();
     await loadWall(true);
-    toast(texts.length > 1 ? 'التسلسل اتنشر' : 'اتنشر');
+    toast(texts.length > 1 ? 'تم نشر السلسلة' : 'تم النشر');
   } catch (error) {
     toast(error.message, true);
   } finally {
@@ -561,7 +561,7 @@ $('#post-submit').addEventListener('click', async () => {
   }
 });
 
-/* ---------------- التايملاين ---------------- */
+/* ---------------- الخط الزمني ---------------- */
 
 const WALL_CACHE_KEY = 'lametna_wall_v1';
 const WALL_CACHE_TTL = 10 * 60 * 1000;
@@ -615,7 +615,7 @@ async function loadWall(reset) {
     state.nextBefore = null;
     const cached = readWallCache();
     if (cached) {
-      // نرسم آخر تايملاين شفناه فوراً، و بعدين نحدّثه من السيرفر
+      // نرسم آخر خط زمني شفناه فوراً، و بعدين نحدّثه من السيرفر
       state.posts = cached.posts;
       state.nextBefore = cached.next_before || null;
       renderWall();
@@ -632,7 +632,7 @@ async function loadWall(reset) {
     writeWallCache();
     $('#load-more').hidden = !state.nextBefore;
   } catch (error) {
-    if (error.status === 401) return showLogin('الجلسة انتهت، سجّل دخول تاني.');
+    if (error.status === 401) return showLogin('انتهت الجلسة، سجّل الدخول مرة أخرى.');
     toast(error.message, true);
   }
 }
@@ -647,7 +647,7 @@ const NOTIF_TEXT = {
   mention: 'ذكرك',
   quote: 'اقتبس منشورك',
   repost: 'أعاد نشر منشورك',
-  dm: 'بعتلك رسالة',
+  dm: 'أرسل إليك رسالة',
 };
 
 async function loadNotifBadge() {
@@ -690,11 +690,11 @@ function renderNotification(item) {
 
 async function loadNotifications() {
   const list = $('#notif-list');
-  list.replaceChildren(el('p', { class: 'hint', text: 'بنحمّل…' }));
+  list.replaceChildren(el('p', { class: 'hint', text: 'جارٍ التحميل…' }));
   try {
     const data = await api('/api/notifications');
     if (!data.notifications.length) {
-      list.replaceChildren(el('p', { class: 'hint', text: 'مفيش تنبيهات لسه.' }));
+      list.replaceChildren(el('p', { class: 'hint', text: 'لا توجد تنبيهات بعد.' }));
     } else {
       list.replaceChildren(...data.notifications.map(renderNotification));
     }
@@ -755,7 +755,7 @@ async function runSearch(query) {
       kids.push(el('h2', { class: 'view-title', text: 'منشورات' }));
       for (const post of data.posts) kids.push(renderPost(post));
     }
-    if (!kids.length) kids.push(el('p', { class: 'hint', text: 'مفيش نتايج.' }));
+    if (!kids.length) kids.push(el('p', { class: 'hint', text: 'لا توجد نتائج.' }));
     box.replaceChildren(...kids);
   } catch (error) {
     box.replaceChildren(el('p', { class: 'hint', text: error.message }));
@@ -776,12 +776,12 @@ setInterval(() => {
   if (!document.hidden) loadNotifBadge();
 }, 60000);
 
-/* ---------------- أزرار عائمة: تحديث التايملاين و الرجوع لأول الصفحة ---------------- */
+/* ---------------- أزرار عائمة: تحديث الخط الزمني و الرجوع لأول الصفحة ---------------- */
 
 const FAB_TOP_AFTER = 480;
 let fabBusy = false;
 
-/** يظهر الأزرار في التايملاين بس، و زرار «لأعلى» بعد ما ينزل شوية. */
+/** يظهر الأزرار في الخط الزمني بس، و زرار «إلى الأعلى» بعد ما ينزل شوية. */
 function syncFab() {
   const bar = $('#fab-bar');
   if (!bar) return;
@@ -802,9 +802,9 @@ $('#fab-refresh').addEventListener('click', async () => {
   try {
     await Promise.all([loadWall(true), loadStories()]);
     const fresh = Boolean(state.posts[0]?.id) && state.posts[0].id !== before;
-    toast(fresh ? 'فيه منشورات جديدة' : 'التايملاين محدّث');
+    toast(fresh ? 'توجد منشورات جديدة' : 'الخط الزمني محدّث');
   } catch (error) {
-    if (error.status !== 401) toast(error.message || 'التحديث فشل', true);
+    if (error.status !== 401) toast(error.message || 'فشل التحديث', true);
   } finally {
     fabBusy = false;
     button.classList.remove('spinning');
@@ -844,7 +844,7 @@ function renderPost(post, { compact = false, chain = null } = {}) {
     if (post.original) {
       article.append(renderPost({ ...post.original, kind: 'post' }, { compact: true }));
     } else {
-      article.append(el('p', { class: 'hint', text: 'المنشور الأصلي مش متاح.' }));
+      article.append(el('p', { class: 'hint', text: 'المنشور الأصلي غير متاح.' }));
     }
     return article;
   }
@@ -1116,11 +1116,11 @@ async function fillPostCard(card, code, id) {
       openThread(post.id);
     });
   } catch {
-    card.replaceChildren(el('span', { class: 'hint', text: 'المنشور مش متاح.' }));
+    card.replaceChildren(el('span', { class: 'hint', text: 'المنشور غير متاح.' }));
   }
 }
 
-/** كارت لينك لموقع تاني: بنجيب Open Graph من السيرفر، و لو مفيش بنسيب الدومين. */
+/** كارت لينك لموقع تاني: بنجيب Open Graph من السيرفر، و لو لا يوجد بنسيب الدومين. */
 async function fillExternalCard(card, raw) {
   try {
     const data = await api(`/api/link-preview?url=${encodeURIComponent(raw)}`);
@@ -1194,7 +1194,7 @@ async function toggleRepost(post) {
       toast('اتلغت إعادة النشر');
     } else {
       await api(`/api/posts/${post.id}/repost`, { method: 'POST' });
-      toast('اتعملت إعادة نشر');
+      toast('تمت إعادة النشر');
     }
     await loadWall(true);
   } catch (error) {
@@ -1208,7 +1208,7 @@ async function toggleSave(post) {
       ? await api(`/api/posts/${post.id}/save`, { method: 'DELETE' })
       : await api(`/api/posts/${post.id}/save`, { method: 'POST' });
     post.saved = data.saved;
-    toast(data.saved ? 'اتحفظ' : 'اتشال من المحفوظات');
+    toast(data.saved ? 'تم الحفظ' : 'اتشال من المحفوظات');
     refreshPost(post);
   } catch (error) {
     toast(error.message, true);
@@ -1334,7 +1334,7 @@ $('#post-sheet').addEventListener('click', async (event) => {
   if (act === 'story') {
     try {
       await api('/api/stories', { method: 'POST', body: { kind: 'post', post_id: post.id } });
-      toast('اتنشر في ستوريك');
+      toast('نُشر في قصتك');
       loadStories();
     } catch (error) {
       toast(error.message, true);
@@ -1369,7 +1369,7 @@ $('#post-sheet').addEventListener('click', async (event) => {
 async function openThread(postId) {
   switchView('thread');
   const body = $('#thread-body');
-  body.replaceChildren(el('p', { class: 'hint', text: 'بنحمّل…' }));
+  body.replaceChildren(el('p', { class: 'hint', text: 'جارٍ التحميل…' }));
   try {
     const data = await api(`/api/posts/${postId}`);
     body.replaceChildren();
@@ -1396,7 +1396,7 @@ async function loadRooms() {
     const list = $('#rooms-list');
     list.replaceChildren();
     if (!data.rooms.length) {
-      list.append(el('p', { class: 'hint', text: 'لا يوجد غرف حديثة' }));
+      list.append(el('p', { class: 'hint', text: 'لا توجد غرف حديثة' }));
       return;
     }
     for (const room of data.rooms) {
@@ -1420,7 +1420,7 @@ async function loadRooms() {
       );
     }
   } catch (error) {
-    if (error.status === 401) showLogin('الجلسة انتهت، سجّل دخول تاني.');
+    if (error.status === 401) showLogin('انتهت الجلسة، سجّل الدخول مرة أخرى.');
     else toast(error.message, true);
   }
 }
@@ -1468,7 +1468,7 @@ async function loadProfile() {
     loadProfilePanels();
     loadVerification();
   } catch (error) {
-    if (error.status === 401) showLogin('الجلسة انتهت، سجّل دخول تاني.');
+    if (error.status === 401) showLogin('انتهت الجلسة، سجّل الدخول مرة أخرى.');
     else toast(error.message, true);
   }
 }
@@ -1484,7 +1484,7 @@ function fmtDate(ts) {
 }
 
 function priceText(plan) {
-  if (plan.price_egp == null) return 'السعر لسه ما اتحددش';
+  if (plan.price_egp == null) return 'لم يُحدَّد السعر بعد';
   return `${plan.price_egp} جنيه`;
 }
 
@@ -1526,27 +1526,27 @@ async function loadVerification() {
       flag.hidden = false;
       requestBtn.hidden = true;
       renewBtn.hidden = true;
-      line.textContent = 'حساب صاحب الموقع — موثّق دايماً، مش محتاج طلب و لا تجديد، و مش داخل في أي رقم أو قايمة للمستخدمين.';
+      line.textContent = 'حساب صاحب الموقع — موثّق دائمًا، لا يحتاج طلبًا ولا تجديدًا، ولا يُحتسب في أي رقم أو قائمة للمستخدمين.';
       return;
     }
     if (planField) planField.hidden = false;
     if (verification.status === 'active' && verification.expiring_soon) {
-      line.textContent = `التوثيق بينتهي بعد ${verification.days_left} يوم (${fmtDate(verification.period_end)}). جدّده عشان الشارة ما تختفيش.`;
+      line.textContent = `ينتهي التوثيق بعد ${verification.days_left} يوم (${fmtDate(verification.period_end)}). جدّده كي لا تختفي الشارة.`;
     } else if (verification.status === 'active') {
-      line.textContent = `التوثيق شغال — فاضل ${verification.days_left} يوم (بينتهي في ${fmtDate(verification.period_end)}).`;
+      line.textContent = `التوثيق سارٍ — يتبقى ${verification.days_left} يوم (ينتهي في ${fmtDate(verification.period_end)}).`;
     } else if (verification.status === 'requested') {
-      line.textContent = 'طلبك مستني موافقة الإدارة.';
+      line.textContent = 'طلبك في انتظار موافقة الإدارة.';
     } else if (verification.status === 'expired') {
       line.textContent = `التوثيق انتهى في ${fmtDate(verification.period_end)} و الشارة اختفت. جدّده و الشارة ترجع.`;
     } else if (verification.status === 'rejected') {
-      line.textContent = 'الطلب اترفض. تقدر تطلبه تاني لو الأسباب اتغيرت.';
+      line.textContent = 'تم رفض الطلب. يمكنك تقديمه مرة أخرى إذا تغيّرت الأسباب.';
     } else if (verification.status === 'canceled') {
-      line.textContent = 'التوثيق اتوقف. تقدر تطلبه من جديد.';
+      line.textContent = 'تم إيقاف التوثيق. يمكنك تقديم طلب جديد.';
     } else {
-      line.textContent = 'التوثيق مش مفعّل. اطلبه و الإدارة بتراجعه.';
+      line.textContent = 'التوثيق غير مفعّل. اطلبه وتراجعه الإدارة.';
     }
   } catch (error) {
-    line.textContent = 'مش قادر أجيب حالة التوثيق.';
+    line.textContent = 'لم أتمكن من جلب حالة التوثيق.';
   }
 }
 
@@ -1574,8 +1574,8 @@ async function loadProfilePanels() {
       api('/api/me/saved'),
       api('/api/me/blocks'),
     ]);
-    $('#my-posts').replaceChildren(...(mine.posts.length ? mine.posts.map((p) => miniPost(p)) : [el('p', { class: 'hint', text: 'مفيش منشورات' })]));
-    $('#my-saved').replaceChildren(...(saved.posts.length ? saved.posts.map((p) => miniPost(p)) : [el('p', { class: 'hint', text: 'مفيش محفوظات' })]));
+    $('#my-posts').replaceChildren(...(mine.posts.length ? mine.posts.map((p) => miniPost(p)) : [el('p', { class: 'hint', text: 'لا توجد منشورات' })]));
+    $('#my-saved').replaceChildren(...(saved.posts.length ? saved.posts.map((p) => miniPost(p)) : [el('p', { class: 'hint', text: 'لا توجد محفوظات' })]));
     $('#my-blocks').replaceChildren(
       ...(blocks.blocked.length
         ? blocks.blocked.map((user) =>
@@ -1595,7 +1595,7 @@ async function loadProfilePanels() {
               })
             )
           )
-        : [el('p', { class: 'hint', text: 'مفيش محجوبين' })])
+        : [el('p', { class: 'hint', text: 'لا يوجد محجوبون' })])
     );
   } catch {
     /* صامت */
@@ -1624,7 +1624,7 @@ async function loadPeople(query) {
     const list = $('#people-list');
     list.replaceChildren();
     if (!data.people.length) {
-      list.append(el('p', { class: 'hint', text: 'مفيش نتايج' }));
+      list.append(el('p', { class: 'hint', text: 'لا توجد نتائج' }));
       return;
     }
     for (const person of data.people) {
@@ -1645,7 +1645,7 @@ async function loadPeople(query) {
             type: 'button',
             text: 'حجب',
             onclick: async () => {
-              if (!confirm(`تحجب ${person.name}؟ مش هتشوف منشوراته.`)) return;
+              if (!confirm(`هل تحجب ${person.name}؟ لن ترى منشوراته.`)) return;
               try {
                 await api(`/api/users/${person.id}/block`, { method: 'POST' });
                 toast('اتحجب');
@@ -1679,7 +1679,7 @@ $('#profile-save').addEventListener('click', async () => {
     state.me = { ...state.me, ...data.user };
     const handleLine = $('#profile-handle');
     if (handleLine) handleLine.textContent = data.user.username ? `@${data.user.username}` : '';
-    toast('اتحفظ');
+    toast('تم الحفظ');
   } catch (error) {
     toast(error.message, true);
   } finally {
@@ -1709,12 +1709,12 @@ $('#avatar-input').addEventListener('change', async (event) => {
 
 function shrinkImage(file, size) {
   return new Promise((resolve, reject) => {
-    if (!file.type.startsWith('image/')) return reject(new Error('اختار صورة.'));
+    if (!file.type.startsWith('image/')) return reject(new Error('اختر صورة.'));
     const reader = new FileReader();
-    reader.onerror = () => reject(new Error('مش قادر أقرأ الصورة.'));
+    reader.onerror = () => reject(new Error('لم أتمكن من قراءة الصورة.'));
     reader.onload = () => {
       const img = new Image();
-      img.onerror = () => reject(new Error('الصورة مش صالحة. جرّب صورة JPEG.'));
+      img.onerror = () => reject(new Error('الصورة غير صالحة. جرّب صورة بصيغة JPEG.'));
       img.onload = () => {
         const canvas = document.createElement('canvas');
         const side = Math.min(img.width, img.height);
@@ -1733,7 +1733,7 @@ function shrinkImage(file, size) {
 $('#delete-account').addEventListener('click', async () => {
   const answer = prompt('اكتب رمزك للتأكيد. الحساب هيتحذف نهائياً.');
   if (!answer) return;
-  if (!confirm('متأكد؟ مفيش رجوع.')) return;
+  if (!confirm('هل أنت متأكد؟ لا رجعة في ذلك.')) return;
   try {
     await api('/api/me', { method: 'DELETE', body: { code: answer } });
     state.me = null;
@@ -1782,7 +1782,7 @@ $('#admin-tabs').addEventListener('click', (event) => {
 
 async function renderAdminTab(tab) {
   const body = $('#admin-body');
-  body.replaceChildren(el('p', { class: 'hint', text: 'بنحمّل…' }));
+  body.replaceChildren(el('p', { class: 'hint', text: 'جارٍ التحميل…' }));
   try {
     if (tab === 'users') return renderAdminUsers(body);
     if (tab === 'posts') return renderAdminPosts(body);
@@ -1797,7 +1797,7 @@ async function renderAdminTab(tab) {
 async function renderAdminUsers(body) {
   const data = await api('/api/admin/users');
   body.replaceChildren();
-  if (!data.users.length) return body.append(el('p', { class: 'hint', text: 'مفيش مستخدمين' }));
+  if (!data.users.length) return body.append(el('p', { class: 'hint', text: 'لا يوجد مستخدمون' }));
   for (const user of data.users) {
     const statusLabel = user.status === 'banned' ? 'موقوف نهائي' : user.status === 'suspended' ? 'موقوف مؤقت' : 'نشط';
     body.append(
@@ -1813,7 +1813,7 @@ async function renderAdminUsers(body) {
             { class: 'admin-row-title' },
             el('span', { text: user.display_name }),
             user.verified ? iconEl('verified', 'verified') : null,
-            user.role === 'admin' ? el('span', { class: 'badge', text: 'أدمن' }) : null
+            user.role === 'admin' ? el('span', { class: 'badge', text: 'مشرف' }) : null
           ),
           el('div', { class: 'hint', text: `${statusLabel} · ${user.posts} منشور · ${timeAgo(user.created_at)}` })
         ),
@@ -1841,7 +1841,7 @@ async function renderAdminUsers(body) {
           el('button', {
             class: 'btn small',
             type: 'button',
-            text: user.role === 'admin' ? 'شيل الإدارة' : 'خليه أدمن',
+            text: user.role === 'admin' ? 'إزالة الإدارة' : 'اجعله مشرفًا',
             onclick: () => adminUserSet(user.id, { role: user.role === 'admin' ? 'user' : 'admin' }),
           })
         )
@@ -1853,7 +1853,7 @@ async function renderAdminUsers(body) {
 async function adminUserSet(userId, patch) {
   try {
     await api(`/api/admin/users/${userId}`, { method: 'POST', body: patch });
-    toast('اتحفظ');
+    toast('تم الحفظ');
     renderAdminTab('users');
   } catch (error) {
     toast(error.message, true);
@@ -1863,7 +1863,7 @@ async function adminUserSet(userId, patch) {
 async function renderAdminPosts(body) {
   const data = await api('/api/admin/posts');
   body.replaceChildren();
-  if (!data.posts.length) return body.append(el('p', { class: 'hint', text: 'مفيش منشورات' }));
+  if (!data.posts.length) return body.append(el('p', { class: 'hint', text: 'لا توجد منشورات' }));
   for (const post of data.posts) {
     body.append(
       el(
@@ -1897,7 +1897,7 @@ async function adminPostAct(postId, body) {
 async function renderAdminReports(body) {
   const data = await api('/api/admin/reports');
   body.replaceChildren();
-  if (!data.reports.length) return body.append(el('p', { class: 'hint', text: 'مفيش بلاغات مفتوحة' }));
+  if (!data.reports.length) return body.append(el('p', { class: 'hint', text: 'لا توجد بلاغات مفتوحة' }));
   for (const report of data.reports) {
     body.append(
       el(
@@ -1921,7 +1921,7 @@ async function renderAdminReports(body) {
 async function resolveReport(reportId, action) {
   try {
     await api(`/api/admin/reports/${reportId}`, { method: 'POST', body: { action } });
-    toast('اتحفظ');
+    toast('تم الحفظ');
     loadAdmin();
   } catch (error) {
     toast(error.message, true);
@@ -1959,7 +1959,7 @@ async function renderAdminPlans() {
                   method: 'POST',
                   body: { price_egp: input.value === '' ? null : Number(input.value) },
                 });
-                toast('اتحفظ');
+                toast('تم الحفظ');
                 renderAdminTab('verifications');
               } catch (error) {
                 toast(error.message, true);
@@ -1976,12 +1976,12 @@ async function renderAdminPlans() {
 }
 
 async function renderAdminVerifications(body) {
-  body.replaceChildren(el('p', { class: 'hint', text: 'بنحمّل…' }));
+  body.replaceChildren(el('p', { class: 'hint', text: 'جارٍ التحميل…' }));
   const plansBox = await renderAdminPlans();
   try {
     const data = await api('/api/admin/verifications');
     if (!data.verifications.length) {
-      body.replaceChildren(plansBox, el('p', { class: 'hint', text: 'مفيش طلبات توثيق.' }));
+      body.replaceChildren(plansBox, el('p', { class: 'hint', text: 'لا توجد طلبات توثيق.' }));
       return;
     }
     const rows = data.verifications.map((item) => {
@@ -2047,7 +2047,7 @@ async function renderAdminVerifications(body) {
 async function adminVerify(id, action, months) {
   try {
     await api(`/api/admin/verifications/${id}/${action}`, { method: 'POST', body: { months } });
-    toast('اتعمل');
+    toast('تم');
     renderAdminTab('verifications');
   } catch (error) {
     toast(error.message, true);
@@ -2057,7 +2057,7 @@ async function adminVerify(id, action, months) {
 async function renderAdminRooms(body) {
   const data = await api('/api/admin/rooms');
   body.replaceChildren();
-  if (!data.rooms.length) return body.append(el('p', { class: 'hint', text: 'مفيش غرف' }));
+  if (!data.rooms.length) return body.append(el('p', { class: 'hint', text: 'لا توجد غرف' }));
   for (const room of data.rooms) {
     body.append(
       el(
@@ -2131,7 +2131,7 @@ function openRoom(code) {
   });
   client.addEventListener('role', (event) => {
     const label = event.detail.role === 'host' ? 'مضيف' : event.detail.role === 'cohost' ? 'مساعد' : 'مستمع';
-    toast(`دورك بقى: ${label}`);
+    toast(`جاء دورك: ${label}`);
     renderMembers(client.members);
   });
   client.addEventListener('force-mute', (event) => {
@@ -2320,7 +2320,7 @@ function openMemberSheet(member, isMe) {
   });
 }
 
-/* ---------------- الستوري ---------------- */
+/* ---------------- القصة ---------------- */
 
 const storyState = { groups: [], gi: 0, si: 0, timer: null, image: null, bg: 'amber' };
 
@@ -2338,10 +2338,10 @@ function renderStoriesBar() {
   const bar = $('#stories-bar');
   if (!bar) return;
   bar.replaceChildren();
-  const add = el('button', { class: 'story-chip', type: 'button', 'aria-label': 'اعمل ستوري جديد' });
+  const add = el('button', { class: 'story-chip', type: 'button', 'aria-label': 'أنشئ قصة جديدة' });
   const addRing = el('span', { class: 'story-ring add' });
   addRing.append(el('span', { class: 'story-plus', text: '+' }));
-  add.append(addRing, el('span', { class: 'story-name', text: 'ستوريك' }));
+  add.append(addRing, el('span', { class: 'story-name', text: 'قصتك' }));
   add.addEventListener('click', openStoryMaker);
   bar.append(add);
 
@@ -2350,7 +2350,7 @@ function renderStoriesBar() {
     const chip = el('button', {
       class: 'story-chip',
       type: 'button',
-      'aria-label': `ستوري ${group.mine ? 'بتاعك' : group.user.name}`,
+      'aria-label': `قصة ${group.mine ? 'قصتك' : group.user.name}`,
     });
     const ring = el('span', { class: `story-ring${fresh ? ' unread' : ''}` });
     ring.append(avatarNode(group.user, 'story'));
@@ -2406,12 +2406,12 @@ $('#story-file').addEventListener('change', async (event) => {
 
 function shrinkStory(file) {
   return new Promise((resolve, reject) => {
-    if (!file.type.startsWith('image/')) return reject(new Error('اختار صورة.'));
+    if (!file.type.startsWith('image/')) return reject(new Error('اختر صورة.'));
     const reader = new FileReader();
-    reader.onerror = () => reject(new Error('مش قادر أقرأ الصورة.'));
+    reader.onerror = () => reject(new Error('لم أتمكن من قراءة الصورة.'));
     reader.onload = () => {
       const img = new Image();
-      img.onerror = () => reject(new Error('الصورة مش صالحة.'));
+      img.onerror = () => reject(new Error('الصورة غير صالحة.'));
       img.onload = () => {
         const maxW = 720;
         const maxH = 1280;
@@ -2431,7 +2431,7 @@ function shrinkStory(file) {
 $('#story-publish').addEventListener('click', async () => {
   const button = $('#story-publish');
   const text = $('#story-text').value.trim();
-  if (!text && !storyState.image) return toast('اكتب حاجة أو اختار صورة', true);
+  if (!text && !storyState.image) return toast('اكتب شيئًا أو اختر صورة', true);
   button.disabled = true;
   try {
     const body = storyState.image
@@ -2439,7 +2439,7 @@ $('#story-publish').addEventListener('click', async () => {
       : { kind: 'text', text, bg: storyState.bg };
     await api('/api/stories', { method: 'POST', body });
     $('#story-maker').hidden = true;
-    toast('الستوري اتنشر');
+    toast('تم نشر القصة');
     await loadStories();
   } catch (error) {
     toast(error.message, true);
@@ -2472,7 +2472,7 @@ function showStory() {
   const story = group.stories[storyState.si];
   if (!story) return closeStoryViewer();
 
-  $('#story-author').textContent = group.mine ? 'ستوريك' : group.user.name;
+  $('#story-author').textContent = group.mine ? 'قصتك' : group.user.name;
   const progress = $('#story-progress');
   progress.replaceChildren(
     ...group.stories.map((_, i) => {
@@ -2509,14 +2509,14 @@ function showStory() {
   const foot = $('#story-foot');
   foot.replaceChildren();
   if (story.mine) {
-    foot.append(el('span', { class: 'story-views', text: `${story.views} شافوا الستوري` }));
+    foot.append(el('span', { class: 'story-views', text: `${story.views} شافوا القصة` }));
     const del = el('button', { class: 'btn ghost small danger', type: 'button', text: 'حذف' });
     del.addEventListener('click', async () => {
       try {
         await api(`/api/stories/${story.id}`, { method: 'DELETE' });
         closeStoryViewer();
         await loadStories();
-        toast('الستوري اتحذف');
+        toast('القصة اتحذف');
       } catch (error) {
         toast(error.message, true);
       }
@@ -2581,7 +2581,7 @@ async function refreshUnread() {
   try {
     const data = await api('/api/dm/unread');
     const badge = $('#dm-badge');
-    badge.textContent = data.unread > 9 ? '٩+' : String(data.unread || '');
+    badge.textContent = data.unread > 9 ? '9+' : String(data.unread || '');
     badge.hidden = !data.unread;
   } catch {
     /* مش مشكلة */
@@ -2599,7 +2599,7 @@ async function loadDm() {
   }
   list.replaceChildren();
   if (!dmState.threads.length) {
-    list.append(el('p', { class: 'hint', text: 'مفيش محادثات لسه. اضغط «محادثة جديدة» وابعت لحد.' }));
+    list.append(el('p', { class: 'hint', text: 'لا توجد محادثات بعد. اضغط «محادثة جديدة» وأرسل إلى أحد.' }));
     return;
   }
   for (const thread of dmState.threads) {
@@ -2626,7 +2626,7 @@ async function openDm(thread) {
   const title = $('#dm-title');
   title.replaceChildren(el('span', { text: thread.other.name }));
   if (thread.other.verified) title.append(iconEl('verified', 'tiny'));
-  $('#dm-messages').replaceChildren(el('p', { class: 'hint', text: 'بنحمّل…' }));
+  $('#dm-messages').replaceChildren(el('p', { class: 'hint', text: 'جارٍ التحميل…' }));
   await loadDmMessages();
   if (state.dmPrefill) {
     $('#dm-input').value = state.dmPrefill;
@@ -2663,7 +2663,7 @@ async function loadDmMessages(silent = false) {
   const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
   const last = dmState.thread.messages?.at(-1)?.id;
   box.replaceChildren();
-  if (!data.messages.length) box.append(el('p', { class: 'hint', text: 'مفيش رسايل. ابدأ إنت.' }));
+  if (!data.messages.length) box.append(el('p', { class: 'hint', text: 'لا توجد رسائل. ابدأ أنت.' }));
   for (const message of data.messages) {
     const bubble = el('div', { class: `dm-bubble${message.mine ? ' mine' : ''}` });
     bubble.append(el('span', { class: 'dm-text', text: message.body }));
@@ -2710,7 +2710,7 @@ $('#dm-search').addEventListener('input', () => {
       const data = await api(`/api/people?q=${encodeURIComponent(query)}`);
       box.replaceChildren();
       if (!data.people?.length) {
-        box.append(el('p', { class: 'hint', text: 'مفيش حد بالاسم ده.' }));
+        box.append(el('p', { class: 'hint', text: 'لا يوجد أحد بهذا الاسم.' }));
         return;
       }
       for (const person of data.people.slice(0, 12)) {
@@ -2767,10 +2767,10 @@ $('#login-username').addEventListener('input', () => {
         hint.textContent = `@${data.username} متاح`;
         hint.className = 'field-hint ok';
       } else if (data.reason === 'invalid') {
-        hint.textContent = data.message || 'اسم المستخدم مش صالح.';
+        hint.textContent = data.message || 'اسم المستخدم غير صالح.';
         hint.className = 'field-hint bad';
       } else {
-        hint.textContent = `@${data.username} ماخوذ — لو ده حسابك اكتب رمزك، أو اختار اسم تاني.`;
+        hint.textContent = `@${data.username} مستخدم بالفعل — إن كان هذا حسابك فاكتب رمزك، أو اختر اسمًا آخر.`;
         hint.className = 'field-hint bad';
       }
     } catch {
@@ -2867,7 +2867,7 @@ async function openThreadByCode(code) {
     const data = await api(`/api/posts/by-code/${code}`);
     openThread(data.post.id);
   } catch {
-    toast('المنشور مش موجود.', true);
+    toast('المنشور غير موجود.', true);
   }
 }
 
