@@ -62,12 +62,20 @@ export function normalizeHandle(name) {
  * بيسمح بحروف عربي أو إنجليزي و أرقام و _ ، من ٣ لـ ٢٠.
  */
 export function normalizeUsername(value) {
-  let name = String(value ?? '')
+  const name = String(value ?? '')
     .normalize('NFC')
     .replace(/[\u0000-\u001f\u007f]/g, '')
     .trim()
     .replace(/^@+/, '')
     .replace(/\s+/g, '_')
+    // توحيد العربي: التشكيل و التطويل و الأشكال المختلفة لنفس الحرف
+    .replace(/[\u0610-\u061a\u064b-\u065f\u0670\u06d6-\u06ed]/g, '')
+    .replace(/\u0640/g, '')
+    .replace(/[\u0622\u0623\u0625\u0671]/g, '\u0627')
+    .replace(/\u0629/g, '\u0647')
+    .replace(/[\u0649\u064a]/g, '\u064a')
+    .replace(/_+/g, '_')
+    .replace(/^_+|_+$/g, '')
     .toLocaleLowerCase('en');
   return name;
 }

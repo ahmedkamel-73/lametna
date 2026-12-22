@@ -675,6 +675,27 @@ async function main() {
   check('المنشور بيرجّع اسم المستخدم', !!postWithUsername.data?.post?.author?.username, postWithUsername.data?.post?.author?.username);
   check('اسم المستخدم في المنشور صح', postWithUsername.data?.post?.author?.username === newUsername);
 
+  console.log('\n٢٠) اسم المستخدم العربي');
+  const ar = new Client('ar');
+  const arSignup = await ar.login(`حساب عربي ${stamp}`, 'code-515151', 'أحمد');
+  check('تسجيل باسم عربي = 200', arSignup.status === 200, `status ${arSignup.status}`);
+  check('الاسم اتخزن موحّد (أ → ا)', ar.user?.username === 'احمد', ar.user?.username);
+  const arTaken = await ar.req('/api/username-available?u=' + encodeURIComponent('احمد'));
+  check('نفس الاسم بدون همزة ماخوذ', arTaken.data?.available === false, JSON.stringify(arTaken.data));
+  const arTashkeel = await ar.req('/api/username-available?u=' + encodeURIComponent('أَحْمَد'));
+  check('نفس الاسم بالتشكيل ماخوذ', arTashkeel.data?.available === false, JSON.stringify(arTashkeel.data));
+  const arTatweel = await ar.req('/api/username-available?u=' + encodeURIComponent('أحمـد'));
+  check('نفس الاسم بالتطويل ماخوذ', arTatweel.data?.available === false, JSON.stringify(arTatweel.data));
+  const arTa = await ar.req('/api/username-available?u=' + encodeURIComponent('فاطمة'));
+  check('ة و ه نفس الحاجة', arTa.data?.username === 'فاطمه', JSON.stringify(arTa.data));
+  const arLogin = await new Client('ar2').req('/api/session', {
+    method: 'POST',
+    body: { username: 'أحمد', code: 'code-515151' },
+  });
+  check('الدخول بالشكل الآخر لنفس الاسم = 200', arLogin.status === 200, `status ${arLogin.status}`);
+  const arPost = await ar.req('/api/posts', { method: 'POST', body: { text: `منشور عربي ${stamp}` } });
+  check('المنشور بيشيل الاسم العربي', arPost.data?.post?.author?.username === 'احمد', arPost.data?.post?.author?.username);
+
   console.log(`\n=== النتيجة: ${passed} نجح، ${failures.length} فشل ===`);
   if (failures.length) {
     for (const failure of failures) console.log(`  ✗ ${failure}`);

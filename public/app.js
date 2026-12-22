@@ -369,7 +369,6 @@ function renderPost(post, { compact = false, chain = null } = {}) {
         'div',
         { class: 'post-author-line' },
         el('span', { class: 'post-author', text: post.author.name }),
-        post.author.username ? el('span', { class: 'post-handle', text: `@${post.author.username}` }) : null,
         post.author.verified ? iconEl('verified', 'verified') : null
       ),
       el('div', { class: 'post-time', text: timeAgo(post.created_at) })
@@ -1903,6 +1902,7 @@ async function boot() {
     const data = await api('/api/me');
     state.me = data.user;
     showApp();
+    applySharedPayload();
     const threadId = routeFromPath();
     if (threadId) openThread(threadId);
   } catch {
