@@ -83,7 +83,7 @@ export function normalizeUsername(value) {
 export function validUsername(value) {
   const name = normalizeUsername(value);
   if (name.length < 3 || name.length > 20) {
-    throw new HttpError(400, 'bad_username', 'اسم المستخدم من 3 لـ 20 حرف.');
+    throw new HttpError(400, 'bad_username', 'اسم المستخدم من 3 إلى 20 حرفًا.');
   }
   if (!/^[\p{L}\p{N}_]+$/u.test(name)) {
     throw new HttpError(400, 'bad_username', 'اسم المستخدم بحروف وأرقام و _ فقط.');
@@ -105,7 +105,7 @@ export function cleanText(value, max) {
     .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '')
     .replace(/\n{4,}/g, '\n\n\n')
     .trim();
-  if (!text) throw new HttpError(400, 'empty_text', 'النص فاضي.');
+  if (!text) throw new HttpError(400, 'empty_text', 'النص فارغ.');
   if (text.length > max) {
     throw new HttpError(400, 'text_too_long', `أقصى طول ${max} حرف.`);
   }
@@ -114,7 +114,7 @@ export function cleanText(value, max) {
 
 export function validName(value) {
   const name = cleanText(value, 40).replace(/\s+/g, ' ');
-  if (name.length < 2) throw new HttpError(400, 'bad_name', 'الاسم قصير جداً.');
+  if (name.length < 2) throw new HttpError(400, 'bad_name', 'الاسم قصير جدًا.');
   if (name.length > 24) throw new HttpError(400, 'bad_name', 'الاسم أطول من 24 حرف.');
   if (!/[\p{L}\p{N}]/u.test(name)) throw new HttpError(400, 'bad_name', 'يجب أن يحتوي الاسم على حروف.');
   return name;

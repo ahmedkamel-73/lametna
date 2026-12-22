@@ -212,7 +212,7 @@ export class RoomDO {
         if (targetPeer.role === ROLE_COHOST && peer.role !== ROLE_HOST) {
           return safeSend(ws, { t: 'error', code: 'forbidden', message: 'المضيف وحده يستطيع طرد المساعد.' });
         }
-        safeSend(target, { t: 'kicked', reason: `طردك ${peer.name}`, by: peer.name });
+        safeSend(target, { t: 'kicked', reason: `تم طردك بواسطة ${peer.name}`, by: peer.name });
         try {
           target.close(4001, 'kicked');
         } catch {

@@ -1668,7 +1668,7 @@ async function loadVerification() {
     } else if (verification.status === 'requested') {
       line.textContent = 'طلبك في انتظار موافقة الإدارة.';
     } else if (verification.status === 'expired') {
-      line.textContent = `التوثيق انتهى في ${fmtDate(verification.period_end)} و الشارة اختفت. جدّده و الشارة ترجع.`;
+      line.textContent = `التوثيق انتهى في ${fmtDate(verification.period_end)} و الشارة اختفت. جدّده و ستعود الشارة.`;
     } else if (verification.status === 'rejected') {
       line.textContent = 'تم رفض الطلب. يمكنك تقديمه مرة أخرى إذا تغيّرت الأسباب.';
     } else if (verification.status === 'canceled') {
