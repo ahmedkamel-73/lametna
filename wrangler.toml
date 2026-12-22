@@ -14,6 +14,11 @@ binding = "ASSETS"
 not_found_handling = "single-page-application"
 run_worker_first = true
 
+# فيديو المنشورات: R2 (الخطة المجانية: 10 جيجا تخزين، مليون كتابة، 10 مليون قراءة)
+[[r2_buckets]]
+binding = "MEDIA"
+bucket_name = "lametna-media"
+
 [[d1_databases]]
 binding = "DB"
 database_name = "lametna"

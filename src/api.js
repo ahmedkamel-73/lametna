@@ -26,7 +26,11 @@ import {
 } from './auth.js';
 
 const POST_MAX = 280;
-const POST_IMAGE_MAX = 3 * 1024 * 1024;   // 3 ميجا للصورة
+// D1 بحد 2,000,000 بايت للصف، و base64 بياخد 1.37 من حجم الصورة تقريباً.
+// فالسقف على طول النص المخزّن نفسه، مش على حجم الصورة بس.
+const POST_IMAGE_MAX_B64 = 1600000;      // ≈ 1.2 ميجا صورة بعد الترميز
+const VIDEO_MAX_MS = 60 * 1000;          // أقصى مدة: ٦٠ ثانية
+const VIDEO_MAX_BYTES = 9 * 1024 * 1024; // سقف السيرفر الصارم (المتصفح بيطلع ٦-٨ ميجا)
 const DAY_MS = 24 * 60 * 60 * 1000;
 const VERIFY_WARN_DAYS = 7;        // آخر أسبوع: تحذير قبل ما الشارة تختفي
 const VERIFY_PRICE_EGP = null;     // لسه مفيش تحصيل — السعر بيتحدد لما نختار طريقة الدفع
@@ -365,6 +369,8 @@ const POST_COLUMNS = `
   EXISTS(SELECT 1 FROM saved s WHERE s.post_id = p.id AND s.user_id = ?1) AS saved,
   EXISTS(SELECT 1 FROM posts rp2 WHERE rp2.repost_of = p.id AND rp2.user_id = ?1 AND rp2.deleted_at IS NULL) AS reposted,
   (SELECT '/api/post-image/' || p.id || '?v=' || pi.updated_at FROM post_images pi WHERE pi.post_id = p.id) AS image_url,
+  (SELECT '/api/post-video/' || p.id || '?v=' || pv.created_at FROM post_videos pv WHERE pv.post_id = p.id) AS video_url,
+  (SELECT pv.duration_ms FROM post_videos pv WHERE pv.post_id = p.id) AS video_ms,
   (SELECT count(*) FROM avatars a WHERE a.user_id = p.user_id) AS has_avatar,
             (SELECT '/api/avatar/' || p.user_id || '?v=' || a.updated_at FROM avatars a WHERE a.user_id = p.user_id) AS avatar_url
 `;
@@ -392,6 +398,8 @@ function shapePost(row, viewerId, extra = {}) {
     reposted: !!row.reposted,
     pinned: !!row.pinned,
     image: row.image_url || null,
+    video: row.video_url || null,
+    video_ms: row.video_ms || null,
     mine: row.user_id === viewerId,
     ...extra,
   };
@@ -591,14 +599,17 @@ async function putPostImage(request, env, postId) {
     .first();
   if (!post) throw new HttpError(404, 'not_found', 'المنشور مش موجود.');
   if (post.user_id !== user.id) throw new HttpError(403, 'not_author', 'تقدر تحط صورة على منشورك بس.');
-  const body = await readJson(request);
+  // حد الجسم لازم يسمح بالنص المشفّر نفسه، مش ٦٤ كيلو الافتراضي
+  const body = await readJson(request, 2600000);
   const data = typeof body.data === 'string' ? body.data : '';
   const match = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=\s]+)$/.exec(data);
   if (!match) throw new HttpError(400, 'bad_image', 'الصورة مش مقروءة. استخدم JPG أو PNG.');
   const mime = match[1];
   const b64 = match[2].replace(/\s+/g, '');
-  const bytes = Math.floor((b64.length * 3) / 4);
-  if (bytes > POST_IMAGE_MAX) throw new HttpError(400, 'image_too_big', 'الصورة كبيرة. جرّب صورة أصغر.');
+  if (b64.length > POST_IMAGE_MAX_B64) {
+    const mb = (POST_IMAGE_MAX_B64 * 0.75 / 1000000).toFixed(1);
+    throw new HttpError(400, 'image_too_big', `الصورة كبيرة. أقصى حجم ${mb} ميجا — جرّب صورة أصغر.`);
+  }
   const ts = now();
   await env.DB.prepare(
     `INSERT INTO post_images (post_id, mime, data_b64, updated_at) VALUES (?1, ?2, ?3, ?4)
@@ -629,6 +640,88 @@ async function getPostImage(env, postId) {
       'x-content-type-options': 'nosniff',
     },
   });
+}
+
+/** فيديو مع منشور: الملف في R2، و D1 فيه المفتاح و المدة و الحجم بس. */
+async function putPostVideo(request, env, postId, url) {
+  const user = await requireActiveUser(request, env);
+  const post = await env.DB.prepare('SELECT id, user_id FROM posts WHERE id = ? AND deleted_at IS NULL')
+    .bind(postId)
+    .first();
+  if (!post) throw new HttpError(404, 'not_found', 'المنشور مش موجود.');
+  if (post.user_id !== user.id) throw new HttpError(403, 'not_author', 'تقدر تحط فيديو على منشورك بس.');
+
+  const durationMs = Math.round(Number(url.searchParams.get('duration_ms')) || 0);
+  if (!durationMs || durationMs > VIDEO_MAX_MS) {
+    throw new HttpError(400, 'video_too_long', 'أقصى مدة للفيديو ٦٠ ثانية. قصّه و جرّب تاني.');
+  }
+
+  const mime = (request.headers.get('content-type') || '').split(';')[0].trim();
+  if (!['video/mp4', 'video/webm', 'video/quicktime'].includes(mime)) {
+    throw new HttpError(400, 'bad_video', 'الفيديو مش مقروء. جرّب MP4.');
+  }
+
+  const buf = await request.arrayBuffer();
+  if (!buf || buf.byteLength === 0) throw new HttpError(400, 'empty_video', 'الفيديو فاضي.');
+  if (buf.byteLength > VIDEO_MAX_BYTES) {
+    const mb = Math.round((VIDEO_MAX_BYTES / 1000000));
+    throw new HttpError(413, 'video_too_big', `حجم الفيديو أكبر من ${mb} ميجا. جرّب فيديو أقصر.`);
+  }
+
+  const ts = now();
+  const ext = mime === 'video/webm' ? 'webm' : 'mp4';
+  const key = `posts/${postId}/${ts}.${ext}`;
+  await env.MEDIA.put(key, buf, {
+    httpMetadata: { contentType: mime, cacheControl: 'private, max-age=0, must-revalidate' },
+  });
+
+  const previous = await env.DB.prepare('SELECT object_key FROM post_videos WHERE post_id = ?')
+    .bind(postId)
+    .first();
+  await env.DB.prepare(
+    `INSERT INTO post_videos (post_id, object_key, mime, bytes, duration_ms, created_at)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+     ON CONFLICT(post_id) DO UPDATE SET object_key = ?2, mime = ?3, bytes = ?4, duration_ms = ?5, created_at = ?6`
+  )
+    .bind(postId, key, mime, buf.byteLength, durationMs, ts)
+    .run();
+  if (previous?.object_key && previous.object_key !== key) {
+    await env.MEDIA.delete(previous.object_key).catch(() => {});
+  }
+  return json({ video: `/api/post-video/${postId}?v=${ts}`, bytes: buf.byteLength, duration_ms: durationMs });
+}
+
+/** تقديم الفيديو من R2 مع دعم Range (المتصفح محتاجه عشان يقدّم و يرجّع). */
+async function getPostVideo(request, env, postId) {
+  const row = await env.DB.prepare(
+    `SELECT pv.object_key, pv.mime, pv.bytes, pv.created_at FROM post_videos pv
+     JOIN posts p ON p.id = pv.post_id
+     WHERE pv.post_id = ? AND p.deleted_at IS NULL AND p.hidden = 0`
+  )
+    .bind(postId)
+    .first();
+  if (!row) return fail(404, 'not_found', 'مفيش فيديو.');
+
+  const range = request.headers.get('range');
+  const object = await env.MEDIA.get(row.object_key, range ? { range: request.headers } : undefined);
+  if (!object) return fail(404, 'not_found', 'مفيش فيديو.');
+
+  const headers = new Headers();
+  headers.set('content-type', row.mime || 'video/mp4');
+  headers.set('accept-ranges', 'bytes');
+  headers.set('cache-control', 'private, max-age=0, must-revalidate');
+  headers.set('etag', `"${row.created_at}"`);
+  headers.set('x-content-type-options', 'nosniff');
+
+  if (range && object.range) {
+    const start = object.range.offset || 0;
+    const length = object.range.length ?? object.size - start;
+    headers.set('content-range', `bytes ${start}-${start + length - 1}/${object.size}`);
+    headers.set('content-length', String(length));
+    return new Response(object.body, { status: 206, headers });
+  }
+  headers.set('content-length', String(object.size));
+  return new Response(object.body, { status: 200, headers });
 }
 
 async function deletePost(request, env, postId) {
@@ -1987,6 +2080,11 @@ export async function handleApi(request, env, ctx, url) {
 
     const reportMatch = /^\/api\/posts\/([\w-]{8,64})\/report$/.exec(path);
     if (reportMatch && method === 'POST') return await createReport(request, env, reportMatch[1]);
+
+    const videoMatch = /^\/api\/posts\/([\w-]{8,64})\/video$/.exec(path);
+    if (videoMatch && method === 'PUT') return await putPostVideo(request, env, videoMatch[1], url);
+    const videoGetMatch = /^\/api\/post-video\/([\w-]{8,64})$/.exec(path);
+    if (videoGetMatch && method === 'GET') return await getPostVideo(request, env, videoGetMatch[1]);
 
     const imageMatch = /^\/api\/posts\/([\w-]{8,64})\/image$/.exec(path);
     if (imageMatch && method === 'PUT') return await putPostImage(request, env, imageMatch[1]);

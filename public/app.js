@@ -221,16 +221,203 @@ function shrinkPostImage(file) {
       const img = new Image();
       img.onerror = () => reject(new Error('الصورة مش صالحة.'));
       img.onload = () => {
-        const scale = Math.min(1, 1280 / img.width, 1280 / img.height);
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.round(img.width * scale);
-        canvas.height = Math.round(img.height * scale);
-        canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
-        resolve(canvas.toDataURL('image/jpeg', 0.82));
+        // ١٢٨٠ بكسل و جودة ٠.٨٢ بتخلي الصور العادية ١٥٠-٤٠٠ كيلو.
+        // لو صورة مليانة تفاصيل طلعت أكبر من سقف السيرفر، بنعيدها أصغر.
+        const encode = (maxSide, quality) => {
+          const scale = Math.min(1, maxSide / img.width, maxSide / img.height);
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.round(img.width * scale);
+          canvas.height = Math.round(img.height * scale);
+          canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+          return canvas.toDataURL('image/jpeg', quality);
+        };
+        let out = encode(1280, 0.82);
+        if (out.length > 1600000) out = encode(1024, 0.7);
+        if (out.length > 1600000) out = encode(800, 0.6);
+        resolve(out);
       };
       img.src = reader.result;
     };
     reader.readAsDataURL(file);
+  });
+}
+
+/* فيديو مع المنشور: تصغير في المتصفح (٧٢٠p) ثم رفع مباشر لـR2 عبر السيرفر */
+const VIDEO_MAX_MS = 60 * 1000;
+const VIDEO_TARGET_BPS = 900000;   // ~٦-٨ ميجا للدقيقة مع الصوت
+
+function setVideoProgress(percent, label) {
+  const box = $('#composer-video-progress');
+  if (!box) return;
+  if (percent == null) {
+    box.hidden = true;
+    $('#composer-video-fill').style.width = '0%';
+    return;
+  }
+  box.hidden = false;
+  $('#composer-video-fill').style.width = `${Math.max(0, Math.min(100, Math.round(percent)))}%`;
+  if (label) $('#composer-video-label').textContent = label;
+}
+
+function pickRecorderMime() {
+  const options = ['video/webm;codecs=vp8,opus', 'video/webm;codecs=vp9,opus', 'video/webm'];
+  for (const type of options) {
+    if (window.MediaRecorder && MediaRecorder.isTypeSupported(type)) return type;
+  }
+  return '';
+}
+
+function videoMeta(file) {
+  return new Promise((resolve, reject) => {
+    const el = document.createElement('video');
+    el.preload = 'metadata';
+    el.onloadedmetadata = () => resolve({ el, duration: el.duration * 1000, width: el.videoWidth, height: el.videoHeight });
+    el.onerror = () => reject(new Error('الفيديو مش مقروء. جرّب فيديو تاني.'));
+    el.src = URL.createObjectURL(file);
+  });
+}
+
+/** يعيد ترميز الفيديو إلى ٧٢٠p بسرعة بت قليلة، و بيحافظ على الصوت. */
+async function shrinkVideo(file, onProgress) {
+  const { el, duration, width, height } = await videoMeta(file);
+  if (!duration || duration > VIDEO_MAX_MS + 500) {
+    throw new Error('أقصى مدة للفيديو ٦٠ ثانية. قصّه و جرّب تاني.');
+  }
+  const mime = pickRecorderMime();
+  if (!mime) throw new Error('المتصفح ده مش قادر يجهّز الفيديو.');
+
+  const scale = Math.min(1, 720 / (height || 720));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round((width || 1280) * scale / 2) * 2;
+  canvas.height = Math.round((height || 720) * scale / 2) * 2;
+  const ctx = canvas.getContext('2d');
+
+  let sourceStream = null;
+  try {
+    sourceStream = el.captureStream ? el.captureStream() : null;
+  } catch {
+    sourceStream = null;
+  }
+  const audioTracks = sourceStream ? sourceStream.getAudioTracks() : [];
+  const canvasStream = canvas.captureStream(30);
+  const tracks = [canvasStream.getVideoTracks()[0], ...audioTracks];
+  const outStream = new MediaStream(tracks.filter(Boolean));
+
+  const recorder = new MediaRecorder(outStream, {
+    mimeType: mime,
+    videoBitsPerSecond: VIDEO_TARGET_BPS,
+    audioBitsPerSecond: 64000,
+  });
+  const chunks = [];
+  recorder.ondataavailable = (event) => {
+    if (event.data && event.data.size) chunks.push(event.data);
+  };
+
+  const done = new Promise((resolve) => {
+    recorder.onstop = () => resolve(new Blob(chunks, { type: 'video/webm' }));
+  });
+
+  el.muted = false;
+  el.currentTime = 0;
+  recorder.start(250);
+  try {
+    await el.play();
+  } catch {
+    el.muted = true;
+    try {
+      await el.play();
+    } catch {
+      /* هنسيب شبكة الأمان تحت تخلص */
+    }
+  }
+  let raf = null;
+  const draw = () => {
+    if (!el.ended && !el.paused) {
+      ctx.drawImage(el, 0, 0, canvas.width, canvas.height);
+      if (onProgress && duration) onProgress((el.currentTime * 1000 / duration) * 100);
+      raf = requestAnimationFrame(draw);
+    }
+  };
+  draw();
+
+  await new Promise((resolve) => {
+    el.onended = resolve;
+    // شبكة أمان: لو الحدث ما وصلش
+    setTimeout(resolve, Math.max(2000, duration + 5000));
+  });
+  if (raf) cancelAnimationFrame(raf);
+  recorder.stop();
+  outStream.getTracks().forEach((track) => track.stop());
+  const blob = await done;
+  if (!blob.size) throw new Error('مقدرتش أجهّز الفيديو. جرّب فيديو تاني.');
+  return { blob, durationMs: Math.round(duration) };
+}
+
+function setComposerVideo(video) {
+  state.pendingVideo = video || null;
+  const box = $('#composer-video-preview');
+  const el = $('#composer-video-el');
+  if (video) {
+    el.src = URL.createObjectURL(video.blob);
+    box.hidden = false;
+  } else {
+    el.removeAttribute('src');
+    box.hidden = true;
+  }
+}
+
+$('#composer-video').addEventListener('click', () => $('#composer-video-file').click());
+$('#composer-video-clear').addEventListener('click', () => {
+  setComposerVideo(null);
+  setVideoProgress(null);
+});
+$('#composer-video-file').addEventListener('change', async (event) => {
+  const file = event.target.files?.[0];
+  if (!file) return;
+  try {
+    setVideoProgress(0, 'بنجهّز الفيديو…');
+    const video = await shrinkVideo(file, (percent) =>
+      setVideoProgress(percent, `بنجهّز الفيديو… ${Math.round(percent)}٪`)
+    );
+    setComposerVideo(video);
+    setVideoProgress(null);
+    const mb = (video.blob.size / (1024 * 1024)).toFixed(1);
+    toast(`الفيديو جاهز (${mb} ميجا)`);
+  } catch (error) {
+    setVideoProgress(null);
+    setComposerVideo(null);
+    toast(error.message, true);
+  } finally {
+    event.target.value = '';
+  }
+});
+
+/** رفع الفيديو بـXHR عشان نعرف نعرض نسبة الرفع. */
+function uploadVideo(postId, video, onProgress) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('PUT', `/api/posts/${postId}/video?duration_ms=${video.durationMs}`);
+    xhr.setRequestHeader('content-type', video.blob.type || 'video/webm');
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable && onProgress) onProgress((event.loaded / event.total) * 100);
+    };
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        try {
+          resolve(JSON.parse(xhr.responseText));
+        } catch {
+          resolve({});
+        }
+      } else {
+        let message = 'الرفع فشل.';
+        try {
+          message = JSON.parse(xhr.responseText).message || message;
+        } catch {}
+        reject(new Error(message));
+      }
+    };
+    xhr.onerror = () => reject(new Error('الرفع فشل. جرّب تاني.'));
+    xhr.send(video.blob);
   });
 }
 
@@ -299,6 +486,8 @@ function resetComposer() {
   state.threadParent = null;
   state.threadExtra = [];
   setComposerPhoto(null);
+  setComposerVideo(null);
+  setVideoProgress(null);
   updateCounter();
   renderQuotePreview();
 }
@@ -349,6 +538,13 @@ $('#post-submit').addEventListener('click', async () => {
     }
     if (state.pendingImage && last) {
       await api(`/api/posts/${last.id}/image`, { method: 'PUT', body: { data: state.pendingImage } });
+    }
+    if (state.pendingVideo && last) {
+      setVideoProgress(0, 'بنرفع الفيديو…');
+      await uploadVideo(last.id, state.pendingVideo, (percent) =>
+        setVideoProgress(percent, `بنرفع الفيديو… ${Math.round(percent)}٪`)
+      );
+      setVideoProgress(null);
     }
     resetComposer();
     await loadWall(true);
@@ -434,6 +630,17 @@ function renderPost(post, { compact = false, chain = null } = {}) {
 
   const text = el('p', { class: 'post-text', text: post.text });
   const parts = [head, text];
+  if (post.video) {
+    const video = el('video', {
+      class: 'post-video',
+      src: post.video,
+      controls: '',
+      playsinline: '',
+      preload: 'metadata',
+      'webkit-playsinline': '',
+    });
+    parts.push(video);
+  }
   const linkPart = renderLinkPart(post.text);
   if (linkPart) parts.push(linkPart);
   if (post.image) {
