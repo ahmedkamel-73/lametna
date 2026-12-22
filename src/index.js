@@ -186,6 +186,30 @@ export default {
       return handleRoomSocket(request, env, ctx, url);
     }
 
+
+    // التحقق من ملكية الموقع لتطبيق أندرويد (TWA): لازم JSON صريح مش صفحة الموقع
+    if (path === '/.well-known/assetlinks.json') {
+      const body = JSON.stringify([
+        {
+          relation: ['delegate_permission/common.handle_all_urls'],
+          target: {
+            namespace: 'android_app',
+            package_name: 'ci.us.lametna.twa',
+            sha256_cert_fingerprints: [
+              '53:42:68:EC:6E:8F:B4:21:1F:71:0E:1B:3D:CE:D9:B7:87:3C:44:4A:1A:3D:83:89:85:06:65:B5:0A:54:47:50',
+            ],
+          },
+        },
+      ]);
+      return new Response(body, {
+        status: 200,
+        headers: {
+          'content-type': 'application/json',
+          'cache-control': 'public, max-age=300',
+        },
+      });
+    }
+
     const legacyThread = /^\/t\/([\w-]{8,64})$/.exec(path);
     if (legacyThread) {
       return withHeaders(await redirectLegacyThread(env, request, legacyThread[1]));
