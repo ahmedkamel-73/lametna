@@ -866,7 +866,7 @@ function renderPost(post, { compact = false, chain = null } = {}) {
     )
   );
 
-  const text = el('p', { class: 'post-text', text: post.text });
+  const text = el('p', { class: 'post-text' }, ...textNodes(post.text));
   const parts = [head, text];
   if (post.video) {
     const video = el('video', {
@@ -1038,6 +1038,48 @@ function videoEmbedFor(rawUrl) {
     };
   }
   return null;
+}
+
+/** يحوّل نص المنشور لعُقد، والوسوم (#) بتبقى قابلة للضغط. */
+const TAG_SPLIT = /(^|[^\p{L}\p{N}_#])(#[\p{L}\p{N}_]{2,40})/gu;
+
+function textNodes(text) {
+  const value = String(text || '');
+  const nodes = [];
+  let last = 0;
+  for (const m of value.matchAll(TAG_SPLIT)) {
+    const start = m.index + m[1].length;
+    const raw = m[2];
+    if (start > last) nodes.push(document.createTextNode(value.slice(last, start)));
+    const link = el('a', { class: 'tag', href: `/tags/${encodeURIComponent(raw.slice(1))}`, text: raw });
+    link.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      openTag(raw.slice(1));
+    });
+    nodes.push(link);
+    last = start + raw.length;
+  }
+  if (last < value.length) nodes.push(document.createTextNode(value.slice(last)));
+  return nodes.length ? nodes : [document.createTextNode(value)];
+}
+
+async function openTag(tag) {
+  switchView('tag');
+  const box = $('#tag-posts');
+  $('#tag-title').textContent = `#${tag}`;
+  box.replaceChildren(el('p', { class: 'hint', text: 'جارٍ التحميل…' }));
+  try {
+    const data = await api(`/api/tags/${encodeURIComponent(tag)}`);
+    $('#tag-title').textContent = `#${data.tag}`;
+    if (!data.posts.length) {
+      box.replaceChildren(el('p', { class: 'hint', text: 'لا توجد منشورات بهذا الوسم.' }));
+      return;
+    }
+    box.replaceChildren(...data.posts.map((post) => renderPost(post)));
+  } catch (error) {
+    box.replaceChildren(el('p', { class: 'hint', text: error.message }));
+  }
 }
 
 function renderLinkPart(text) {

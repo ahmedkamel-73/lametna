@@ -11,7 +11,7 @@
   <link rel="manifest" href="/manifest.json">
   <link rel="icon" href="/icons/icon-192.png">
   <link rel="apple-touch-icon" href="/icons/icon-192.png">
-  <link rel="stylesheet" href="/styles.css?v=3.21">
+  <link rel="stylesheet" href="/styles.css?v=3.22">
 </head>
 <body>
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
@@ -85,6 +85,12 @@
 
     <main class="views">
       <!-- الخط الزمني -->
+      <!-- وسم -->
+      <section id="view-tag" class="view" hidden>
+        <h2 class="view-title" id="tag-title"></h2>
+        <div id="tag-posts"></div>
+      </section>
+
       <!-- البحث -->
       <section id="view-search" class="view" hidden>
         <input id="search-input" class="search-input" type="search" placeholder="دوّر على منشور أو شخص…" autocomplete="off" dir="auto">
@@ -403,6 +409,6 @@
     </div>
   </div>
 
-  <script type="module" src="/app.js?v=3.21"></script>
+  <script type="module" src="/app.js?v=3.22"></script>
 </body>
 </html>

@@ -486,6 +486,52 @@ async function getWall(request, env, url) {
   });
 }
 
+/* ------------------------------------------------------------------ */
+/* الوسوم (#)                                                          */
+/* ------------------------------------------------------------------ */
+
+// وسم = # ثم حرف أو رقم أو _ (حرفان على الأقل)، ولا يُسبق بحرف أو رقم أو #
+const TAG_RE = /(^|[^\p{L}\p{N}_#])#([\p{L}\p{N}_]{2,40})/gu;
+
+/** يستخرج الوسوم من نص المنشور بعد توحيد الحروف مثل أسماء المستخدمين. */
+function extractTags(text) {
+  const out = new Set();
+  for (const m of String(text || '').matchAll(TAG_RE)) {
+    const tag = normalizeUsername(m[2]);
+    if (tag.length >= 2) out.add(tag);
+  }
+  return [...out].slice(0, 10);
+}
+
+/** يحفظ وسوم المنشور في الفهرس. */
+async function saveTags(env, postId, text, ts) {
+  const tags = extractTags(text);
+  for (const tag of tags) {
+    await env.DB.prepare('INSERT OR IGNORE INTO post_tags (post_id, tag, created_at) VALUES (?, ?, ?)')
+      .bind(postId, tag, ts)
+      .run();
+  }
+  return tags;
+}
+
+async function postsByTag(request, env, tag) {
+  const user = await requireUser(request, env);
+  const normalized = normalizeUsername(String(tag || '').replace(/^#+/, ''));
+  if (normalized.length < 2) throw new HttpError(400, 'bad_tag', 'الوسم غير صالح.');
+  const { results } = await env.DB.prepare(
+    `SELECT ${POST_COLUMNS} FROM post_tags t
+     JOIN posts p ON p.id = t.post_id
+     JOIN users u ON u.id = p.user_id
+     WHERE t.tag = ?2 AND p.deleted_at IS NULL AND p.hidden = 0
+     ORDER BY p.created_at DESC LIMIT 40`
+  )
+    .bind(user.id, normalized)
+    .all();
+  const posts = [];
+  for (const row of results || []) posts.push(await enrichPost(env, row, user.id));
+  return json({ tag: normalized, posts });
+}
+
 async function createPost(request, env) {
   const user = await requireActiveUser(request, env);
   await rate(user, env, `post:${user.id}`, 12, 10 * 60 * 1000, 'نشر كثير في وقت قصير.');
@@ -530,6 +576,7 @@ async function createPost(request, env) {
   )
     .bind(id, user.id, text, ts, parentId, quotedId, code)
     .run();
+  await saveTags(env, id, text, ts);
   if (quotedId) {
     await notify(env, { userId: quotedOwner, actorId: user.id, kind: 'quote', postId: quotedId, preview: text });
   }
@@ -2126,6 +2173,24 @@ async function searchAll(request, env, url) {
   const user = await requireUser(request, env);
   const q = String(url.searchParams.get('q') || '').trim().slice(0, 60);
   if (q.length < 2) return json({ q, posts: [], people: [] });
+  // وسم في خانة البحث: نستخدم الفهرس مباشرة
+  if (q.startsWith('#')) {
+    const tag = normalizeUsername(q.replace(/^#+/, ''));
+    if (tag.length >= 2) {
+      const { results } = await env.DB.prepare(
+        `SELECT ${POST_COLUMNS} FROM post_tags t
+         JOIN posts p ON p.id = t.post_id
+         JOIN users u ON u.id = p.user_id
+         WHERE t.tag = ?2 AND p.deleted_at IS NULL AND p.hidden = 0
+         ORDER BY p.created_at DESC LIMIT 40`
+      )
+        .bind(user.id, tag)
+        .all();
+      const tagged = [];
+      for (const row of results || []) tagged.push(await enrichPost(env, row, user.id));
+      return json({ q, tag, posts: tagged, people: [] });
+    }
+  }
   const like = `%${q}%`;
 
   const { results: postRows } = await env.DB.prepare(
@@ -2406,6 +2471,8 @@ export async function handleApi(request, env, ctx, url) {
     if (path === '/api/link-preview' && method === 'GET') return await linkPreview(request, env, url);
 
     if (path === '/api/search' && method === 'GET') return await searchAll(request, env, url);
+    const tagMatch = /^\/api\/tags\/([^/]{2,60})$/.exec(path);
+    if (tagMatch && method === 'GET') return await postsByTag(request, env, decodeURIComponent(tagMatch[1]));
     if (path === '/api/notifications' && method === 'GET') return await listNotifications(request, env);
     if (path === '/api/notifications/unread' && method === 'GET') return await notificationsUnread(request, env);
     if (path === '/api/notifications/read' && method === 'POST') return await markNotificationsRead(request, env);

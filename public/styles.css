@@ -648,3 +648,12 @@ textarea { resize: vertical; }
 }
 .story-post-author { font-weight: 700; font-size: .95rem; }
 .story-post-text { font-size: 1.05rem; line-height: 1.6; }
+
+/* وسم داخل المنشور */
+.tag {
+  color: var(--brand-dark);
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: none;
+}
+.tag:hover { text-decoration: underline; }
