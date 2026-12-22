@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>لمتنا — مساحة حرة للحديث</title>
+  <meta name="description" content="لمتنا: تايملاين وغرف صوتية للعيلة والأصحاب. مساحة حرة للحديث.">
+  <meta name="theme-color" content="#f59e0b">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="لمتنا">
+  <link rel="manifest" href="/manifest.json">
+  <link rel="icon" href="/icons/icon-192.png">
+  <link rel="apple-touch-icon" href="/icons/icon-192.png">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <!-- تسجيل الدخول -->
+  <main id="screen-login" class="login-screen">
+    <div class="login-card">
+      <h1 class="brand">لمتنا</h1>
+      <p class="tagline">مساحة حرة للحديث</p>
+
+      <form id="login-form" autocomplete="on">
+        <label class="field">
+          <span>اسمك</span>
+          <input id="login-name" name="name" type="text" maxlength="24" required
+                 placeholder="اكتب اسمك" autocomplete="username" dir="auto">
+        </label>
+        <label class="field">
+          <span>رمزك</span>
+          <input id="login-code" name="code" type="password" minlength="6" maxlength="64" required
+                 placeholder="٦ حروف أو أرقام على الأقل" autocomplete="current-password">
+        </label>
+        <p class="hint">أول مرة تدخل؟ اكتب اسمك واختار رمز. الاسم والرمز هما حسابك، فاحفظهم.</p>
+        <button id="login-submit" class="btn primary wide" type="submit">دخول</button>
+        <p id="login-error" class="error" hidden></p>
+      </form>
+    </div>
+  </main>
+
+  <!-- التطبيق -->
+  <div id="app" class="app" hidden>
+    <header class="topbar">
+      <div class="topbar-title">لمتنا</div>
+      <nav class="tabs" id="tabs">
+        <button class="tab" data-view="timeline" type="button">التايملاين</button>
+        <button class="tab" data-view="rooms" type="button">الغرف</button>
+        <button class="tab" data-view="profile" type="button">ملفي</button>
+      </nav>
+    </header>
+
+    <main class="views">
+      <section id="view-timeline" class="view" hidden>
+        <div class="composer card">
+          <div class="composer-head">
+            <span id="composer-avatar" class="avatar small"></span>
+            <textarea id="post-text" maxlength="2000" rows="2" placeholder="ما الذي يحدث؟" dir="auto"></textarea>
+          </div>
+          <div class="composer-foot">
+            <span id="post-count" class="counter" dir="ltr">0 / 2000</span>
+            <button id="post-submit" class="btn primary" type="button">نشر</button>
+          </div>
+        </div>
+        <div id="wall" class="wall"></div>
+        <button id="load-more" class="btn ghost wide" type="button" hidden>هات الأقدم</button>
+      </section>
+
+      <section id="view-rooms" class="view" hidden>
+        <div class="card">
+          <h2 class="card-title">الغرف الصوتية</h2>
+          <p class="hint">اعمل كود، ابعته لأصحابك، واتكلموا. الصوت مباشر بين المتصفحات، والسيرفر بيوصّل الإشارات بس.</p>
+          <form id="create-room-form" class="row">
+            <input id="room-title" type="text" maxlength="60" placeholder="اسم الغرفة (اختياري)" dir="auto">
+            <button class="btn primary" type="submit">+ إنشاء كود</button>
+          </form>
+          <form id="join-room-form" class="row">
+            <input id="join-code" type="text" maxlength="12" placeholder="كود الغرفة" dir="ltr" autocapitalize="characters">
+            <button class="btn" type="submit">انضمام</button>
+          </form>
+        </div>
+        <div class="card">
+          <h2 class="card-title">الغرف الحديثة</h2>
+          <div id="rooms-list" class="rooms-list"></div>
+        </div>
+      </section>
+
+      <section id="view-profile" class="view" hidden>
+        <div class="card profile-card">
+          <button id="avatar-button" class="avatar large" type="button" title="تغيير الصورة"></button>
+          <input id="avatar-input" type="file" accept="image/png,image/jpeg,image/webp" hidden>
+          <div class="profile-body">
+            <label class="field">
+              <span>الاسم</span>
+              <input id="profile-name" type="text" maxlength="24" dir="auto">
+            </label>
+            <label class="field">
+              <span>نبذة</span>
+              <textarea id="profile-bio" maxlength="300" rows="2" placeholder="أضف نبذة" dir="auto"></textarea>
+            </label>
+            <button id="profile-save" class="btn primary" type="button">حفظ</button>
+          </div>
+        </div>
+        <div class="card">
+          <div id="profile-stats" class="stats"></div>
+        </div>
+        <div class="card">
+          <h2 class="card-title">الناس</h2>
+          <input id="people-search" type="search" placeholder="دوّر على حد" dir="auto">
+          <div id="people-list" class="people-list"></div>
+        </div>
+        <button id="logout" class="btn ghost wide" type="button">خروج</button>
+      </section>
+    </main>
+  </div>
+
+  <!-- الغرفة -->
+  <div id="room" class="room-screen" hidden>
+    <header class="room-head">
+      <button id="room-leave" class="btn ghost small" type="button">مغادرة</button>
+      <div class="room-title-wrap">
+        <strong id="room-name">غرفة</strong>
+        <button id="room-code" class="code-chip" type="button" title="نسخ الكود">----</button>
+      </div>
+      <span id="room-status" class="room-status">جارٍ الاتصال…</span>
+    </header>
+
+    <div id="room-notice" class="room-notice" hidden></div>
+
+    <div class="room-body">
+      <section class="members-panel">
+        <h3 class="panel-title">الموجودين <span id="member-count">0</span></h3>
+        <div id="members" class="members"></div>
+      </section>
+
+      <section class="chat-panel">
+        <div class="chat-tabs">
+          <button class="chat-tab active" data-chat="public" type="button">عام</button>
+          <button class="chat-tab" data-chat="private" type="button">خاص</button>
+        </div>
+        <div id="chat-log" class="chat-log"></div>
+        <form id="chat-form" class="chat-form">
+          <select id="dm-target" class="dm-target" hidden></select>
+          <input id="chat-text" type="text" maxlength="800" placeholder="رسالة عامة..." dir="auto" autocomplete="off">
+          <button class="btn primary small" type="submit">إرسال</button>
+        </form>
+      </section>
+    </div>
+
+    <footer class="room-controls">
+      <button id="mic-toggle" class="ctrl" type="button" aria-pressed="true">
+        <span class="ctrl-icon">🎙️</span><span class="ctrl-label">ميك مفتوح</span>
+      </button>
+      <button id="hand-toggle" class="ctrl" type="button" aria-pressed="false">
+        <span class="ctrl-icon">✋</span><span class="ctrl-label">رفع يد</span>
+      </button>
+      <button id="chat-toggle" class="ctrl" type="button" aria-pressed="false">
+        <span class="ctrl-icon">💬</span><span class="ctrl-label">الشات</span>
+      </button>
+    </footer>
+
+    <div id="member-sheet" class="sheet" hidden>
+      <div class="sheet-card">
+        <h3 id="sheet-title">خيارات</h3>
+        <button class="btn wide" data-act="promote" type="button">ترقية لمساعد</button>
+        <button class="btn wide" data-act="demote" type="button">إرجاع لمستمع</button>
+        <button class="btn wide danger" data-act="mute" type="button">كتم مؤقت</button>
+        <button class="btn wide danger" data-act="kick" type="button">طرد</button>
+        <button class="btn ghost wide" data-act="cancel" type="button">إلغاء</button>
+      </div>
+    </div>
+
+    <div id="audio-sink" class="audio-sink" aria-hidden="true"></div>
+  </div>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

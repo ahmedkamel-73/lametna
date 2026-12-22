@@ -1,0 +1,5 @@
+# في الإنتاج مش محتاج الملف ده. للتنمية المحلية:
+#   cp .dev.vars.example .dev.vars
+# وفي الإنتاج:
+#   npx wrangler secret put SESSION_SECRET
+SESSION_SECRET=change-me-to-a-long-random-string

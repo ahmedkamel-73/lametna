@@ -1,0 +1,33 @@
+name = "lametna"
+main = "src/index.js"
+compatibility_date = "2025-09-01"
+workers_dev = true
+
+routes = [
+  { pattern = "lametna.us.ci", custom_domain = true }
+]
+
+# الملفات الثابتة (الواجهة) بتتقدم من نفس الـWorker
+[assets]
+directory = "./public"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "lametna"
+database_id = "7dcadb06-27be-4d5a-a87d-80a18d7dc446"
+migrations_dir = "migrations"
+
+# غرف الصوت: Durable Object لكل غرفة (WebSocket signaling + حضور + شات الغرفة)
+[[durable_objects.bindings]]
+name = "ROOMS"
+class_name = "RoomDO"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["RoomDO"]
+
+[observability]
+enabled = true

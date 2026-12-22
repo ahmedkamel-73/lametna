@@ -1,0 +1,345 @@
+// غرفة صوت واحدة = Durable Object واحد.
+// بيدير: الحضور، الأدوار (مضيف/مساعد/مستمع)، إشارات WebRTC، الشات العام والخاص، وكتم/طرد.
+// بيستخدم WebSocket Hibernation API فالتكلفة بتقف لما الغرفة تهدى.
+
+const MAX_TEXT = 800;
+const HISTORY = 100;
+const ROLE_HOST = 'host';
+const ROLE_COHOST = 'cohost';
+const ROLE_LISTENER = 'listener';
+
+const encoder = new TextEncoder();
+
+function safeSend(ws, payload) {
+  try {
+    ws.send(JSON.stringify(payload));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function decodeHeader(value) {
+  if (!value) return '';
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+function cleanMessage(value) {
+  const text = String(value ?? '')
+    .normalize('NFC')
+    .replace(/[\u0000-\u001f\u007f]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!text) return null;
+  return text.slice(0, MAX_TEXT);
+}
+
+export class RoomDO {
+  constructor(ctx, env) {
+    this.ctx = ctx;
+    this.env = env;
+    this.sql = ctx.storage.sql;
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS messages (
+      id          TEXT PRIMARY KEY,
+      kind        TEXT NOT NULL,
+      from_id     TEXT NOT NULL,
+      from_name   TEXT NOT NULL,
+      to_id       TEXT,
+      text        TEXT NOT NULL,
+      created_at  INTEGER NOT NULL
+    )`);
+    this.sql.exec(`CREATE INDEX IF NOT EXISTS idx_messages_time ON messages(created_at DESC)`);
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS room_meta (key TEXT PRIMARY KEY, value TEXT)`);
+  }
+
+  /* ---------------- اتصال ---------------- */
+
+  async fetch(request) {
+    if (request.headers.get('Upgrade') !== 'websocket') {
+      return new Response('expected websocket', { status: 426 });
+    }
+    const userId = request.headers.get('x-user-id');
+    const userName = decodeHeader(request.headers.get('x-user-name')) || 'ضيف';
+    const code = request.headers.get('x-room-code') || '';
+    const title = decodeHeader(request.headers.get('x-room-title')) || '';
+
+    if (!userId) return new Response('unauthorized', { status: 401 });
+
+    if (title) {
+      this.sql.exec('INSERT OR IGNORE INTO room_meta (key, value) VALUES (?, ?)', 'title', title);
+    }
+
+    const pair = new WebSocketPair();
+    const [client, server] = Object.values(pair);
+    this.ctx.acceptWebSocket(server);
+
+    const existing = this.members();
+    const role = existing.some((m) => m.role === ROLE_HOST) ? ROLE_LISTENER : ROLE_HOST;
+    const peer = {
+      peerId: crypto.randomUUID().slice(0, 8),
+      userId,
+      name: userName.slice(0, 40),
+      role,
+      muted: false,
+      hand: false,
+      joinedAt: Date.now(),
+    };
+    server.serializeAttachment(peer);
+
+    safeSend(server, {
+      t: 'welcome',
+      peerId: peer.peerId,
+      self: peer,
+      room: { code, title: this.roomTitle() },
+      members: [...existing, peer],
+      messages: this.history(),
+    });
+
+    this.broadcast({ t: 'peer-join', member: peer }, peer.peerId);
+    this.broadcastPresence();
+
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  /* ---------------- رسائل ---------------- */
+
+  async webSocketMessage(ws, raw) {
+    const peer = ws.deserializeAttachment();
+    if (!peer) return;
+    let msg;
+    try {
+      msg = JSON.parse(typeof raw === 'string' ? raw : new TextDecoder().decode(raw));
+    } catch {
+      return safeSend(ws, { t: 'error', code: 'bad_json', message: 'رسالة غير مفهومة.' });
+    }
+    if (!msg || typeof msg !== 'object') return;
+
+    switch (msg.t) {
+      case 'ping':
+        return safeSend(ws, { t: 'pong' });
+
+      case 'signal': {
+        const target = this.findSocket(msg.to);
+        if (target) safeSend(target, { t: 'signal', from: peer.peerId, data: msg.data });
+        return;
+      }
+
+      case 'mic': {
+        peer.muted = !!msg.muted;
+        ws.serializeAttachment(peer);
+        return this.broadcastPresence();
+      }
+
+      case 'hand': {
+        peer.hand = !!msg.raised;
+        ws.serializeAttachment(peer);
+        return this.broadcastPresence();
+      }
+
+      case 'chat': {
+        const text = cleanMessage(msg.text);
+        if (!text) return;
+        const record = this.save({ kind: 'public', from: peer, toId: null, text });
+        return this.broadcast({ t: 'chat', message: record });
+      }
+
+      case 'dm': {
+        const text = cleanMessage(msg.text);
+        const target = this.findSocket(msg.to);
+        if (!text || !target) {
+          return safeSend(ws, { t: 'error', code: 'no_target', message: 'الشخص ده مش في الغرفة.' });
+        }
+        const targetPeer = target.deserializeAttachment();
+        const record = this.save({ kind: 'private', from: peer, toId: targetPeer.peerId, text });
+        safeSend(target, { t: 'dm', message: record });
+        return safeSend(ws, { t: 'dm', message: record });
+      }
+
+      case 'promote':
+        return this.changeRole(ws, peer, msg.target, ROLE_COHOST);
+
+      case 'demote':
+        return this.changeRole(ws, peer, msg.target, ROLE_LISTENER);
+
+      case 'mute': {
+        if (peer.role !== ROLE_HOST && peer.role !== ROLE_COHOST) {
+          return safeSend(ws, { t: 'error', code: 'forbidden', message: 'الكتم للمضيف والمساعد بس.' });
+        }
+        const target = this.findSocket(msg.target);
+        if (!target) return;
+        const targetPeer = target.deserializeAttachment();
+        if (targetPeer.role === ROLE_HOST) {
+          return safeSend(ws, { t: 'error', code: 'forbidden', message: 'مش ممكن تكتم المضيف.' });
+        }
+        if (targetPeer.role === ROLE_COHOST && peer.role !== ROLE_HOST) {
+          return safeSend(ws, { t: 'error', code: 'forbidden', message: 'المساعد بيكتمه المضيف بس.' });
+        }
+        targetPeer.muted = true;
+        target.serializeAttachment(targetPeer);
+        safeSend(target, { t: 'force-mute', muted: true, by: peer.name });
+        return this.broadcastPresence();
+      }
+
+      case 'kick': {
+        if (peer.role !== ROLE_HOST && peer.role !== ROLE_COHOST) {
+          return safeSend(ws, { t: 'error', code: 'forbidden', message: 'الطرد للمضيف والمساعد بس.' });
+        }
+        const target = this.findSocket(msg.target);
+        if (!target) return;
+        const targetPeer = target.deserializeAttachment();
+        if (targetPeer.role === ROLE_HOST) {
+          return safeSend(ws, { t: 'error', code: 'forbidden', message: 'مش ممكن تطرد المضيف.' });
+        }
+        if (targetPeer.role === ROLE_COHOST && peer.role !== ROLE_HOST) {
+          return safeSend(ws, { t: 'error', code: 'forbidden', message: 'المساعد بيطرده المضيف بس.' });
+        }
+        safeSend(target, { t: 'kicked', reason: `طردك ${peer.name}`, by: peer.name });
+        try {
+          target.close(4001, 'kicked');
+        } catch {
+          /* ignore */
+        }
+        return this.broadcastPresence();
+      }
+
+      default:
+        return safeSend(ws, { t: 'error', code: 'unknown_type', message: 'نوع الرسالة غير معروف.' });
+    }
+  }
+
+  async webSocketClose(ws) {
+    const peer = ws.deserializeAttachment();
+    if (!peer) return;
+    this.broadcast({ t: 'peer-leave', peerId: peer.peerId }, peer.peerId);
+    if (peer.role === ROLE_HOST) this.transferHost(peer.peerId);
+    this.broadcastPresence();
+  }
+
+  async webSocketError(ws) {
+    return this.webSocketClose(ws);
+  }
+
+  /* ---------------- مساعدات ---------------- */
+
+  members() {
+    return this.ctx
+      .getWebSockets()
+      .map((ws) => {
+        try {
+          return ws.deserializeAttachment();
+        } catch {
+          return null;
+        }
+      })
+      .filter(Boolean)
+      .sort((a, b) => a.joinedAt - b.joinedAt);
+  }
+
+  findSocket(peerId) {
+    if (!peerId) return null;
+    for (const ws of this.ctx.getWebSockets()) {
+      const peer = ws.deserializeAttachment();
+      if (peer?.peerId === peerId) return ws;
+    }
+    return null;
+  }
+
+  roomTitle() {
+    try {
+      return this.sql.exec('SELECT value FROM room_meta WHERE key = ?', 'title').toArray()[0]?.value || '';
+    } catch {
+      return '';
+    }
+  }
+
+  broadcast(payload, exceptPeerId = null) {
+    for (const ws of this.ctx.getWebSockets()) {
+      const peer = ws.deserializeAttachment();
+      if (!peer || peer.peerId === exceptPeerId) continue;
+      safeSend(ws, payload);
+    }
+  }
+
+  broadcastPresence() {
+    const members = this.members();
+    this.broadcast({ t: 'presence', members });
+  }
+
+  changeRole(ws, peer, targetPeerId, role) {
+    if (peer.role !== ROLE_HOST) {
+      return safeSend(ws, { t: 'error', code: 'forbidden', message: 'الأدوار بيغيرها المضيف بس.' });
+    }
+    const target = this.findSocket(targetPeerId);
+    if (!target) return;
+    const targetPeer = target.deserializeAttachment();
+    if (targetPeer.role === ROLE_HOST) {
+      return safeSend(ws, { t: 'error', code: 'forbidden', message: 'مش ممكن تغير دور المضيف.' });
+    }
+    targetPeer.role = role;
+    target.serializeAttachment(targetPeer);
+    safeSend(target, { t: 'role', role });
+    return this.broadcastPresence();
+  }
+
+  transferHost(leavingPeerId) {
+    const members = this.members().filter((m) => m.peerId !== leavingPeerId);
+    if (!members.length) return;
+    const next = members.find((m) => m.role === ROLE_COHOST) || members[0];
+    const socket = this.findSocket(next.peerId);
+    if (!socket) return;
+    const peer = socket.deserializeAttachment();
+    peer.role = ROLE_HOST;
+    socket.serializeAttachment(peer);
+    safeSend(socket, { t: 'role', role: ROLE_HOST, reason: 'host_left' });
+    this.broadcast({ t: 'notice', text: `${peer.name} بقى مضيف الغرفة.` });
+  }
+
+  save({ kind, from, toId, text }) {
+    const record = {
+      id: crypto.randomUUID(),
+      kind,
+      from: { peerId: from.peerId, id: from.userId, name: from.name },
+      to: toId,
+      text,
+      created_at: Date.now(),
+    };
+    this.sql.exec(
+      'INSERT INTO messages (id, kind, from_id, from_name, to_id, text, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      record.id,
+      kind,
+      from.userId,
+      from.name,
+      toId,
+      text,
+      record.created_at
+    );
+    return record;
+  }
+
+  history() {
+    try {
+      return this.sql
+        .exec(
+          `SELECT id, kind, from_id, from_name, to_id, text, created_at
+           FROM messages WHERE kind = 'public' ORDER BY created_at DESC LIMIT ?`,
+          HISTORY
+        )
+        .toArray()
+        .reverse()
+        .map((row) => ({
+          id: row.id,
+          kind: row.kind,
+          from: { id: row.from_id, name: row.from_name },
+          to: row.to_id,
+          text: row.text,
+          created_at: row.created_at,
+        }));
+    } catch {
+      return [];
+    }
+  }
+}

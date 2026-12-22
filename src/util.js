@@ -1,0 +1,124 @@
+// أدوات صغيرة مشتركة: ردود JSON، تحقق من المدخلات، تحديد المعدل.
+
+const JSON_HEADERS = {
+  'content-type': 'application/json; charset=utf-8',
+  'cache-control': 'no-store',
+};
+
+export function json(data, status = 200, extra = {}) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { ...JSON_HEADERS, ...extra },
+  });
+}
+
+export function fail(status, code, message) {
+  return json({ error: code, message }, status);
+}
+
+export async function readJson(request, maxBytes = 64 * 1024) {
+  const type = request.headers.get('content-type') || '';
+  if (!type.includes('application/json')) {
+    throw new HttpError(415, 'unsupported_media_type', 'الطلب لازم يكون JSON.');
+  }
+  const text = await request.text();
+  if (text.length > maxBytes) {
+    throw new HttpError(413, 'too_large', 'الطلب أكبر من المسموح.');
+  }
+  try {
+    const value = JSON.parse(text || '{}');
+    if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+      throw new Error('not an object');
+    }
+    return value;
+  } catch {
+    throw new HttpError(400, 'bad_json', 'صيغة JSON غير صحيحة.');
+  }
+}
+
+export class HttpError extends Error {
+  constructor(status, code, message) {
+    super(message);
+    this.status = status;
+    this.code = code;
+  }
+}
+
+export const now = () => Date.now();
+export const newId = () => crypto.randomUUID();
+
+/** اسم الدخول: تطبيع للمقارنة (NFC، مسافات مضغوطة، حروف صغيرة). */
+export function normalizeHandle(name) {
+  return String(name)
+    .normalize('NFC')
+    .replace(/[\u0000-\u001f\u007f]/g, '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .toLocaleLowerCase('ar');
+}
+
+/** نص المستخدم: تنظيف بدون تغيير المعنى، مع حد أقصى. */
+export function cleanText(value, max) {
+  if (typeof value !== 'string') {
+    throw new HttpError(400, 'bad_text', 'النص مطلوب.');
+  }
+  const text = value
+    .normalize('NFC')
+    .replace(/\r\n?/g, '\n')
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '')
+    .replace(/\n{4,}/g, '\n\n\n')
+    .trim();
+  if (!text) throw new HttpError(400, 'empty_text', 'النص فاضي.');
+  if (text.length > max) {
+    throw new HttpError(400, 'text_too_long', `أقصى طول ${max} حرف.`);
+  }
+  return text;
+}
+
+export function validName(value) {
+  const name = cleanText(value, 40).replace(/\s+/g, ' ');
+  if (name.length < 2) throw new HttpError(400, 'bad_name', 'الاسم قصير جداً.');
+  if (name.length > 24) throw new HttpError(400, 'bad_name', 'الاسم أطول من ٢٤ حرف.');
+  if (!/[\p{L}\p{N}]/u.test(name)) throw new HttpError(400, 'bad_name', 'الاسم لازم يحتوي حروف.');
+  return name;
+}
+
+export function validCode(value) {
+  const code = String(value ?? '').trim();
+  if (code.length < 6) throw new HttpError(400, 'bad_code', 'الرمز لازم ٦ حروف أو أرقام على الأقل.');
+  if (code.length > 64) throw new HttpError(400, 'bad_code', 'الرمز أطول من المسموح.');
+  return code;
+}
+
+export function clientIp(request) {
+  return (
+    request.headers.get('cf-connecting-ip') ||
+    request.headers.get('x-forwarded-for')?.split(',')[0].trim() ||
+    '0.0.0.0'
+  );
+}
+
+/**
+ * تحديد معدل بسيط على D1: نافذة زمنية ثابتة لكل bucket.
+ * يرجع true لو الطلب مسموح.
+ */
+export async function allowRequest(env, bucket, limit, windowMs) {
+  const windowStart = Math.floor(now() / windowMs) * windowMs;
+  const row = await env.DB.prepare(
+    `INSERT INTO rate_limits (bucket, window_start, count) VALUES (?, ?, 1)
+     ON CONFLICT(bucket) DO UPDATE SET
+       count = CASE WHEN rate_limits.window_start = excluded.window_start
+                    THEN rate_limits.count + 1 ELSE 1 END,
+       window_start = excluded.window_start
+     RETURNING count`
+  )
+    .bind(bucket, windowStart)
+    .first();
+  return (row?.count ?? 1) <= limit;
+}
+
+export function requireRate(env, bucket, limit, windowMs, message) {
+  return allowRequest(env, bucket, limit, windowMs).then((ok) => {
+    if (!ok) throw new HttpError(429, 'rate_limited', message || 'محاولات كتير، جرّب بعد شوية.');
+  });
+}
