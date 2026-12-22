@@ -816,6 +816,12 @@ $('#fab-top').addEventListener('click', () => {
   window.scrollTo({ top: 0, behavior: reduce ? 'auto' : 'smooth' });
 });
 
+const footerTop = $('#footer-top');
+if (footerTop) footerTop.addEventListener('click', () => {
+  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  window.scrollTo({ top: 0, behavior: reduce ? 'auto' : 'smooth' });
+});
+
 function renderWall() {
   const wall = $('#wall');
   wall.replaceChildren();
@@ -1831,6 +1837,7 @@ async function renderAdminTab(tab) {
     if (tab === 'reports') return renderAdminReports(body);
     if (tab === 'rooms') return renderAdminRooms(body);
     if (tab === 'verifications') return renderAdminVerifications(body);
+    if (tab === 'contact') return renderAdminContact(body);
   } catch (error) {
     body.replaceChildren(el('p', { class: 'hint', text: error.message }));
   }
@@ -1931,6 +1938,45 @@ async function adminPostAct(postId, body) {
     await api(`/api/admin/posts/${postId}`, { method: 'POST', body });
     toast('اتنفذ');
     renderAdminTab('posts');
+  } catch (error) {
+    toast(error.message, true);
+  }
+}
+
+async function renderAdminContact(body) {
+  const data = await api('/api/admin/contact');
+  body.replaceChildren();
+  if (!data.messages.length) {
+    return body.append(el('p', { class: 'hint', text: 'لا توجد رسائل' }));
+  }
+  for (const message of data.messages) {
+    body.append(
+      el(
+        'div',
+        { class: 'admin-row column' },
+        el('div', { class: 'admin-row-main' },
+          el('div', { class: 'admin-text', text: message.body }),
+          el('div', {
+            class: 'hint',
+            text: `${timeAgo(message.created_at)}${message.read_at ? ' · مقروءة' : ' · جديدة'}`,
+          })
+        ),
+        el('div', { class: 'admin-actions' },
+          message.read_at
+            ? null
+            : el('button', { class: 'btn small', type: 'button', text: 'علّمها مقروءة', onclick: () => contactAction(message.id, 'read') }),
+          el('button', { class: 'btn small danger', type: 'button', text: 'احذف', onclick: () => contactAction(message.id, 'delete') })
+        )
+      )
+    );
+  }
+}
+
+async function contactAction(id, action) {
+  try {
+    await api(`/api/admin/contact/${id}/${action}`, { method: 'POST', body: {} });
+    toast('تم الحفظ');
+    renderAdminTab('contact');
   } catch (error) {
     toast(error.message, true);
   }

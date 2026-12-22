@@ -1624,6 +1624,48 @@ async function getRoom(request, env, code) {
 /* لوحة الإدارة                                                        */
 /* ------------------------------------------------------------------ */
 
+// ===== اتصل بنا: نحتفظ بنص الرسالة فقط =====
+async function submitContact(request, env) {
+  const user = await requireUser(request, env);
+  const body = await readJson(request);
+  const text = cleanText(String(body.message ?? ''), 2000);
+  if (text.length < 10) {
+    throw new HttpError(400, 'message_short', 'الرسالة قصيرة جدًا. اكتب 10 أحرف على الأقل.');
+  }
+  if (text.length > 2000) {
+    throw new HttpError(400, 'message_long', 'الرسالة أطول من الحد المسموح (2000 حرف).');
+  }
+  await requireRate(env, `contact:${user.id}`, 5, 3600000, 'أرسلت رسائل كثيرة. جرّب بعد ساعة.');
+  const ts = now();
+  await env.DB.prepare('INSERT INTO contact_messages (id, body, created_at) VALUES (?, ?, ?)')
+    .bind(newId(), text, ts)
+    .run();
+  return json({ ok: true, created_at: ts });
+}
+
+async function adminContact(request, env) {
+  await requireAdmin(request, env);
+  const { results } = await env.DB.prepare(
+    `SELECT id, body, created_at, read_at FROM contact_messages
+     ORDER BY created_at DESC LIMIT 200`
+  ).all();
+  return json({ messages: results || [] });
+}
+
+async function adminContactAction(request, env, id, action) {
+  await requireAdmin(request, env);
+  const row = await env.DB.prepare('SELECT id FROM contact_messages WHERE id = ?').bind(id).first();
+  if (!row) throw new HttpError(404, 'not_found', 'الرسالة غير موجودة.');
+  if (action === 'read') {
+    await env.DB.prepare('UPDATE contact_messages SET read_at = ? WHERE id = ?').bind(now(), id).run();
+  } else if (action === 'delete') {
+    await env.DB.prepare('DELETE FROM contact_messages WHERE id = ?').bind(id).run();
+  } else {
+    throw new HttpError(400, 'bad_action', 'إجراء غير معروف.');
+  }
+  return json({ ok: true, action });
+}
+
 async function adminStats(request, env) {
   await requireAdmin(request, env);
   const row = await env.DB.prepare(
@@ -2563,6 +2605,12 @@ export async function handleApi(request, env, ctx, url) {
       return await adminVerificationAction(request, env, verifyActMatch[1], verifyActMatch[2]);
     }
     if (path === '/api/admin/stats' && method === 'GET') return await adminStats(request, env);
+    if (path === '/api/contact' && method === 'POST') return await submitContact(request, env);
+    if (path === '/api/admin/contact' && method === 'GET') return await adminContact(request, env);
+    const adminContactMatch = /^\/api\/admin\/contact\/([\w-]{8,64})\/(read|delete)$/.exec(path);
+    if (adminContactMatch && method === 'POST') {
+      return await adminContactAction(request, env, adminContactMatch[1], adminContactMatch[2]);
+    }
     if (path === '/api/admin/users' && method === 'GET') return await adminUsers(request, env, url);
     const adminUserMatch = /^\/api\/admin\/users\/([\w-]{8,64})$/.exec(path);
     if (adminUserMatch && method === 'GET') return await adminUserActivity(request, env, adminUserMatch[1]);

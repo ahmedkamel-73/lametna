@@ -194,13 +194,25 @@ export default {
       const page = await renderPostPage(request, env, postPage[1]);
       if (page) return withHeaders(page);
     }
-    // صفحة الخصوصية: ملف ثابت، لازم تتقدّم على مسار التطبيق
-    if (path === '/privacy' || path === '/privacy.html') {
-      const privacy = await env.ASSETS.fetch(
-        new Request(`${url.origin}/privacy.html`, { headers: request.headers })
+    // صفحات ثابتة (الخصوصية، الشروط، القواعد، من نحن، اتصل بنا): لازم تتقدّم على مسار التطبيق
+    const STATIC_PAGES = {
+      '/privacy': '/privacy.html',
+      '/privacy.html': '/privacy.html',
+      '/terms': '/terms.html',
+      '/terms.html': '/terms.html',
+      '/rules': '/rules.html',
+      '/rules.html': '/rules.html',
+      '/about': '/about.html',
+      '/about.html': '/about.html',
+      '/contact': '/contact.html',
+      '/contact.html': '/contact.html',
+    };
+    if (STATIC_PAGES[path]) {
+      const page = await env.ASSETS.fetch(
+        new Request(`${url.origin}${STATIC_PAGES[path]}`, { headers: request.headers })
       );
-      if (privacy.ok) {
-        const out = withHeaders(privacy);
+      if (page.ok) {
+        const out = withHeaders(page);
         out.headers.set('cache-control', 'public, max-age=300');
         return out;
       }

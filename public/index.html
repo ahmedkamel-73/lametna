@@ -11,7 +11,7 @@
   <link rel="manifest" href="/manifest.json">
   <link rel="icon" href="/icons/icon-192.png">
   <link rel="apple-touch-icon" href="/icons/icon-192.png">
-  <link rel="stylesheet" href="/styles.css?v=3.22">
+  <link rel="stylesheet" href="/styles.css?v=3.23">
 </head>
 <body>
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
@@ -289,10 +289,23 @@
           <button class="seg" data-admin="reports" type="button">البلاغات</button>
           <button class="seg" data-admin="rooms" type="button">الغرف</button>
           <button class="seg" data-admin="verifications" type="button">التوثيق</button>
+          <button class="seg" data-admin="contact" type="button">الرسائل</button>
         </div>
         <div id="admin-body" class="admin-body"></div>
       </section>
     </main>
+
+    <footer class="site-footer">
+      <nav class="site-footer-links" aria-label="روابط الموقع">
+        <a href="/about.html">من نحن</a>
+        <a href="/terms.html">شروط الاستخدام</a>
+        <a href="/rules.html">قواعد النشر</a>
+        <a href="/privacy.html">الخصوصية</a>
+        <a href="/contact.html">اتصل بنا</a>
+        <button id="footer-top" class="site-footer-link" type="button">إلى الأعلى</button>
+      </nav>
+      <p class="site-footer-line">لمتنا — مساحة حرة للحديث</p>
+    </footer>
   </div>
 
   <!-- الغرفة -->
@@ -409,6 +422,6 @@
     </div>
   </div>
 
-  <script type="module" src="/app.js?v=3.22"></script>
+  <script type="module" src="/app.js?v=3.23"></script>
 </body>
 </html>

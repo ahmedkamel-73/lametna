@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>اتصل بنا — لمتنا</title>
+  <meta name="description" content="اكتب رسالة إلى إدارة لمتنا.">
+  <meta name="theme-color" content="#f59e0b">
+  <link rel="icon" href="/icons/icon-192.png">
+  <link rel="stylesheet" href="/styles.css?v=3.23">
+  <link rel="stylesheet" href="/pages.css?v=3.23">
+</head>
+<body>
+  <main class="page">
+    <a class="btn ghost small back" href="/">العودة إلى الموقع</a>
+    <h1>اتصل بنا</h1>
+
+    <p class="lead">اكتب لنا ما تريد. نقرأ كل رسالة.</p>
+    <p class="contact-note">نحتفظ بنص رسالتك فقط، ولا نحتفظ باسمك ولا ببريدك ولا بعنوانك. إن أردت أن نرد عليك فاكتب وسيلة تواصل داخل الرسالة نفسها.</p>
+
+    <form id="contact-form" class="contact-form">
+      <label for="contact-body" class="contact-note">رسالتك</label>
+      <textarea id="contact-body" name="message" maxlength="2000" minlength="10" required
+                placeholder="اكتب رسالتك هنا…" dir="auto"></textarea>
+      <div class="contact-note"><span id="contact-count">0</span> / 2000</div>
+      <button id="contact-send" type="submit">إرسال الرسالة</button>
+      <p id="contact-msg" class="contact-msg" role="status" aria-live="polite"></p>
+    </form>
+    <p class="contact-note" id="contact-login-note" hidden>الإرسال يحتاج أن تكون مسجّلًا للدخول. <a href="/">ادخل من هنا</a> ثم عُد إلى هذه الصفحة.</p>
+
+    <footer class="page-foot">
+      <a href="/terms.html">شروط الاستخدام</a>
+      <a href="/rules.html">قواعد النشر</a>
+      <a href="/about.html">من نحن</a>
+      <a href="/contact.html">اتصل بنا</a>
+      <a href="/privacy.html">الخصوصية</a>
+      <div style="margin-top:.6rem">لمتنا — مساحة حرة للحديث</div>
+    </footer>
+  </main>
+  <script type="module" src="/contact.js?v=3.23"></script>
+</body>
+</html>
