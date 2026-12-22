@@ -53,10 +53,10 @@ async function handleRoomSocket(request, env, ctx, url) {
   }
   const token = tokenFrom(request) || url.searchParams.get('token') || '';
   const session = await readSession(token, env.SESSION_SECRET);
-  if (!session) return fail(401, 'unauthorized', 'لازم تسجل دخول الأول.');
+  if (!session) return fail(401, 'unauthorized', 'يجب تسجيل الدخول أولًا.');
 
   const code = (url.pathname.split('/').pop() || '').toUpperCase();
-  if (!/^[A-Z0-9-]{4,12}$/.test(code)) return fail(400, 'bad_room_code', 'كود الغرفة غير صالح.');
+  if (!/^[A-Z0-9-]{4,12}$/.test(code)) return fail(400, 'bad_room_code', 'رمز الغرفة غير صالح.');
 
   const user = await env.DB.prepare('SELECT id, display_name FROM users WHERE id = ?')
     .bind(session.uid)
@@ -65,7 +65,7 @@ async function handleRoomSocket(request, env, ctx, url) {
 
   const room = await env.DB.prepare('SELECT code, title, closed_at FROM rooms WHERE code = ?').bind(code).first();
   if (!room) return fail(404, 'not_found', 'الغرفة غير موجودة.');
-  if (room.closed_at) return fail(410, 'room_closed', 'الغرفة اتقفلت.');
+  if (room.closed_at) return fail(410, 'room_closed', 'الغرفة مغلقة.');
 
   ctx.waitUntil(
     env.DB.prepare('UPDATE rooms SET last_active_at = ? WHERE code = ?').bind(Date.now(), code).run().catch(() => {})

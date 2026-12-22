@@ -18,6 +18,7 @@
   --soft: #fffaf0;
   --soft-strong: #fff6e4;
   --soft-warn: #fff4d6;
+  --reply-bg: #fdf8f0;
   --glass: rgba(255, 255, 255, .85);
   --top-glow: #fff7ea;
   --topbar-bg: rgba(254, 247, 236, .92);
@@ -42,6 +43,7 @@
   --soft: #262019;
   --soft-strong: #2b241b;
   --soft-warn: #33291a;
+  --reply-bg: #262019;
   --glass: rgba(20, 18, 16, .88);
   --top-glow: #1b1714;
   --topbar-bg: rgba(20, 18, 16, .92);
@@ -238,7 +240,7 @@ textarea { resize: vertical; }
 .act.on { color: var(--danger); font-weight: 600; }
 .replies { margin-top: .6rem; border-top: 1px dashed var(--line); padding-top: .6rem; display: flex; flex-direction: column; gap: .5rem; }
 .reply { display: flex; gap: .5rem; }
-.reply-body { background: #fdf8f0; border-radius: 12px; padding: .45rem .7rem; flex: 1; }
+.reply-body { background: var(--reply-bg); border-radius: 12px; padding: .45rem .7rem; flex: 1; }
 .reply-name { font-weight: 600; font-size: .85rem; }
 .reply-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: .92rem; }
 .reply-form { display: flex; gap: .4rem; }
@@ -256,7 +258,7 @@ textarea { resize: vertical; }
 .stat span { color: var(--muted); font-size: .78rem; }
 .people-list { display: flex; flex-direction: column; gap: .4rem; margin-top: .5rem; }
 .person { display: flex; gap: .6rem; align-items: center; padding: .4rem; border-radius: 12px; }
-.person:hover { background: #fdf8f0; }
+.person:hover { background: var(--reply-bg); }
 .person-name { font-weight: 600; }
 .person-bio { color: var(--muted); font-size: .82rem; }
 

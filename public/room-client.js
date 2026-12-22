@@ -1,11 +1,32 @@
 // عميل الغرفة: WebSocket للإشارات + WebRTC شبكي (كل واحد متصل بالباقي مباشرة).
 // الصوت ما بيعديش على السيرفر خالص؛ السيرفر بيوصّل الإشارات والحضور والشات بس.
 
-const ICE = {
+// إعداد ICE: STUN دائمًا، و TURN من السيرفر لو المفتاح متظبط.
+// لو المفتاح مش موجود بنكمل بـ STUN فقط بدل ما الغرفة تقف.
+const STUN_ONLY = {
   iceServers: [
-    { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
+    { urls: 'stun:stun.cloudflare.com:3478' },
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'stun:stun1.l.google.com:19302' },
   ],
+  iceTransportPolicy: 'all',
+  bundlePolicy: 'max-bundle',
 };
+
+function micReason(error) {
+  const name = error?.name || '';
+  if (name === 'NotAllowedError' || name === 'PermissionDeniedError' || name === 'SecurityError') return 'denied';
+  if (name === 'NotFoundError' || name === 'DevicesNotFoundError' || name === 'OverconstrainedError') return 'missing';
+  if (name === 'NotReadableError' || name === 'TrackStartError' || name === 'AbortError') return 'busy';
+  return 'error';
+}
+
+function platformName() {
+  const ua = navigator.userAgent || '';
+  if (/iPhone|iPad|iPod/.test(ua)) return 'ios';
+  if (/Android/.test(ua)) return 'android';
+  return 'desktop';
+}
 
 export class RoomClient extends EventTarget {
   constructor(code) {
@@ -21,6 +42,17 @@ export class RoomClient extends EventTarget {
     this.room = null;
     this.peers = new Map(); // peerId -> { pc, audio, pending: [] }
     this.closed = false;
+    this.ice = STUN_ONLY;
+    this.hasTurn = false;
+    this.relayUsed = false;
+    this.directUsed = false;
+    this.intentional = false;
+    this.reconnectAttempts = 0;
+    this.reconnects = 0;
+    this.reconnectTimer = null;
+    this.pingTimer = null;
+    this.lastPong = 0;
+    this.reported = false;
   }
 
   emit(type, detail = {}) {
@@ -28,13 +60,36 @@ export class RoomClient extends EventTarget {
   }
 
   async start() {
+    await this.loadIce();
     await this.initMic();
     this.connect();
   }
 
+  // كريدنشيال TURN قصيرة العمر من السيرفر؛ لو فشلت نكمل بـ STUN.
+  async loadIce() {
+    try {
+      const res = await fetch('/api/rooms/ice', { credentials: 'same-origin', headers: { accept: 'application/json' } });
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data.iceServers) && data.iceServers.length) {
+          this.ice = { iceServers: data.iceServers, iceTransportPolicy: 'all', bundlePolicy: 'max-bundle' };
+          this.hasTurn = !!data.turn;
+          this.emit('ice', { turn: this.hasTurn });
+          return;
+        }
+      }
+    } catch {
+      /* نكمل بـ STUN */
+    }
+    this.ice = STUN_ONLY;
+    this.hasTurn = false;
+    this.emit('ice', { turn: false });
+  }
+
   async initMic() {
-    if (!navigator.mediaDevices?.getUserMedia) {
+    if (!navigator.mediaDevices?.getUserMedia || typeof RTCPeerConnection === 'undefined') {
       this.micDenied = true;
+      this.muted = true;
       this.emit('mic-denied', { reason: 'unsupported' });
       return;
     }
@@ -46,7 +101,7 @@ export class RoomClient extends EventTarget {
     } catch (error) {
       this.micDenied = true;
       this.muted = true;
-      this.emit('mic-denied', { reason: error?.name || 'error' });
+      this.emit('mic-denied', { reason: micReason(error) });
     }
   }
 
@@ -56,11 +111,23 @@ export class RoomClient extends EventTarget {
     const ws = new WebSocket(url);
     this.ws = ws;
 
-    ws.addEventListener('open', () => this.emit('status', { state: 'open' }));
+    ws.addEventListener('open', () => {
+      const wasReconnect = this.reconnectAttempts > 0;
+      this.reconnectAttempts = 0;
+      if (wasReconnect) this.reconnects += 1;
+      this.startPing();
+      this.emit('status', { state: 'open', reconnected: wasReconnect });
+    });
     ws.addEventListener('close', (event) => {
-      this.closed = true;
-      this.teardown();
+      this.stopPing();
+      if (this.intentional || event.code === 4001) {
+        this.closed = true;
+        this.teardown();
+        this.emit('closed', { code: event.code, reason: event.reason });
+        return;
+      }
       this.emit('closed', { code: event.code, reason: event.reason });
+      this.scheduleReconnect();
     });
     ws.addEventListener('error', () => this.emit('status', { state: 'error' }));
     ws.addEventListener('message', (event) => {
@@ -74,8 +141,75 @@ export class RoomClient extends EventTarget {
     });
   }
 
+  // إعادة اتصال تلقائي بتباعد متزايد بدل ما المستخدم يعمل كود جديد.
+  scheduleReconnect() {
+    if (this.intentional) return;
+    this.reconnectAttempts += 1;
+    if (this.reconnectAttempts > 6) {
+      this.closed = true;
+      this.teardown();
+      this.reportStats('failed');
+      this.emit('gave-up', {});
+      return;
+    }
+    const delay = Math.min(1000 * 2 ** (this.reconnectAttempts - 1), 15000);
+    this.emit('reconnecting', { attempt: this.reconnectAttempts, delay });
+    clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = setTimeout(() => {
+      if (this.intentional) return;
+      this.teardownPeers();
+      this.connect();
+    }, delay);
+  }
+
+  // نبضة كل ٢٥ ثانية: لو السيرفر ما ردّش، نعتبر الاتصال ميت ونعيد المحاولة.
+  startPing() {
+    this.stopPing();
+    this.lastPong = Date.now();
+    this.pingTimer = setInterval(() => {
+      if (this.ws?.readyState !== WebSocket.OPEN) return;
+      if (Date.now() - this.lastPong > 45000) {
+        try {
+          this.ws.close(4000, 'timeout');
+        } catch {
+          /* ignore */
+        }
+        return;
+      }
+      this.send({ t: 'ping' });
+    }, 25000);
+  }
+
+  stopPing() {
+    if (this.pingTimer) clearInterval(this.pingTimer);
+    this.pingTimer = null;
+  }
+
   send(payload) {
     if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(payload));
+  }
+
+  // تسجيل نتيجة الاتصال في الداتا بيز بشكل مجهول: مباشر / عبر TURN / فشل.
+  reportStats(outcome) {
+    if (this.reported) return;
+    this.reported = true;
+    const value = outcome || (this.relayUsed ? 'relay' : this.directUsed ? 'direct' : 'failed');
+    try {
+      fetch('/api/rooms/stat', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'content-type': 'application/json' },
+        keepalive: true,
+        body: JSON.stringify({
+          outcome: value,
+          peers: this.peers.size,
+          platform: platformName(),
+          reconnects: this.reconnects,
+        }),
+      }).catch(() => {});
+    } catch {
+      /* ignore */
+    }
   }
 
   async handle(msg) {
@@ -120,6 +254,9 @@ export class RoomClient extends EventTarget {
         this.applyMute(true);
         this.emit('force-mute', { by: msg.by });
         break;
+      case 'pong':
+        this.lastPong = Date.now();
+        break;
       case 'notice':
         this.emit('notice', { text: msg.text });
         break;
@@ -140,7 +277,7 @@ export class RoomClient extends EventTarget {
     let entry = this.peers.get(peerId);
     if (entry) return entry;
 
-    const pc = new RTCPeerConnection(ICE);
+    const pc = new RTCPeerConnection(this.ice);
     const audio = document.createElement('audio');
     audio.autoplay = true;
     audio.playsInline = true;
@@ -151,6 +288,13 @@ export class RoomClient extends EventTarget {
 
     if (this.stream) {
       for (const track of this.stream.getTracks()) pc.addTrack(track, this.stream);
+    } else {
+      // بلا ميكروفون: لازم مسار صوت للاستقبال، وإلا الاتصال يفضل «new» وما يسمعش حاجة.
+      try {
+        pc.addTransceiver('audio', { direction: 'recvonly' });
+      } catch {
+        /* ignore */
+      }
     }
 
     pc.addEventListener('icecandidate', (event) => {
@@ -161,10 +305,61 @@ export class RoomClient extends EventTarget {
       audio.play().catch(() => {});
     });
     pc.addEventListener('connectionstatechange', () => {
-      this.emit('peer-state', { peerId, state: pc.connectionState });
+      const state = pc.connectionState;
+      this.emit('peer-state', { peerId, state });
+      if (state === 'connected') this.inspectPair(peerId);
+      if (state === 'failed') this.tryRestart(peerId);
+    });
+    pc.addEventListener('iceconnectionstatechange', () => {
+      if (pc.iceConnectionState === 'failed') this.tryRestart(peerId);
     });
 
     return entry;
+  }
+
+  // ICE restart تلقائي عند فشل المسار أو تغيّر الشبكة.
+  async tryRestart(peerId) {
+    const entry = this.peers.get(peerId);
+    if (!entry) return;
+    entry.restarts = (entry.restarts || 0) + 1;
+    if (entry.restarts > 3) {
+      this.emit('peer-failed', { peerId });
+      return;
+    }
+    this.emit('peer-restarting', { peerId, attempt: entry.restarts });
+    try {
+      const offer = await entry.pc.createOffer({ iceRestart: true, offerToReceiveAudio: true });
+      await entry.pc.setLocalDescription(offer);
+      this.send({ t: 'signal', to: peerId, data: { sdp: entry.pc.localDescription, restart: true } });
+    } catch {
+      this.emit('peer-failed', { peerId });
+    }
+  }
+
+  // هل الصوت ماشي مباشر ولا عبر TURN؟ من إحصاءات الاتصال نفسها.
+  async inspectPair(peerId) {
+    const entry = this.peers.get(peerId);
+    if (!entry) return;
+    try {
+      const stats = await entry.pc.getStats();
+      let selectedId = null;
+      stats.forEach((report) => {
+        if (report.type === 'transport' && report.selectedCandidatePairId) selectedId = report.selectedCandidatePairId;
+      });
+      let relay = null;
+      stats.forEach((report) => {
+        if (report.type !== 'candidate-pair') return;
+        if (report.state !== 'succeeded') return;
+        if (!report.selected && report.id !== selectedId) return;
+        const local = stats.get(report.localCandidateId);
+        if (local) relay = local.candidateType === 'relay';
+      });
+      if (relay === true) this.relayUsed = true;
+      else if (relay === false) this.directUsed = true;
+      if (relay !== null) this.emit('path', { peerId, relay });
+    } catch {
+      /* ignore */
+    }
   }
 
   async createOffer(peerId) {
@@ -202,6 +397,23 @@ export class RoomClient extends EventTarget {
     } catch {
       this.emit('peer-state', { peerId, state: 'failed' });
     }
+  }
+
+  // تغيّر الشبكة (واي فاي ↔ بيانات): نعيد تشغيل ICE لكل الأقران.
+  restartAll() {
+    if (this.intentional) return;
+    if (this.ws?.readyState !== WebSocket.OPEN) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectAttempts = 0;
+      this.teardownPeers();
+      this.connect();
+      return;
+    }
+    for (const peerId of [...this.peers.keys()]) this.tryRestart(peerId);
+  }
+
+  teardownPeers() {
+    for (const peerId of [...this.peers.keys()]) this.dropPeer(peerId);
   }
 
   dropPeer(peerId) {
@@ -264,6 +476,7 @@ export class RoomClient extends EventTarget {
   }
 
   teardown() {
+    this.stopPing();
     for (const peerId of [...this.peers.keys()]) this.dropPeer(peerId);
     if (this.stream) {
       for (const track of this.stream.getTracks()) track.stop();
@@ -272,7 +485,11 @@ export class RoomClient extends EventTarget {
   }
 
   leave() {
+    this.intentional = true;
     this.closed = true;
+    clearTimeout(this.reconnectTimer);
+    this.stopPing();
+    this.reportStats();
     try {
       this.ws?.close(1000, 'left');
     } catch {

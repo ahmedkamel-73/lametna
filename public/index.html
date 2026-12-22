@@ -12,7 +12,7 @@
   <link rel="icon" href="/icons/icon-192.png">
   <link rel="apple-touch-icon" href="/icons/icon-192.png">
   <script src="/theme.js?v=3.28"></script>
-  <link rel="stylesheet" href="/styles.css?v=3.28">
+  <link rel="stylesheet" href="/styles.css?v=3.30">
 </head>
 <body>
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
@@ -152,13 +152,13 @@
       <section id="view-rooms" class="view" hidden>
         <div class="card">
           <h2 class="card-title">الغرف الصوتية</h2>
-          <p class="hint">اعمل كود، ابعته لأصحابك، واتكلموا. الصوت مباشر بين المتصفحات، والسيرفر بيوصّل الإشارات بس.</p>
+          <p class="hint">أنشئ غرفة، وأرسل رمزها إلى أصحابك، ثم تحدثوا. الصوت مباشر بين المتصفحات، والخادم يوصّل الإشارات فقط.</p>
           <form id="create-room-form" class="row">
             <input id="room-title" type="text" maxlength="60" placeholder="اسم الغرفة (اختياري)" dir="auto">
-            <button class="btn primary" type="submit">+ إنشاء كود</button>
+            <button class="btn primary" type="submit">+ إنشاء غرفة</button>
           </form>
           <form id="join-room-form" class="row">
-            <input id="join-code" type="text" maxlength="12" placeholder="كود الغرفة" dir="ltr" autocapitalize="characters">
+            <input id="join-code" type="text" maxlength="12" placeholder="رمز الغرفة" dir="ltr" autocapitalize="characters">
             <button class="btn" type="submit">انضمام</button>
           </form>
         </div>
@@ -327,7 +327,7 @@
       <button id="room-leave" class="btn ghost small" type="button">مغادرة</button>
       <div class="room-title-wrap">
         <strong id="room-name">غرفة</strong>
-        <button id="room-code" class="code-chip" type="button" title="نسخ الكود">----</button>
+        <button id="room-code" class="code-chip" type="button" title="نسخ رمز الغرفة">----</button>
       </div>
       <span id="room-status" class="room-status">جارٍ الاتصال…</span>
     </header>
@@ -435,6 +435,6 @@
     </div>
   </div>
 
-  <script type="module" src="/app.js?v=3.28"></script>
+  <script type="module" src="/app.js?v=3.33"></script>
 </body>
 </html>

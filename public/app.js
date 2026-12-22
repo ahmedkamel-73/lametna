@@ -163,7 +163,7 @@ $('#login-form').addEventListener('submit', async (event) => {
   const errorBox = $('#login-error');
   errorBox.hidden = true;
   button.disabled = true;
-  button.textContent = 'بنحاول…';
+  button.textContent = 'جارٍ المحاولة…';
   try {
     const data = await api('/api/session', {
       method: 'POST',
@@ -743,7 +743,7 @@ async function runSearch(query) {
     box.replaceChildren(el('p', { class: 'hint', text: 'اكتب حرفين على الأقل.' }));
     return;
   }
-  box.replaceChildren(el('p', { class: 'hint', text: 'بندوّر…' }));
+  box.replaceChildren(el('p', { class: 'hint', text: 'جارٍ البحث…' }));
   try {
     const data = await api(`/api/search?q=${encodeURIComponent(q)}`);
     const kids = [];
@@ -1186,7 +1186,7 @@ function renderLinkPart(text) {
     const byCode = /^\/p\/([a-z0-9]{6,12})$/.exec(same.pathname);
     const byId = /^\/t\/([\w-]{8,64})$/.exec(same.pathname);
     if (byCode || byId) {
-      const card = el('div', { class: 'post-quote-card' }, el('span', { class: 'hint', text: 'بنحمّل المنشور…' }));
+      const card = el('div', { class: 'post-quote-card' }, el('span', { class: 'hint', text: 'جارٍ تحميل المنشور…' }));
       fillPostCard(card, byCode ? byCode[1] : null, byId ? byId[1] : null);
       return card;
     }
@@ -1368,7 +1368,7 @@ async function toggleReplies(post) {
     return;
   }
   const box = el('div', { class: 'replies', 'data-replies-for': post.id });
-  box.append(el('p', { class: 'hint', text: 'بنحمّل الردود…' }));
+  box.append(el('p', { class: 'hint', text: 'جارٍ تحميل الردود…' }));
   const article = document.querySelector(`[data-post-id="${post.id}"]`) || $('#wall');
   article.after(box);
   try {
@@ -1562,7 +1562,7 @@ $('#create-room-form').addEventListener('submit', async (event) => {
   try {
     const data = await api('/api/rooms', { method: 'POST', body: { title: title || 'غرفة بدون اسم' } });
     $('#room-title').value = '';
-    toast(`الكود: ${data.room.code}`);
+    toast(`رمز الغرفة: ${data.room.code}`);
     openRoom(data.room.code);
   } catch (error) {
     toast(error.message, true);
@@ -1862,7 +1862,7 @@ function shrinkImage(file, size) {
 }
 
 $('#delete-account').addEventListener('click', async () => {
-  const answer = prompt('اكتب رمزك للتأكيد. الحساب هيتحذف نهائياً.');
+  const answer = prompt('اكتب رمزك للتأكيد. سيُحذف الحساب نهائيًا.');
   if (!answer) return;
   if (!confirm('هل أنت متأكد؟ لا رجعة في ذلك.')) return;
   try {
@@ -2272,7 +2272,7 @@ async function renderAdminVerifications(body) {
         item.status === 'requested'
           ? 'طلب جديد'
           : item.status === 'active'
-          ? `شغال — فاضل ${item.days_left} يوم (${item.months} شهر)`
+          ? `سارٍ — يتبقى ${item.days_left} يومًا (${item.months} شهر)`
           : item.status === 'expired'
           ? 'منتهي'
           : item.status === 'rejected'
@@ -2362,7 +2362,7 @@ async function closeRoom(code) {
   if (!confirm(`تقفل الغرفة ${code}؟`)) return;
   try {
     await api(`/api/admin/rooms/${code}/close`, { method: 'POST' });
-    toast('الغرفة اتقفلت');
+    toast('الغرفة مغلقة');
     renderAdminTab('rooms');
   } catch (error) {
     toast(error.message, true);
@@ -2392,6 +2392,9 @@ function openRoom(code) {
 
   client.addEventListener('status', (event) => {
     $('#room-status').textContent = event.detail.state === 'open' ? 'متصل' : 'جارٍ الاتصال…';
+    if (event.detail.state === 'open' && event.detail.reconnected) {
+      showRoomNotice('عاد الاتصال بالغرفة.');
+    }
   });
   client.addEventListener('welcome', (event) => {
     const { self, room, messages } = event.detail;
@@ -2400,7 +2403,9 @@ function openRoom(code) {
     renderMembers(event.detail.members);
     state.publicLog = messages.slice();
     renderChat();
-    if (client.micDenied) showRoomNotice('الميكروفون مقفول من المتصفح. تقدر تسمع وتكتب، وبعد ما تسمح بالميك من إعدادات الموقع هتقدر تتكلم.');
+    if (client.micDenied && !$('#room-notice').textContent) {
+      showRoomNotice('الميكروفون مغلق. يمكنك السماع والكتابة، وبعد السماح بالميكروفون من إعدادات الموقع ستتمكن من التحدث.');
+    }
   });
   client.addEventListener('presence', (event) => renderMembers(event.detail.members));
   client.addEventListener('chat', (event) => {
@@ -2409,7 +2414,7 @@ function openRoom(code) {
   });
   client.addEventListener('dm', (event) => {
     state.privateLog.push(event.detail.message);
-    if (state.chatMode !== 'private') toast('وصلتك رسالة خاصة');
+    if (state.chatMode !== 'private') toast('وصلت رسالة خاصة');
     renderChat();
   });
   client.addEventListener('role', (event) => {
@@ -2418,26 +2423,64 @@ function openRoom(code) {
     renderMembers(client.members);
   });
   client.addEventListener('force-mute', (event) => {
-    showRoomNotice(`اتكتمت بواسطة ${event.detail.by || 'المضيف'}.`);
+    showRoomNotice(`تم كتم صوتك بواسطة ${event.detail.by || 'المضيف'}.`);
     updateMicButton();
   });
   client.addEventListener('notice', (event) => showRoomNotice(event.detail.text));
   client.addEventListener('kicked', (event) => {
-    showRoomNotice(event.detail.reason || 'اتطردت من الغرفة.');
+    showRoomNotice(event.detail.reason || 'تم طردك من الغرفة.');
     setTimeout(() => leaveRoom(true), 1500);
   });
   client.addEventListener('server-error', (event) => toast(event.detail.message, true));
   client.addEventListener('closed', (event) => {
     if (event.detail.code === 4001) return;
-    if (!client.closedByMe) showRoomNotice('الاتصال بالغرفة اتقطع.');
-    $('#room-status').textContent = 'غير متصل';
+    if (client.closedByMe) return;
+    $('#room-status').textContent = 'جارٍ إعادة الاتصال…';
+    showRoomNotice('انقطع الاتصال بالغرفة. جارٍ إعادة المحاولة…');
   });
-  client.addEventListener('mic-denied', () => updateMicButton());
+  client.addEventListener('reconnecting', (event) => {
+    $('#room-status').textContent = 'جارٍ إعادة الاتصال…';
+    showRoomNotice(`انقطع الاتصال بالغرفة. جارٍ إعادة المحاولة (${event.detail.attempt})…`);
+  });
+  client.addEventListener('gave-up', () => {
+    $('#room-status').textContent = 'غير متصل';
+    showRoomNotice('تعذّر إعادة الاتصال بالغرفة. اخرج ثم أعد الدخول بالرمز نفسه.');
+  });
+  client.addEventListener('peer-restarting', () => {
+    showRoomNotice('تعذّر الاتصال الصوتي بأحد المشاركين. جارٍ إعادة المحاولة…');
+  });
+  client.addEventListener('peer-failed', () => {
+    showRoomNotice('تعذّر الاتصال الصوتي بأحد المشاركين. جرّب الخروج ثم الدخول من جديد.');
+  });
+  client.addEventListener('mic-denied', (event) => {
+    const reason = event.detail?.reason || 'denied';
+    const messages = {
+      denied: 'لم تسمح للمتصفح باستخدام الميكروفون. يمكنك السماع والكتابة، وللسماح اضغط رمز القفل في شريط العنوان ثم أعد الدخول.',
+      missing: 'لم نجد ميكروفونًا متصلًا بهذا الجهاز. يمكنك السماع والكتابة.',
+      busy: 'الميكروفون مستخدم من تطبيق آخر. أغلق التطبيق الذي يستخدمه ثم أعد الدخول.',
+      unsupported: 'متصفحك لا يدعم المكالمات الصوتية. جرّب أحدث إصدار من Chrome أو Safari أو Edge.',
+      error: 'تعذّر تشغيل الميكروفون. يمكنك السماع والكتابة.',
+    };
+    showRoomNotice(messages[reason] || messages.error);
+    updateMicButton();
+  });
   client.addEventListener('mic', () => updateMicButton());
 
   client.start();
   updateMicButton();
+  // منفذ تشخيصي للفحص الآلي فقط (بلا أي بيانات حساسة).
+  try {
+    window.__room = client;
+  } catch {
+    /* ignore */
+  }
 }
+
+// تغيّر الشبكة (واي فاي ↔ بيانات): نعيد تشغيل ICE بدل ما الصوت يموت بصمت.
+window.addEventListener('online', () => state.room?.restartAll?.());
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && state.room) state.room.restartAll?.();
+});
 
 function showRoomNotice(text) {
   const node = $('#room-notice');
@@ -2492,7 +2535,7 @@ $('#room-code').addEventListener('click', async () => {
     await navigator.clipboard.writeText($('#room-code').textContent);
     toast('تم النسخ');
   } catch {
-    toast('الكود: ' + $('#room-code').textContent);
+    toast('رمز الغرفة: ' + $('#room-code').textContent);
   }
 });
 
@@ -2598,7 +2641,7 @@ function openMemberSheet(member, isMe) {
       if (act === 'promote') client.promote(member.peerId);
       if (act === 'demote') client.demote(member.peerId);
       if (act === 'mute') client.mutePeer(member.peerId);
-      if (act === 'kick' && confirm(`${member.name} هيخرج من الغرفة`)) client.kick(member.peerId);
+      if (act === 'kick' && confirm(`${member.name} سيخرج من الغرفة`)) client.kick(member.peerId);
     };
   });
 }
@@ -3118,7 +3161,7 @@ async function applySharedPayload() {
     box.focus();
   }
   showShareBanner(text);
-  toast('وصلتك مشاركة — جاهزة للنشر');
+  toast('وصلت مشاركة — جاهزة للنشر');
   return true;
 }
 

@@ -19,7 +19,7 @@ export function fail(status, code, message) {
 export async function readJson(request, maxBytes = 64 * 1024) {
   const type = request.headers.get('content-type') || '';
   if (!type.includes('application/json')) {
-    throw new HttpError(415, 'unsupported_media_type', 'الطلب لازم يكون JSON.');
+    throw new HttpError(415, 'unsupported_media_type', 'يجب أن يكون الطلب JSON.');
   }
   const text = await request.text();
   if (text.length > maxBytes) {
@@ -86,7 +86,7 @@ export function validUsername(value) {
     throw new HttpError(400, 'bad_username', 'اسم المستخدم من 3 لـ 20 حرف.');
   }
   if (!/^[\p{L}\p{N}_]+$/u.test(name)) {
-    throw new HttpError(400, 'bad_username', 'اسم المستخدم بحروف و أرقام و _ بس.');
+    throw new HttpError(400, 'bad_username', 'اسم المستخدم بحروف وأرقام و _ فقط.');
   }
   if (/^[\p{N}_]+$/u.test(name)) {
     throw new HttpError(400, 'bad_username', 'يجب أن يحتوي اسم المستخدم على حرف.');
@@ -116,13 +116,13 @@ export function validName(value) {
   const name = cleanText(value, 40).replace(/\s+/g, ' ');
   if (name.length < 2) throw new HttpError(400, 'bad_name', 'الاسم قصير جداً.');
   if (name.length > 24) throw new HttpError(400, 'bad_name', 'الاسم أطول من 24 حرف.');
-  if (!/[\p{L}\p{N}]/u.test(name)) throw new HttpError(400, 'bad_name', 'الاسم لازم يحتوي حروف.');
+  if (!/[\p{L}\p{N}]/u.test(name)) throw new HttpError(400, 'bad_name', 'يجب أن يحتوي الاسم على حروف.');
   return name;
 }
 
 export function validCode(value) {
   const code = String(value ?? '').trim();
-  if (code.length < 6) throw new HttpError(400, 'bad_code', 'الرمز لازم 6 حروف أو أرقام على الأقل.');
+  if (code.length < 6) throw new HttpError(400, 'bad_code', 'الرمز 6 حروف أو أرقام على الأقل.');
   if (code.length > 64) throw new HttpError(400, 'bad_code', 'الرمز أطول من المسموح.');
   return code;
 }

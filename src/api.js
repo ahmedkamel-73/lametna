@@ -72,7 +72,7 @@ async function currentUser(request, env) {
 
 async function requireUser(request, env) {
   const user = await currentUser(request, env);
-  if (!user || user.deleted_at) throw new HttpError(401, 'unauthorized', 'لازم تسجل دخول الأول.');
+  if (!user || user.deleted_at) throw new HttpError(401, 'unauthorized', 'يجب تسجيل الدخول أولًا.');
   if (user.status === 'banned') throw new HttpError(403, 'banned', 'الحساب موقوف نهائيًا.');
   return user;
 }
@@ -298,7 +298,7 @@ async function putAvatar(request, env) {
   const body = await readJson(request, AVATAR_MAX_BYTES * 2);
   const dataUrl = String(body.data_url || '');
   const match = /^data:([a-z/+-]+);base64,([A-Za-z0-9+/=]+)$/i.exec(dataUrl);
-  if (!match) throw new HttpError(400, 'bad_image', 'الصورة لازم تكون data URL بصيغة base64.');
+  if (!match) throw new HttpError(400, 'bad_image', 'يجب أن تكون الصورة data URL بصيغة base64.');
   const mime = match[1].toLowerCase();
   if (!AVATAR_MIMES.has(mime)) throw new HttpError(400, 'bad_image', 'الصيغ المسموحة: PNG أو JPEG أو WebP أو GIF.');
 
@@ -654,7 +654,7 @@ async function putPostImage(request, env, postId) {
     .bind(postId)
     .first();
   if (!post) throw new HttpError(404, 'not_found', 'المنشور غير موجود.');
-  if (post.user_id !== user.id) throw new HttpError(403, 'not_author', 'تقدر تحط صورة على منشورك بس.');
+  if (post.user_id !== user.id) throw new HttpError(403, 'not_author', 'يمكنك إضافة صورة واحدة إلى منشورك فقط.');
   // حد الجسم لازم يسمح بالنص المشفّر نفسه، مش 64 كيلو الافتراضي
   const body = await readJson(request, 2600000);
   const data = typeof body.data === 'string' ? body.data : '';
@@ -1007,13 +1007,13 @@ async function createReport(request, env, postId) {
 async function deleteAccount(request, env) {
   const user = await requireUser(request, env);
   if (user.is_owner) {
-    throw new HttpError(403, 'owner_protected', 'حساب صاحب الموقع مايتحذفش من التطبيق.');
+    throw new HttpError(403, 'owner_protected', 'لا يمكن حذف حساب صاحب الموقع من التطبيق.');
   }
   const body = await readJson(request);
   const code = validCode(body.code);
   const row = await env.DB.prepare('SELECT code_hash FROM users WHERE id = ?').bind(user.id).first();
   if (!(await verifyCode(code, row.code_hash))) {
-    throw new HttpError(401, 'wrong_code', 'الرمز غلط. الحساب ما اتحذفش.');
+    throw new HttpError(401, 'wrong_code', 'الرمز غير صحيح. لم يُحذف الحساب.');
   }
   const ts = now();
   await env.DB.prepare(
@@ -1171,7 +1171,7 @@ async function requestVerification(request, env) {
     throw new HttpError(
       409,
       'already_open',
-      open.status === 'active' ? 'التوثيق شغال عندك بالفعل.' : 'طلبك في انتظار موافقة الإدارة.'
+      open.status === 'active' ? 'التوثيق سارٍ لديك بالفعل.' : 'طلبك في انتظار موافقة الإدارة.'
     );
   }
   const id = newId();
@@ -1589,7 +1589,7 @@ function randomRoomCode(length = 6) {
 export function validRoomCode(value) {
   const code = String(value ?? '').trim().toUpperCase();
   if (!/^[A-Z0-9-]{4,12}$/.test(code)) {
-    throw new HttpError(400, 'bad_room_code', 'كود الغرفة 4 إلى 12 حرف إنجليزي أو رقم.');
+    throw new HttpError(400, 'bad_room_code', 'رمز الغرفة من 4 إلى 12 حرفًا إنجليزيًا أو رقمًا.');
   }
   return code;
 }
@@ -1650,6 +1650,113 @@ async function getRoom(request, env, code) {
 /* ------------------------------------------------------------------ */
 
 // ===== اتصل بنا: نحتفظ بنص الرسالة فقط =====
+// ===== إعداد ICE للغرف: STUN مجاني دائمًا + كريدنشيال TURN قصيرة العمر =====
+// المفتاح (uid/secret) يبقى في متغيرات البيئة على السيرفر فقط، ولا يوصل للمتصفح أبدًا.
+const iceCache = new Map();
+
+function expandTurn(servers) {
+  const out = [];
+  for (const server of servers) {
+    const urls = Array.isArray(server.urls) ? server.urls : [server.urls];
+    const base = { username: server.username, credential: server.credential };
+    const find = (re) => urls.find((u) => re.test(u));
+    const ordered = [
+      find(/:3478\?transport=udp/) || 'turn:turn.cloudflare.com:3478?transport=udp',
+      find(/:443\?transport=udp/),
+      find(/:3478\?transport=tcp/) || 'turn:turn.cloudflare.com:3478?transport=tcp',
+      find(/:80\?transport=tcp/),
+      find(/^turns:.*:443/) || 'turns:turn.cloudflare.com:443?transport=tcp',
+      find(/^turns:/) || 'turns:turn.cloudflare.com:5349?transport=tcp',
+    ].filter(Boolean);
+    for (const url of ordered) out.push({ urls: url, ...base });
+  }
+  return out;
+}
+
+const STUN_SERVERS = [
+  { urls: 'stun:stun.cloudflare.com:3478' },
+  { urls: 'stun:stun.l.google.com:19302' },
+  { urls: 'stun:stun1.l.google.com:19302' },
+];
+
+async function roomIce(request, env) {
+  const user = await requireUser(request, env);
+  await requireRate(env, `ice:${user.id}`, 120, 3600000, 'طلبات كثيرة. جرّب بعد قليل.');
+  const keyId = env.TURN_KEY_ID;
+  const keySecret = env.TURN_KEY_SECRET;
+  if (!keyId || !keySecret) return json({ iceServers: STUN_SERVERS, turn: false });
+
+  const cached = iceCache.get('creds');
+  if (cached && cached.exp > Date.now()) {
+    return json({ iceServers: [...STUN_SERVERS, ...cached.servers], turn: true });
+  }
+
+  let servers = [];
+  try {
+    const res = await fetch(
+      `https://rtc.live.cloudflare.com/v1/turn/keys/${encodeURIComponent(keyId)}/credentials/generate`,
+      {
+        method: 'POST',
+        headers: { authorization: `Bearer ${keySecret}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ ttl: 86400 }),
+      }
+    );
+    if (!res.ok) {
+      console.error('turn_credentials_failed', res.status, await res.text().catch(() => ''));
+      return json({ iceServers: STUN_SERVERS, turn: false });
+    }
+    const data = await res.json();
+    servers = expandTurn(Array.isArray(data?.iceServers) ? data.iceServers : []);
+  } catch (error) {
+    console.error('turn_credentials_error', error?.message || error);
+    return json({ iceServers: STUN_SERVERS, turn: false });
+  }
+  if (!servers.length) return json({ iceServers: STUN_SERVERS, turn: false });
+  iceCache.set('creds', { servers, exp: Date.now() + 6 * 3600000 });
+  return json({ iceServers: [...STUN_SERVERS, ...servers], turn: true });
+}
+
+// نتيجة اتصال مجهولة تمامًا: بلا معرّف مستخدم، بلا اسم، بلا عنوان IP.
+async function roomStat(request, env) {
+  const user = await requireUser(request, env);
+  await requireRate(env, `roomstat:${user.id}`, 40, 3600000, 'طلبات كثيرة.');
+  const body = await readJson(request);
+  const outcome = ['direct', 'relay', 'failed'].includes(body.outcome) ? body.outcome : 'failed';
+  const platform = ['ios', 'android', 'desktop'].includes(body.platform) ? body.platform : 'other';
+  const peers = Math.max(0, Math.min(50, Number(body.peers) || 0));
+  const reconnects = Math.max(0, Math.min(50, Number(body.reconnects) || 0));
+  await env.DB.prepare(
+    'INSERT INTO room_conn_stats (id, outcome, peers, platform, reconnects, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+  )
+    .bind(newId(), outcome, peers, platform, reconnects, now())
+    .run();
+  return json({ ok: true });
+}
+
+async function adminRoomQuality(request, env) {
+  await requireAdmin(request, env);
+  const since = now() - 30 * 86400000;
+  const totals = await env.DB.prepare(
+    'SELECT outcome, COUNT(*) AS n FROM room_conn_stats WHERE created_at >= ? GROUP BY outcome'
+  )
+    .bind(since)
+    .all();
+  const byPlatform = await env.DB.prepare(
+    'SELECT platform, outcome, COUNT(*) AS n FROM room_conn_stats WHERE created_at >= ? GROUP BY platform, outcome'
+  )
+    .bind(since)
+    .all();
+  const recent = await env.DB.prepare(
+    'SELECT outcome, peers, platform, reconnects, created_at FROM room_conn_stats ORDER BY created_at DESC LIMIT 50'
+  ).all();
+  return json({
+    since,
+    totals: totals.results || [],
+    by_platform: byPlatform.results || [],
+    recent: recent.results || [],
+  });
+}
+
 async function submitContact(request, env) {
   const user = await requireUser(request, env);
   const body = await readJson(request);
@@ -1900,7 +2007,7 @@ async function adminSetUser(request, env, userId) {
     .bind(userId)
     .first();
   if (target?.is_owner) {
-    throw new HttpError(403, 'owner_protected', 'حساب صاحب الموقع مايتغيرش من هنا.');
+    throw new HttpError(403, 'owner_protected', 'لا يمكن تغيير حساب صاحب الموقع من هنا.');
   }
   const body = await readJson(request);
   const fields = [];
@@ -2760,6 +2867,9 @@ export async function handleApi(request, env, ctx, url) {
     if (path === '/api/admin/stats' && method === 'GET') return await adminStats(request, env);
     if (path === '/api/admin/insights' && method === 'GET') return await adminInsights(request, env);
     if (path === '/api/admin/tags/backfill' && method === 'POST') return await adminBackfillTags(request, env);
+    if (path === '/api/rooms/ice' && method === 'GET') return await roomIce(request, env);
+    if (path === '/api/rooms/stat' && method === 'POST') return await roomStat(request, env);
+    if (path === '/api/admin/rooms/quality' && method === 'GET') return await adminRoomQuality(request, env);
     if (path === '/api/contact' && method === 'POST') return await submitContact(request, env);
     if (path === '/api/admin/contact' && method === 'GET') return await adminContact(request, env);
     const adminContactMatch = /^\/api\/admin\/contact\/([\w-]{8,64})\/(read|delete)$/.exec(path);
@@ -2789,6 +2899,6 @@ export async function handleApi(request, env, ctx, url) {
   } catch (error) {
     if (error instanceof HttpError) return fail(error.status, error.code, error.message);
     console.error('api_error', path, error?.stack || error);
-    return fail(500, 'internal_error', 'حصل خطأ في السيرفر.');
+    return fail(500, 'internal_error', 'حدث خطأ في السيرفر.');
   }
 }
