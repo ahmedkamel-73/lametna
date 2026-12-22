@@ -1,5 +1,5 @@
 // Service Worker: الشبكة أولًا للواجهة (لتصل التحديثات فورًا)، و كاش احتياطي عند انقطاع الشبكة.
-const CACHE = 'lametna-v2-39';
+const CACHE = 'lametna-v2-40';
 const SHARE_CACHE = 'lametna-share';
 const SHELL = ['/', '/index.html', '/styles.css', '/app.js', '/room-client.js', '/manifest.json'];
 
@@ -71,10 +71,12 @@ self.addEventListener('push', (event) => {
     data = { body: event.data ? event.data.text() : '' };
   }
   const title = data.title || 'لمتنا';
+  // مسارات مطلقة بالدومين: كروم بيرجع لحرف من اسم التطبيق لو الأيقونة ما تحمّلش
+  const origin = self.location.origin;
   const options = {
     body: data.body || '',
-    icon: '/icons/icon-192.png',
-    badge: '/icons/icon-192.png',
+    icon: `${origin}/icons/icon-512.png?v=4`,
+    badge: `${origin}/icons/badge-96.png?v=4`,
     dir: 'rtl',
     lang: 'ar',
     tag: data.tag || 'lametna',
