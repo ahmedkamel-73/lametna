@@ -1452,6 +1452,30 @@ async function postStats(request, env, postId) {
     .bind(postId)
     .first();
   const interactions = parts.likes + parts.replies + parts.reposts + parts.quotes + parts.saves;
+
+  // سلسلة زمنية: آخر 30 يومًا، لكل يوم ظهور في الخط الزمني و فتح للمنشور
+  const DAY_MS = 86400000;
+  const since = now() - 29 * DAY_MS;
+  const seriesRows = await env.DB.prepare(
+    `SELECT CAST(created_at / ${DAY_MS} AS INTEGER) AS day, kind, count(*) AS c
+     FROM post_events WHERE post_id = ? AND created_at >= ? GROUP BY day, kind`
+  )
+    .bind(postId, since)
+    .all();
+  const buckets = new Map();
+  for (const row of seriesRows.results || []) {
+    const entry = buckets.get(row.day) || { impression: 0, open: 0 };
+    entry[row.kind] = row.c;
+    buckets.set(row.day, entry);
+  }
+  const today = Math.floor(now() / DAY_MS);
+  const series = [];
+  for (let i = 29; i >= 0; i -= 1) {
+    const day = today - i;
+    const entry = buckets.get(day) || { impression: 0, open: 0 };
+    series.push({ day, impressions: entry.impression || 0, opens: entry.open || 0 });
+  }
+
   return json({
     stats: {
       impressions: seen.impression,
@@ -1462,6 +1486,7 @@ async function postStats(request, env, postId) {
       reposts: parts.reposts,
       quotes: parts.quotes,
       saves: parts.saves,
+      series,
     },
   });
 }
@@ -1664,6 +1689,134 @@ async function adminContactAction(request, env, id, action) {
     throw new HttpError(400, 'bad_action', 'إجراء غير معروف.');
   }
   return json({ ok: true, action });
+}
+
+// ===== إحصاءات الموقع: كل رقم باسمه الصادق، وحساب المالك خارجها =====
+async function adminInsights(request, env) {
+  await requireAdmin(request, env);
+  const DAY_MS = 86400000;
+  const ts = now();
+  const since30 = ts - 29 * DAY_MS;
+  const since7 = ts - 6 * DAY_MS;
+
+  const series = async (table, extraWhere) => {
+    const { results } = await env.DB.prepare(
+      `SELECT CAST(created_at / ${DAY_MS} AS INTEGER) AS day, count(*) AS c
+       FROM ${table}
+       WHERE created_at >= ? ${extraWhere} GROUP BY day`
+    )
+      .bind(since30)
+      .all();
+    const map = new Map((results || []).map((row) => [row.day, row.c]));
+    const today = Math.floor(ts / DAY_MS);
+    const out = [];
+    for (let i = 29; i >= 0; i -= 1) {
+      const day = today - i;
+      out.push({ day, count: map.get(day) || 0 });
+    }
+    return out;
+  };
+
+  const newAccounts = await series('users', 'AND deleted_at IS NULL AND is_owner = 0');
+  const newPosts = await series('posts', 'AND deleted_at IS NULL AND hidden = 0');
+  const newReplies = await series('replies', 'AND deleted_at IS NULL');
+  const newLikes = await series('likes', '');
+
+  const weekBuckets = async (table, extraWhere) => {
+    const { results } = await env.DB.prepare(
+      `SELECT CAST((? - created_at) / ${7 * DAY_MS} AS INTEGER) AS w, count(*) AS c
+       FROM ${table} WHERE created_at >= ? ${extraWhere} GROUP BY w`
+    )
+      .bind(ts, ts - 8 * 7 * DAY_MS)
+      .all();
+    const map = new Map((results || []).map((row) => [row.w, row.c]));
+    const out = [];
+    for (let i = 7; i >= 0; i -= 1) out.push({ weeks_ago: i, count: map.get(i) || 0 });
+    return out;
+  };
+  const weeklyAccounts = await weekBuckets('users', 'AND deleted_at IS NULL AND is_owner = 0');
+  const weeklyPosts = await weekBuckets('posts', 'AND deleted_at IS NULL AND hidden = 0');
+
+  const totals = await env.DB.prepare(
+    `SELECT
+       (SELECT count(*) FROM users WHERE deleted_at IS NULL AND is_owner = 0) AS users,
+       (SELECT count(*) FROM posts WHERE deleted_at IS NULL AND hidden = 0) AS posts,
+       (SELECT count(*) FROM replies WHERE deleted_at IS NULL) AS replies,
+       (SELECT count(*) FROM likes) AS likes,
+       (SELECT count(*) FROM dm_messages WHERE deleted_at IS NULL) AS messages,
+       (SELECT count(*) FROM contact_messages) AS contact_total,
+       (SELECT count(*) FROM contact_messages WHERE read_at IS NULL) AS contact_unread,
+       (SELECT count(*) FROM rooms WHERE closed_at IS NULL) AS rooms_open,
+       (SELECT count(*) FROM rooms WHERE created_at >= ?1) AS rooms_new,
+       (SELECT count(*) FROM rooms WHERE last_active_at > created_at + 60000) AS rooms_used`
+  )
+    .bind(since30)
+    .first();
+
+  const active = await env.DB.prepare(
+    `SELECT
+       (SELECT count(DISTINCT user_id) FROM (
+          SELECT user_id, created_at FROM posts WHERE deleted_at IS NULL
+          UNION ALL SELECT user_id, created_at FROM replies WHERE deleted_at IS NULL
+          UNION ALL SELECT user_id, created_at FROM likes
+        ) WHERE created_at >= ?1) AS last7,
+       (SELECT count(DISTINCT user_id) FROM (
+          SELECT user_id, created_at FROM posts WHERE deleted_at IS NULL
+          UNION ALL SELECT user_id, created_at FROM replies WHERE deleted_at IS NULL
+          UNION ALL SELECT user_id, created_at FROM likes
+        ) WHERE created_at >= ?2) AS last30`
+  )
+    .bind(since7, since30)
+    .first();
+
+  const { results: topPosts } = await env.DB.prepare(
+    `SELECT p.id, p.text, p.created_at, u.display_name,
+       (SELECT count(*) FROM likes l WHERE l.post_id = p.id)
+       + (SELECT count(*) FROM replies r WHERE r.post_id = p.id AND r.deleted_at IS NULL)
+       + (SELECT count(*) FROM posts rp WHERE rp.repost_of = p.id AND rp.deleted_at IS NULL) AS engagement
+     FROM posts p JOIN users u ON u.id = p.user_id
+     WHERE p.deleted_at IS NULL AND p.hidden = 0 AND u.is_owner = 0
+     ORDER BY engagement DESC, p.created_at DESC LIMIT 5`
+  ).all();
+
+  const { results: topRooms } = await env.DB.prepare(
+    `SELECT code, title, created_at, last_active_at FROM rooms
+     ORDER BY last_active_at DESC LIMIT 5`
+  ).all();
+
+  return json({
+    totals,
+    active,
+    series: { accounts: newAccounts, posts: newPosts, replies: newReplies, likes: newLikes },
+    weekly: { accounts: weeklyAccounts, posts: weeklyPosts },
+    top_posts: topPosts || [],
+    top_rooms: topRooms || [],
+    notes: {
+      impressions: 'الظهور في الخط الزمني يعني أن المنشور عُرض في خط زمني، وليس مشاهدة مؤكدة.',
+      owner_excluded: 'حساب المالك خارج الأرقام والمنشورات.',
+    },
+  });
+}
+
+// ===== تعبئة وسوم المنشورات القديمة (يعمل أكثر من مرة بلا تكرار) =====
+async function adminBackfillTags(request, env) {
+  await requireAdmin(request, env);
+  const { results } = await env.DB.prepare(
+    'SELECT id, text, created_at FROM posts WHERE deleted_at IS NULL'
+  ).all();
+  let inserted = 0;
+  for (const post of results || []) {
+    const tags = extractTags(post.text);
+    for (const tag of tags) {
+      const res = await env.DB.prepare(
+        'INSERT OR IGNORE INTO post_tags (post_id, tag, created_at) VALUES (?, ?, ?)'
+      )
+        .bind(post.id, tag, post.created_at)
+        .run();
+      inserted += res?.meta?.changes || 0;
+    }
+  }
+  return json({ scanned: (results || []).length, inserted });
 }
 
 async function adminStats(request, env) {
@@ -2605,6 +2758,8 @@ export async function handleApi(request, env, ctx, url) {
       return await adminVerificationAction(request, env, verifyActMatch[1], verifyActMatch[2]);
     }
     if (path === '/api/admin/stats' && method === 'GET') return await adminStats(request, env);
+    if (path === '/api/admin/insights' && method === 'GET') return await adminInsights(request, env);
+    if (path === '/api/admin/tags/backfill' && method === 'POST') return await adminBackfillTags(request, env);
     if (path === '/api/contact' && method === 'POST') return await submitContact(request, env);
     if (path === '/api/admin/contact' && method === 'GET') return await adminContact(request, env);
     const adminContactMatch = /^\/api\/admin\/contact\/([\w-]{8,64})\/(read|delete)$/.exec(path);

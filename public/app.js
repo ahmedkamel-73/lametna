@@ -959,6 +959,23 @@ function trackPostEvents(kind, ids) {
   api('/api/posts/events', { method: 'POST', body: { kind, ids: list } }).catch(() => {});
 }
 
+/* رسم أعمدة بسيط: قيمة أساسية و قيمة ثانية داخلها، بلا مكتبات */
+function barChart(rows, options = {}) {
+  const max = Math.max(1, ...rows.map((row) => row.value));
+  const wrap = el('div', { class: 'bars', role: 'img', 'aria-label': options.label || 'رسم بياني' });
+  for (const row of rows) {
+    const height = Math.max(2, Math.round((row.value / max) * 100));
+    const inner = row.second ? Math.max(2, Math.round((row.second / max) * 100)) : 0;
+    const bar = el('div', { class: 'bar', title: `${row.label}: ${row.value}` },
+      el('div', { class: 'bar-fill', style: `height:${height}%` },
+        inner ? el('div', { class: 'bar-fill second', style: `height:${Math.round((inner / height) * 100)}%` }) : null
+      )
+    );
+    wrap.append(el('div', { class: 'bar-col' }, bar, el('span', { class: 'bar-label', text: row.label })));
+  }
+  return wrap;
+}
+
 async function toggleStats(post) {
   const node = document.querySelector(`[data-post-id="${post.id}"]`);
   const existing = node?.querySelector('.post-stats');
@@ -979,8 +996,8 @@ async function toggleStats(post) {
     const panel = el(
       'div',
       { class: 'post-stats' },
-      cell('شافوه', stats.impressions),
-      cell('فتحوه', stats.opens),
+      cell('ظهور في الخط الزمني', stats.impressions),
+      cell('فتحوا المنشور', stats.opens),
       cell('تفاعلوا', stats.interactions),
       el(
         'div',
@@ -990,8 +1007,21 @@ async function toggleStats(post) {
         el('span', { text: `إعادة نشر ${stats.reposts}` }),
         el('span', { text: `اقتباس ${stats.quotes}` }),
         el('span', { text: `محفوظات ${stats.saves}` })
-      )
+      ),
+      el('div', { class: 'stat-note', text: 'الظهور في الخط الزمني يعني أن المنشور عُرض في خط زمني، وليس مشاهدة مؤكدة.' })
     );
+    if (Array.isArray(stats.series) && stats.series.length) {
+      panel.append(
+        el('div', { class: 'stat-series-title', text: 'آخر 30 يومًا' }),
+        barChart(
+          stats.series.slice().reverse().map((row) => ({
+            label: String(new Date(row.day * 86400000).getDate()),
+            value: row.impressions,
+            second: row.opens,
+          }))
+        )
+      );
+    }
     (node || document.body).append(panel);
   } catch (error) {
     toast(error.message, true);
@@ -1838,6 +1868,7 @@ async function renderAdminTab(tab) {
     if (tab === 'rooms') return renderAdminRooms(body);
     if (tab === 'verifications') return renderAdminVerifications(body);
     if (tab === 'contact') return renderAdminContact(body);
+    if (tab === 'insights') return renderAdminInsights(body);
   } catch (error) {
     body.replaceChildren(el('p', { class: 'hint', text: error.message }));
   }
@@ -1941,6 +1972,117 @@ async function adminPostAct(postId, body) {
   } catch (error) {
     toast(error.message, true);
   }
+}
+
+async function renderAdminInsights(body) {
+  const data = await api('/api/admin/insights');
+  body.replaceChildren();
+  const t = data.totals;
+  const cell = (label, value) =>
+    el('div', { class: 'stat-cell' },
+      el('span', { class: 'stat-value', text: String(value) }),
+      el('span', { class: 'stat-label', text: label }));
+
+  body.append(
+    el('div', { class: 'card insights-card' },
+      el('h3', { class: 'card-title', text: 'أرقام الموقع' }),
+      el('div', { class: 'stats' },
+        cell('حسابات', t.users),
+        cell('منشورات', t.posts),
+        cell('ردود', t.replies),
+        cell('إعجابات', t.likes),
+        cell('رسائل خاصة', t.messages),
+        cell('رسائل «اتصل بنا»', t.contact_total),
+        cell('منها غير مقروءة', t.contact_unread),
+        cell('غرف مفتوحة الآن', t.rooms_open)
+      ),
+      el('p', { class: 'hint', text: data.notes.owner_excluded })
+    ),
+    el('div', { class: 'card insights-card' },
+      el('h3', { class: 'card-title', text: 'حسابات جديدة آخر 30 يومًا' }),
+      barChart(data.series.accounts.slice().reverse().map((row) => ({ label: String(new Date(row.day * 86400000).getDate()), value: row.count })), { label: 'حسابات جديدة يوميًا' })
+    ),
+    el('div', { class: 'card insights-card' },
+      el('h3', { class: 'card-title', text: 'منشورات آخر 30 يومًا' }),
+      barChart(data.series.posts.slice().reverse().map((row) => ({ label: String(new Date(row.day * 86400000).getDate()), value: row.count })), { label: 'منشورات يوميًا' })
+    ),
+    el('div', { class: 'card insights-card' },
+      el('h3', { class: 'card-title', text: 'ردود وإعجابات آخر 30 يومًا' }),
+      barChart(data.series.replies.slice().reverse().map((row, i) => ({
+        label: String(new Date(row.day * 86400000).getDate()),
+        value: row.count,
+        second: data.series.likes.slice().reverse()[i]?.count || 0,
+      })), { label: 'ردود وإعجابات يوميًا' }),
+      el('p', { class: 'hint', text: 'العمود الفاتح: ردود. الجزء الغامق داخله: إعجابات.' })
+    ),
+    el('div', { class: 'card insights-card' },
+      el('h3', { class: 'card-title', text: 'أسبوعيًا: آخر 8 أسابيع' }),
+      barChart(data.weekly.accounts.slice().reverse().map((row, i) => ({
+        label: row.weeks_ago === 0 ? 'هذا' : String(row.weeks_ago),
+        value: row.count,
+        second: data.weekly.posts.slice().reverse()[i]?.count || 0,
+      })), { label: 'حسابات ومنشورات أسبوعيًا' }),
+      el('p', { class: 'hint', text: 'العمود الفاتح: حسابات جديدة. الجزء الغامق داخله: منشورات. الأرقام أسفل الأعمدة تعني عدد الأسابيع إلى الوراء، و«هذا» هو الأسبوع الحالي.' })
+    ),
+    el('div', { class: 'card insights-card' },
+      el('h3', { class: 'card-title', text: 'النشِطون' }),
+      el('div', { class: 'stats' },
+        cell('نشِطوا آخر 7 أيام', data.active.last7),
+        cell('نشِطوا آخر 30 يومًا', data.active.last30)
+      ),
+      el('p', { class: 'hint', text: 'النشيط من نشر أو ردّ أو أعجَب في المدة.' })
+    ),
+    el('div', { class: 'card insights-card' },
+      el('h3', { class: 'card-title', text: 'أكثر المنشورات تفاعلًا' }),
+      data.top_posts.length
+        ? el('div', { class: 'insight-list' }, ...data.top_posts.map((post) =>
+            el('div', { class: 'insight-row' },
+              el('div', { class: 'insight-main' },
+                el('div', { class: 'admin-text', text: (post.text || '').slice(0, 140) || '—' }),
+                el('div', { class: 'hint', text: `${post.display_name} · ${timeAgo(post.created_at)}` })
+              ),
+              el('div', { class: 'insight-value', text: String(post.engagement) })
+            )))
+        : el('p', { class: 'hint', text: 'لا منشورات بعد' }),
+      el('p', { class: 'hint', text: 'التفاعل هنا: إعجابات + ردود + إعادة نشر.' })
+    ),
+    el('div', { class: 'card insights-card' },
+      el('h3', { class: 'card-title', text: 'الغرف' }),
+      el('div', { class: 'stats' },
+        cell('فُتحت آخر 30 يومًا', t.rooms_new),
+        cell('استُخدمت فعلًا', t.rooms_used)
+      ),
+      data.top_rooms.length
+        ? el('div', { class: 'insight-list' }, ...data.top_rooms.map((room) =>
+            el('div', { class: 'insight-row' },
+              el('div', { class: 'insight-main' },
+                el('div', { class: 'admin-text', text: room.title || room.code }),
+                el('div', { class: 'hint', text: `آخر نشاط ${timeAgo(room.last_active_at)}` })
+              ),
+              el('div', { class: 'insight-value', text: room.code })
+            )))
+        : el('p', { class: 'hint', text: 'لا غرف بعد' }),
+      el('p', { class: 'hint', text: 'الغرفة «استُخدمت» إذا تجاوز نشاطها دقيقة بعد فتحها.' })
+    ),
+    el('div', { class: 'card insights-card' },
+      el('h3', { class: 'card-title', text: 'تعبئة وسوم المنشورات القديمة' }),
+      el('p', { class: 'hint', text: 'يعيد قراءة كل المنشورات الحيّة ويسجّل وسومها. آمن أن يعمل أكثر من مرة.' }),
+      el('button', {
+        class: 'btn small', type: 'button', text: 'شغّل التعبئة',
+        onclick: async (event) => {
+          event.target.disabled = true;
+          try {
+            const res = await api('/api/admin/tags/backfill', { method: 'POST', body: {} });
+            toast(`قُرئ ${res.scanned} منشورًا، وأُضيف ${res.inserted} وسمًا`);
+          } catch (error) {
+            toast(error.message, true);
+          } finally {
+            event.target.disabled = false;
+          }
+        },
+      })
+    )
+  );
 }
 
 async function renderAdminContact(body) {
