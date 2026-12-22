@@ -819,7 +819,7 @@ async function createReply(request, env, postId) {
     .bind(id, postId, user.id, text, ts)
     .run();
   await notify(env, { userId: post.user_id, actorId: user.id, kind: 'reply', postId, replyId: id, preview: text });
-  await notifyMentions(env, { actorId: user.id, text, postId, replyId: id, skip: [post.user_id] });
+  await notifyMentions(env, { actorId: user.id, text, postId, replyId: id });
   const avatarRow = await env.DB.prepare('SELECT updated_at FROM avatars WHERE user_id = ?').bind(user.id).first();
   return json(
     {
@@ -2118,6 +2118,54 @@ async function listNotifications(request, env) {
   });
 }
 
+/* ------------------------------------------------------------------ */
+/* البحث الموحّد: منشورات و ناس في خانة واحدة                            */
+/* ------------------------------------------------------------------ */
+
+async function searchAll(request, env, url) {
+  const user = await requireUser(request, env);
+  const q = String(url.searchParams.get('q') || '').trim().slice(0, 60);
+  if (q.length < 2) return json({ q, posts: [], people: [] });
+  const like = `%${q}%`;
+
+  const { results: postRows } = await env.DB.prepare(
+    `SELECT ${POST_COLUMNS} FROM posts p JOIN users u ON u.id = p.user_id
+     WHERE p.deleted_at IS NULL AND p.hidden = 0
+       AND (p.text LIKE ?2 OR u.display_name LIKE ?2 OR u.username LIKE ?2 OR u.handle LIKE ?2)
+     ORDER BY p.created_at DESC LIMIT 20`
+  )
+    .bind(user.id, like)
+    .all();
+
+  const posts = [];
+  for (const row of postRows || []) posts.push(await enrichPost(env, row, user.id));
+
+  const { results: peopleRows } = await env.DB.prepare(
+    `SELECT u.id, u.display_name, u.username, u.handle,
+            ((u.is_owner = 1 OR u.verified = 1 OR EXISTS(SELECT 1 FROM verifications v WHERE v.user_id = u.id AND v.status = 'active' AND v.period_end > (strftime('%s','now') * 1000)))) AS verified,
+            (SELECT '/api/avatar/' || u.id || '?v=' || a.updated_at FROM avatars a WHERE a.user_id = u.id) AS avatar
+     FROM users u
+     WHERE u.deleted_at IS NULL
+       AND (u.display_name LIKE ?1 OR u.username LIKE ?1 OR u.handle LIKE ?1)
+     ORDER BY (u.is_owner = 1) DESC, u.display_name LIMIT 20`
+  )
+    .bind(like)
+    .all();
+
+  return json({
+    q,
+    posts,
+    people: (peopleRows || []).map((r) => ({
+      id: r.id,
+      name: r.display_name,
+      username: r.username || null,
+      handle: r.handle || null,
+      verified: !!r.verified,
+      avatar: r.avatar || null,
+    })),
+  });
+}
+
 async function notificationsUnread(request, env) {
   const user = await requireUser(request, env);
   const row = await env.DB.prepare(
@@ -2333,6 +2381,7 @@ export async function handleApi(request, env, ctx, url) {
     if (byCodeMatch && method === 'GET') return await getPostByCode(request, env, byCodeMatch[1]);
     if (path === '/api/link-preview' && method === 'GET') return await linkPreview(request, env, url);
 
+    if (path === '/api/search' && method === 'GET') return await searchAll(request, env, url);
     if (path === '/api/notifications' && method === 'GET') return await listNotifications(request, env);
     if (path === '/api/notifications/unread' && method === 'GET') return await notificationsUnread(request, env);
     if (path === '/api/notifications/read' && method === 'POST') return await markNotificationsRead(request, env);

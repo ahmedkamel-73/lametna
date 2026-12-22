@@ -11,13 +11,19 @@
   <link rel="manifest" href="/manifest.json">
   <link rel="icon" href="/icons/icon-192.png">
   <link rel="apple-touch-icon" href="/icons/icon-192.png">
-  <link rel="stylesheet" href="/styles.css?v=3.12">
+  <link rel="stylesheet" href="/styles.css?v=3.16">
 </head>
 <body>
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
   <!-- تسجيل الدخول -->
-  <main id="screen-login" class="login-screen">
+  <div id="boot" class="boot-screen" aria-hidden="true">
+    <div class="boot-logo">لمتنا</div>
+    <div class="boot-line sk-line w70"></div>
+    <div class="boot-line sk-line w40"></div>
+  </div>
+
+  <main id="screen-login" class="login-screen" hidden>
     <div class="login-card">
       <h1 class="brand">لمتنا</h1>
       <p class="tagline">مساحة حرة للحديث</p>
@@ -50,6 +56,9 @@
     <header class="topbar">
       <div class="topbar-row">
         <div class="topbar-title">لمتنا</div>
+        <button id="search-open" class="bell" type="button" aria-label="بحث" title="بحث">
+          <span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3a7 7 0 1 0 4.2 12.6l4.1 4.1 1.4-1.4-4.1-4.1A7 7 0 0 0 10 3zm0 2a5 5 0 1 1 0 10 5 5 0 0 1 0-10z"/></svg></span>
+        </button>
         <button id="bell" class="bell" type="button" aria-label="التنبيهات" title="التنبيهات">
           <span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a6 6 0 0 0-6 6v4l-2 3v1h16v-1l-2-3V8a6 6 0 0 0-6-6zm0 20a3 3 0 0 0 3-3H9a3 3 0 0 0 3 3z"/></svg></span>
           <span id="notif-badge" class="badge bell-badge" hidden></span>
@@ -76,6 +85,12 @@
 
     <main class="views">
       <!-- التايملاين -->
+      <!-- البحث -->
+      <section id="view-search" class="view" hidden>
+        <input id="search-input" class="search-input" type="search" placeholder="دوّر على منشور أو شخص…" autocomplete="off" dir="auto">
+        <div id="search-results" class="search-results"></div>
+      </section>
+
       <!-- التنبيهات -->
       <section id="view-notifications" class="view" hidden>
         <h2 class="view-title">التنبيهات</h2>
@@ -386,6 +401,6 @@
     </div>
   </div>
 
-  <script type="module" src="/app.js?v=3.13"></script>
+  <script type="module" src="/app.js?v=3.17"></script>
 </body>
 </html>

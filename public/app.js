@@ -138,6 +138,7 @@ const isAdmin = () => state.me?.role === 'admin';
 /* ---------------- الدخول ---------------- */
 
 function showLogin(message) {
+  $('#boot').hidden = true;
   $('#app').hidden = true;
   $('#screen-login').hidden = false;
   if (message) {
@@ -148,6 +149,7 @@ function showLogin(message) {
 }
 
 function showApp() {
+  $('#boot').hidden = true;
   $('#screen-login').hidden = true;
   $('#app').hidden = false;
   $('#tab-admin').hidden = !isAdmin();
@@ -199,6 +201,7 @@ function switchView(view) {
   if (view === 'profile') loadProfile();
   if (view === 'admin') loadAdmin();
   if (view === 'notifications') loadNotifications();
+  if (view === 'search') setTimeout(() => $('#search-input')?.focus(), 60);
   if (view !== 'messages') stopDmPolling();
   syncFab();
 }
@@ -560,10 +563,65 @@ $('#post-submit').addEventListener('click', async () => {
 
 /* ---------------- التايملاين ---------------- */
 
+const WALL_CACHE_KEY = 'lametna_wall_v1';
+const WALL_CACHE_TTL = 10 * 60 * 1000;
+
+function readWallCache() {
+  try {
+    const raw = sessionStorage.getItem(WALL_CACHE_KEY);
+    if (!raw) return null;
+    const data = JSON.parse(raw);
+    if (!data || !Array.isArray(data.posts) || !data.posts.length) return null;
+    if (Date.now() - (data.at || 0) > WALL_CACHE_TTL) return null;
+    return data;
+  } catch {
+    return null;
+  }
+}
+
+function writeWallCache() {
+  try {
+    sessionStorage.setItem(
+      WALL_CACHE_KEY,
+      JSON.stringify({ posts: state.posts, next_before: state.nextBefore, at: Date.now() })
+    );
+  } catch {
+    /* الكاش مش حرج */
+  }
+}
+
+/** هيكل عظمي بدل شاشة فاضية لحد ما أول منشورات توصل. */
+function renderSkeleton() {
+  const wall = $('#wall');
+  const rows = [];
+  for (let i = 0; i < 3; i += 1) {
+    rows.push(
+      el(
+        'div',
+        { class: 'skeleton-post' },
+        el('div', { class: 'sk-line w40' }),
+        el('div', { class: 'sk-line w90' }),
+        el('div', { class: 'sk-line w70' }),
+        i === 0 ? el('div', { class: 'sk-line sk-media' }) : null
+      )
+    );
+  }
+  wall.replaceChildren(...rows);
+}
+
 async function loadWall(reset) {
   if (reset) {
     state.posts = [];
     state.nextBefore = null;
+    const cached = readWallCache();
+    if (cached) {
+      // نرسم آخر تايملاين شفناه فوراً، و بعدين نحدّثه من السيرفر
+      state.posts = cached.posts;
+      state.nextBefore = cached.next_before || null;
+      renderWall();
+    } else {
+      renderSkeleton();
+    }
   }
   try {
     const query = state.nextBefore ? `?before=${state.nextBefore}` : '';
@@ -571,6 +629,7 @@ async function loadWall(reset) {
     state.posts = reset ? data.posts : [...state.posts, ...data.posts];
     state.nextBefore = data.next_before;
     renderWall();
+    writeWallCache();
     $('#load-more').hidden = !state.nextBefore;
   } catch (error) {
     if (error.status === 401) return showLogin('الجلسة انتهت، سجّل دخول تاني.');
@@ -647,7 +706,75 @@ async function loadNotifications() {
 }
 
 $('#bell').addEventListener('click', () => switchView('notifications'));
-setInterval(loadNotifBadge, 60000);
+$('#search-open').addEventListener('click', () => switchView('search'));
+
+/* ---------------- البحث ---------------- */
+
+let searchTimer = null;
+
+function renderPersonRow(person) {
+  const row = el(
+    'article',
+    { class: 'notif person-row' },
+    avatarNode(person, 'small'),
+    el(
+      'div',
+      { class: 'notif-body' },
+      el(
+        'div',
+        { class: 'notif-line' },
+        el('span', { class: 'post-author', text: person.name }),
+        person.verified ? iconEl('verified') : null
+      ),
+      person.username ? el('div', { class: 'post-time', text: `@${person.username}` }) : null
+    )
+  );
+  row.addEventListener('click', () => {
+    $('#search-input').value = person.name;
+    runSearch(person.name);
+  });
+  return row;
+}
+
+async function runSearch(query) {
+  const box = $('#search-results');
+  const q = String(query || '').trim();
+  if (q.length < 2) {
+    box.replaceChildren(el('p', { class: 'hint', text: 'اكتب حرفين على الأقل.' }));
+    return;
+  }
+  box.replaceChildren(el('p', { class: 'hint', text: 'بندوّر…' }));
+  try {
+    const data = await api(`/api/search?q=${encodeURIComponent(q)}`);
+    const kids = [];
+    if (data.people?.length) {
+      kids.push(el('h2', { class: 'view-title', text: 'ناس' }));
+      for (const person of data.people) kids.push(renderPersonRow(person));
+    }
+    if (data.posts?.length) {
+      kids.push(el('h2', { class: 'view-title', text: 'منشورات' }));
+      for (const post of data.posts) kids.push(renderPost(post));
+    }
+    if (!kids.length) kids.push(el('p', { class: 'hint', text: 'مفيش نتايج.' }));
+    box.replaceChildren(...kids);
+  } catch (error) {
+    box.replaceChildren(el('p', { class: 'hint', text: error.message }));
+  }
+}
+
+$('#search-input').addEventListener('input', () => {
+  clearTimeout(searchTimer);
+  const q = $('#search-input').value.trim();
+  if (q.length < 2) {
+    $('#search-results').replaceChildren(el('p', { class: 'hint', text: 'اكتب حرفين على الأقل.' }));
+    return;
+  }
+  searchTimer = setTimeout(() => runSearch(q), 300);
+});
+
+setInterval(() => {
+  if (!document.hidden) loadNotifBadge();
+}, 60000);
 
 /* ---------------- أزرار عائمة: تحديث التايملاين و الرجوع لأول الصفحة ---------------- */
 
@@ -756,12 +883,17 @@ function renderPost(post, { compact = false, chain = null } = {}) {
   if (linkPart) parts.push(linkPart);
   if (post.image) {
     parts.push(
-      el('img', {
-        class: 'post-image',
-        src: post.image,
-        alt: 'صورة مع المنشور',
-        loading: 'lazy',
-      })
+      el(
+        'div',
+        { class: 'post-image-wrap' },
+        el('img', {
+          class: 'post-image',
+          src: post.image,
+          alt: 'صورة مع المنشور',
+          loading: 'lazy',
+          decoding: 'async',
+        })
+      )
     );
   }
 
