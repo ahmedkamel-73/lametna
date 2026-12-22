@@ -22,3 +22,4 @@
 .contact-msg { font-size: .95rem; min-height: 1.4rem; }
 .contact-msg.ok { color: #15803d; }
 .contact-msg.err { color: #dc2626; }
+.page a:not(.btn) { color: #b45309; text-decoration: none; border-bottom: 1px solid rgba(180, 83, 9, .35); }
