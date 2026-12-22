@@ -198,8 +198,8 @@ function switchView(view) {
   if (view === 'profile') loadProfile();
   if (view === 'admin') loadAdmin();
   if (view !== 'messages') stopDmPolling();
+  syncFab();
 }
-
 $('#tabs').addEventListener('click', (event) => {
   const tab = event.target.closest('.tab');
   if (tab) switchView(tab.dataset.view);
@@ -577,6 +577,46 @@ async function loadWall(reset) {
 }
 
 $('#load-more').addEventListener('click', () => loadWall(false));
+
+/* ---------------- أزرار عائمة: تحديث التايملاين و الرجوع لأول الصفحة ---------------- */
+
+const FAB_TOP_AFTER = 480;
+let fabBusy = false;
+
+/** يظهر الأزرار في التايملاين بس، و زرار «لأعلى» بعد ما ينزل شوية. */
+function syncFab() {
+  const bar = $('#fab-bar');
+  if (!bar) return;
+  const onTimeline = state.view === 'timeline' && !$('#app').hidden;
+  bar.hidden = !onTimeline;
+  $('#fab-top').hidden = !onTimeline || window.scrollY < FAB_TOP_AFTER;
+}
+
+window.addEventListener('scroll', () => window.requestAnimationFrame(syncFab), { passive: true });
+window.addEventListener('resize', () => window.requestAnimationFrame(syncFab), { passive: true });
+
+$('#fab-refresh').addEventListener('click', async () => {
+  if (fabBusy) return;
+  fabBusy = true;
+  const button = $('#fab-refresh');
+  button.classList.add('spinning');
+  const before = state.posts[0]?.id || null;
+  try {
+    await Promise.all([loadWall(true), loadStories()]);
+    const fresh = Boolean(state.posts[0]?.id) && state.posts[0].id !== before;
+    toast(fresh ? 'فيه منشورات جديدة' : 'التايملاين محدّث');
+  } catch (error) {
+    if (error.status !== 401) toast(error.message || 'التحديث فشل', true);
+  } finally {
+    fabBusy = false;
+    button.classList.remove('spinning');
+  }
+});
+
+$('#fab-top').addEventListener('click', () => {
+  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  window.scrollTo({ top: 0, behavior: reduce ? 'auto' : 'smooth' });
+});
 
 function renderWall() {
   const wall = $('#wall');

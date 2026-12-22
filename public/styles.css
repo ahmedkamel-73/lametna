@@ -90,12 +90,46 @@ textarea { resize: vertical; }
 .app { max-width: 720px; margin: 0 auto; padding: 0 .75rem 5rem; }
 .topbar { position: sticky; top: 0; z-index: 5; background: rgba(254, 247, 236, .92); backdrop-filter: blur(8px); padding: .6rem 0 .4rem; border-bottom: 1px solid var(--line); margin-bottom: .8rem; }
 .topbar-title { font-weight: 700; font-size: 1.15rem; }
-.tabs { display: flex; gap: .35rem; margin-top: .35rem; }
-.tab { flex: 1; border: 1px solid transparent; background: transparent; padding: .45rem .5rem; border-radius: 999px; color: var(--muted); cursor: pointer; }
+.tabs { display: flex; gap: .35rem; margin-top: .35rem; flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+.tabs::-webkit-scrollbar { display: none; }
+.tab { flex: 1 0 auto; white-space: nowrap; border: 1px solid transparent; background: transparent; padding: .45rem .6rem; border-radius: 999px; color: var(--muted); cursor: pointer; }
 .tab.active { background: var(--brand-soft); color: #7c4a03; font-weight: 600; border-color: #f6d9a8; }
 
 .view { display: flex; flex-direction: column; gap: .75rem; }
 .view[hidden] { display: none; }
+
+/* ---------- أزرار عائمة (تحديث / لأعلى) ---------- */
+.fab-bar {
+  position: fixed;
+  inset-inline-start: max(.9rem, calc(50% - 360px - 3.7rem));
+  bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
+  display: flex; flex-direction: column-reverse; gap: .6rem;
+  z-index: 15;
+}
+.fab-bar[hidden] { display: none; }
+.fab {
+  width: 48px; height: 48px; min-width: 48px;
+  display: grid; place-items: center;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--ink);
+  box-shadow: 0 6px 18px rgba(43, 33, 24, .18);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform .12s ease, background .12s ease;
+}
+.fab[hidden] { display: none; }
+.fab:hover { background: #fbf3e6; }
+.fab:active { transform: scale(.93); }
+.fab .ic { width: 22px; height: 22px; }
+.fab.spinning .ic { animation: fab-spin .9s linear infinite; }
+@keyframes fab-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .fab.spinning .ic { animation-duration: 2s; } }
+
+/* مساحة تحت التايملاين عشان الأزرار العائمة ما تغطيش آخر منشور */
+#view-timeline { padding-bottom: 4.5rem; }
+
 
 /* ---------- التايملاين ---------- */
 .composer-head { display: flex; gap: .6rem; align-items: flex-start; }
