@@ -962,18 +962,28 @@ function trackPostEvents(kind, ids) {
 /* رسم أعمدة بسيط: قيمة أساسية و قيمة ثانية داخلها، بلا مكتبات */
 function barChart(rows, options = {}) {
   const max = Math.max(1, ...rows.map((row) => row.value));
+  const every = Math.max(1, options.labelEvery || 1);
   const wrap = el('div', { class: 'bars', role: 'img', 'aria-label': options.label || 'رسم بياني' });
-  for (const row of rows) {
+  rows.forEach((row, index) => {
     const height = Math.max(2, Math.round((row.value / max) * 100));
     const inner = row.second ? Math.max(2, Math.round((row.second / max) * 100)) : 0;
-    const bar = el('div', { class: 'bar', title: `${row.label}: ${row.value}` },
+    const bar = el('div', { class: 'bar', title: `${row.full || row.label}: ${row.value}` },
       el('div', { class: 'bar-fill', style: `height:${height}%` },
         inner ? el('div', { class: 'bar-fill second', style: `height:${Math.round((inner / height) * 100)}%` }) : null
       )
     );
-    wrap.append(el('div', { class: 'bar-col' }, bar, el('span', { class: 'bar-label', text: row.label })));
-  }
+    const show = index % every === 0;
+    wrap.append(
+      el('div', { class: 'bar-col' }, bar, el('span', { class: 'bar-label', text: show ? row.label : '' }))
+    );
+  });
   return wrap;
+}
+
+/* تسمية اليوم: يوم/شهر، بالأرقام 1 2 3 */
+function dayLabel(dayNumber) {
+  const date = new Date(dayNumber * 86400000);
+  return `${date.getDate()}/${date.getMonth() + 1}`;
 }
 
 async function toggleStats(post) {
@@ -1014,11 +1024,13 @@ async function toggleStats(post) {
       panel.append(
         el('div', { class: 'stat-series-title', text: 'آخر 30 يومًا' }),
         barChart(
-          stats.series.slice().reverse().map((row) => ({
-            label: String(new Date(row.day * 86400000).getDate()),
+          stats.series.map((row) => ({
+            label: dayLabel(row.day),
+            full: dayLabel(row.day),
             value: row.impressions,
             second: row.opens,
-          }))
+          })),
+          { label: 'ظهور و فتح المنشور يوميًا', labelEvery: 5 }
         )
       );
     }
@@ -2000,29 +2012,29 @@ async function renderAdminInsights(body) {
     ),
     el('div', { class: 'card insights-card' },
       el('h3', { class: 'card-title', text: 'حسابات جديدة آخر 30 يومًا' }),
-      barChart(data.series.accounts.slice().reverse().map((row) => ({ label: String(new Date(row.day * 86400000).getDate()), value: row.count })), { label: 'حسابات جديدة يوميًا' })
+      barChart(data.series.accounts.map((row) => ({ label: dayLabel(row.day), value: row.count })), { label: 'حسابات جديدة يوميًا', labelEvery: 5 })
     ),
     el('div', { class: 'card insights-card' },
       el('h3', { class: 'card-title', text: 'منشورات آخر 30 يومًا' }),
-      barChart(data.series.posts.slice().reverse().map((row) => ({ label: String(new Date(row.day * 86400000).getDate()), value: row.count })), { label: 'منشورات يوميًا' })
+      barChart(data.series.posts.map((row) => ({ label: dayLabel(row.day), value: row.count })), { label: 'منشورات يوميًا', labelEvery: 5 })
     ),
     el('div', { class: 'card insights-card' },
       el('h3', { class: 'card-title', text: 'ردود وإعجابات آخر 30 يومًا' }),
-      barChart(data.series.replies.slice().reverse().map((row, i) => ({
-        label: String(new Date(row.day * 86400000).getDate()),
+      barChart(data.series.replies.map((row, i) => ({
+        label: dayLabel(row.day),
         value: row.count,
-        second: data.series.likes.slice().reverse()[i]?.count || 0,
-      })), { label: 'ردود وإعجابات يوميًا' }),
-      el('p', { class: 'hint', text: 'العمود الفاتح: ردود. الجزء الغامق داخله: إعجابات.' })
+        second: data.series.likes[i]?.count || 0,
+      })), { label: 'ردود وإعجابات يوميًا', labelEvery: 5 }),
+      el('p', { class: 'hint', text: 'العمود الفاتح: ردود. الجزء الغامق داخله: إعجابات. المحور من اليمين (الأقدم) إلى اليسار (الأحدث).' })
     ),
     el('div', { class: 'card insights-card' },
       el('h3', { class: 'card-title', text: 'أسبوعيًا: آخر 8 أسابيع' }),
-      barChart(data.weekly.accounts.slice().reverse().map((row, i) => ({
+      barChart(data.weekly.accounts.map((row, i) => ({
         label: row.weeks_ago === 0 ? 'هذا' : String(row.weeks_ago),
         value: row.count,
-        second: data.weekly.posts.slice().reverse()[i]?.count || 0,
+        second: data.weekly.posts[i]?.count || 0,
       })), { label: 'حسابات ومنشورات أسبوعيًا' }),
-      el('p', { class: 'hint', text: 'العمود الفاتح: حسابات جديدة. الجزء الغامق داخله: منشورات. الأرقام أسفل الأعمدة تعني عدد الأسابيع إلى الوراء، و«هذا» هو الأسبوع الحالي.' })
+      el('p', { class: 'hint', text: 'العمود الفاتح: حسابات جديدة. الجزء الغامق داخله: منشورات. المحور من اليمين (الأقدم) إلى اليسار (الأحدث)، والأرقام أسفل الأعمدة عدد الأسابيع إلى الوراء و«هذا» هو الأسبوع الحالي.' })
     ),
     el('div', { class: 'card insights-card' },
       el('h3', { class: 'card-title', text: 'النشِطون' }),
