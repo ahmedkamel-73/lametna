@@ -11,7 +11,7 @@
   <link rel="manifest" href="/manifest.json">
   <link rel="icon" href="/icons/icon-192.png">
   <link rel="apple-touch-icon" href="/icons/icon-192.png">
-  <link rel="stylesheet" href="/styles.css?v=3.11">
+  <link rel="stylesheet" href="/styles.css?v=3.12">
 </head>
 <body>
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
@@ -48,7 +48,13 @@
   <!-- التطبيق -->
   <div id="app" class="app" hidden>
     <header class="topbar">
-      <div class="topbar-title">لمتنا</div>
+      <div class="topbar-row">
+        <div class="topbar-title">لمتنا</div>
+        <button id="bell" class="bell" type="button" aria-label="التنبيهات" title="التنبيهات">
+          <span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a6 6 0 0 0-6 6v4l-2 3v1h16v-1l-2-3V8a6 6 0 0 0-6-6zm0 20a3 3 0 0 0 3-3H9a3 3 0 0 0 3 3z"/></svg></span>
+          <span id="notif-badge" class="badge bell-badge" hidden></span>
+        </button>
+      </div>
       <nav class="tabs" id="tabs">
         <button class="tab" data-view="timeline" type="button">التايملاين</button>
         <button class="tab" data-view="rooms" type="button">الغرف</button>
@@ -70,6 +76,12 @@
 
     <main class="views">
       <!-- التايملاين -->
+      <!-- التنبيهات -->
+      <section id="view-notifications" class="view" hidden>
+        <h2 class="view-title">التنبيهات</h2>
+        <div id="notif-list" class="notif-list"></div>
+      </section>
+
       <section id="view-timeline" class="view" hidden>
         <div id="share-banner" class="share-banner" hidden>
           <div class="share-banner-text" id="share-banner-text"></div>
@@ -374,6 +386,6 @@
     </div>
   </div>
 
-  <script type="module" src="/app.js?v=3.12"></script>
+  <script type="module" src="/app.js?v=3.13"></script>
 </body>
 </html>

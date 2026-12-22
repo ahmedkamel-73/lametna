@@ -513,12 +513,14 @@ async function createPost(request, env) {
   }
 
   let quotedId = null;
+  let quotedOwner = null;
   if (body.quoted_id) {
-    const quoted = await env.DB.prepare('SELECT id FROM posts WHERE id = ? AND deleted_at IS NULL')
+    const quoted = await env.DB.prepare('SELECT id, user_id FROM posts WHERE id = ? AND deleted_at IS NULL')
       .bind(String(body.quoted_id))
       .first();
     if (!quoted) throw new HttpError(404, 'not_found', 'المنشور اللي بتقتبسه مش موجود.');
     quotedId = quoted.id;
+    quotedOwner = quoted.user_id;
   }
 
   const id = newId();
@@ -529,6 +531,10 @@ async function createPost(request, env) {
   )
     .bind(id, user.id, text, ts, parentId, quotedId, code)
     .run();
+  if (quotedId) {
+    await notify(env, { userId: quotedOwner, actorId: user.id, kind: 'quote', postId: quotedId, preview: text });
+  }
+  await notifyMentions(env, { actorId: user.id, text, postId: id, skip: [quotedOwner].filter(Boolean) });
   const post = await fetchPost(env, id, user.id);
   return json({ post }, 201);
 }
@@ -558,6 +564,8 @@ async function repostPost(request, env, postId) {
   )
     .bind(id, user.id, '', now(), postId)
     .run();
+  const originalText = await env.DB.prepare('SELECT text FROM posts WHERE id = ?').bind(postId).first();
+  await notify(env, { userId: original.user_id, actorId: user.id, kind: 'repost', postId, preview: originalText?.text || '' });
   return json({ ok: true, reposted: true, id }, 201);
 }
 
@@ -746,13 +754,16 @@ async function deletePost(request, env, postId) {
 async function likePost(request, env, postId) {
   const user = await requireActiveUser(request, env);
   await rate(user, env, `like:${user.id}`, 120, 10 * 60 * 1000, 'تفاعل كتير في وقت قصير.');
-  const post = await env.DB.prepare('SELECT id FROM posts WHERE id = ? AND deleted_at IS NULL')
+  const post = await env.DB.prepare('SELECT id, user_id, text FROM posts WHERE id = ? AND deleted_at IS NULL')
     .bind(postId)
     .first();
   if (!post) throw new HttpError(404, 'not_found', 'المنشور مش موجود.');
-  await env.DB.prepare('INSERT OR IGNORE INTO likes (post_id, user_id, created_at) VALUES (?, ?, ?)')
+  const liked = await env.DB.prepare('INSERT OR IGNORE INTO likes (post_id, user_id, created_at) VALUES (?, ?, ?)')
     .bind(postId, user.id, now())
     .run();
+  if (liked.meta?.changes) {
+    await notify(env, { userId: post.user_id, actorId: user.id, kind: 'like', postId, preview: post.text });
+  }
   const row = await env.DB.prepare('SELECT count(*) AS c FROM likes WHERE post_id = ?').bind(postId).first();
   return json({ likes: row.c, liked: true });
 }
@@ -798,7 +809,7 @@ async function createReply(request, env, postId) {
   await rate(user, env, `reply:${user.id}`, 40, 10 * 60 * 1000, 'ردود كتير في وقت قصير.');
   const body = await readJson(request);
   const text = cleanText(body.text, REPLY_MAX);
-  const post = await env.DB.prepare('SELECT id FROM posts WHERE id = ? AND deleted_at IS NULL')
+  const post = await env.DB.prepare('SELECT id, user_id, text FROM posts WHERE id = ? AND deleted_at IS NULL')
     .bind(postId)
     .first();
   if (!post) throw new HttpError(404, 'not_found', 'المنشور مش موجود.');
@@ -807,6 +818,8 @@ async function createReply(request, env, postId) {
   await env.DB.prepare('INSERT INTO replies (id, post_id, user_id, text, created_at) VALUES (?, ?, ?, ?, ?)')
     .bind(id, postId, user.id, text, ts)
     .run();
+  await notify(env, { userId: post.user_id, actorId: user.id, kind: 'reply', postId, replyId: id, preview: text });
+  await notifyMentions(env, { actorId: user.id, text, postId, replyId: id, skip: [post.user_id] });
   const avatarRow = await env.DB.prepare('SELECT updated_at FROM avatars WHERE user_id = ?').bind(user.id).first();
   return json(
     {
@@ -2001,6 +2014,7 @@ async function sendDmMessage(request, env, threadId) {
   )
     .bind(user.id, ts, thread.id)
     .run();
+  await notify(env, { userId: otherId, actorId: user.id, kind: 'dm', threadId: thread.id, preview: text });
   return json({ message: { id, body: text, created_at: ts, mine: true, from_id: user.id } }, 201);
 }
 
@@ -2028,6 +2042,98 @@ async function dmUnreadCount(request, env) {
     .bind(user.id)
     .first();
   return json({ unread: row?.n || 0 });
+}
+
+/* ------------------------------------------------------------------ */
+/* التنبيهات                                                          */
+/* ------------------------------------------------------------------ */
+
+/** يسجل تنبيه لصاحب المنشور/الرد. مش بنبعت تنبيه لنفسك. */
+async function notify(env, { userId, actorId, kind, postId = '', replyId = '', threadId = '', preview = '' }) {
+  if (!userId || !actorId || userId === actorId) return;
+  try {
+    await env.DB.prepare(
+      `INSERT OR IGNORE INTO notifications
+         (id, user_id, actor_id, kind, post_id, reply_id, thread_id, preview, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    )
+      .bind(newId(), userId, actorId, kind, postId || '', replyId || '', threadId || '', String(preview || '').slice(0, 140), now())
+      .run();
+  } catch {
+    /* التنبيه مش حرج: ما نكسرش العملية الأساسية */
+  }
+}
+
+/** @اسم_المستخدم في النص → تنبيهات منشن. */
+async function notifyMentions(env, { actorId, text, postId = '', replyId = '', skip = [] }) {
+  const found = String(text || '').match(/@[\p{L}\p{N}_]{2,40}/gu) || [];
+  const handles = [...new Set(found.map((m) => m.slice(1)))].slice(0, 5);
+  if (!handles.length) return;
+  const marks = handles.map((_, i) => `?${i + 1}`).join(',');
+  const { results } = await env.DB.prepare(`SELECT id FROM users WHERE username IN (${marks})`)
+    .bind(...handles)
+    .all();
+  for (const row of results || []) {
+    if (skip.includes(row.id)) continue;
+    await notify(env, { userId: row.id, actorId, kind: 'mention', postId, replyId, preview: text });
+  }
+}
+
+const NOTIF_COLUMNS = `n.id, n.kind, n.post_id, n.reply_id, n.thread_id, n.preview, n.read_at, n.created_at,
+  n.actor_id, u.display_name AS actor_name, u.username AS actor_username,
+  ((u.is_owner = 1 OR u.verified = 1 OR EXISTS(SELECT 1 FROM verifications v WHERE v.user_id = u.id AND v.status = 'active' AND v.period_end > (strftime('%s','now') * 1000)))) AS actor_verified,
+  (SELECT '/api/avatar/' || n.actor_id || '?v=' || a.updated_at FROM avatars a WHERE a.user_id = n.actor_id) AS actor_avatar`;
+
+async function listNotifications(request, env) {
+  const user = await requireUser(request, env);
+  const { results } = await env.DB.prepare(
+    `SELECT ${NOTIF_COLUMNS} FROM notifications n JOIN users u ON u.id = n.actor_id
+     WHERE n.user_id = ? ORDER BY n.created_at DESC LIMIT 60`
+  )
+    .bind(user.id)
+    .all();
+  const unread = await env.DB.prepare(
+    'SELECT count(*) AS c FROM notifications WHERE user_id = ? AND read_at IS NULL'
+  )
+    .bind(user.id)
+    .first();
+  return json({
+    unread: unread?.c || 0,
+    notifications: (results || []).map((r) => ({
+      id: r.id,
+      kind: r.kind,
+      post_id: r.post_id || null,
+      thread_id: r.thread_id || null,
+      preview: r.preview || '',
+      read: r.read_at != null,
+      created_at: r.created_at,
+      actor: {
+        id: r.actor_id,
+        name: r.actor_name,
+        username: r.actor_username || null,
+        verified: !!r.actor_verified,
+        avatar: r.actor_avatar || null,
+      },
+    })),
+  });
+}
+
+async function notificationsUnread(request, env) {
+  const user = await requireUser(request, env);
+  const row = await env.DB.prepare(
+    'SELECT count(*) AS c FROM notifications WHERE user_id = ? AND read_at IS NULL'
+  )
+    .bind(user.id)
+    .first();
+  return json({ unread: row?.c || 0 });
+}
+
+async function markNotificationsRead(request, env) {
+  const user = await requireUser(request, env);
+  await env.DB.prepare('UPDATE notifications SET read_at = ? WHERE user_id = ? AND read_at IS NULL')
+    .bind(now(), user.id)
+    .run();
+  return json({ ok: true, unread: 0 });
 }
 
 /* ------------------------------------------------------------------ */
@@ -2226,6 +2332,10 @@ export async function handleApi(request, env, ctx, url) {
     const byCodeMatch = /^\/api\/posts\/by-code\/([a-z0-9]{6,12})$/.exec(path);
     if (byCodeMatch && method === 'GET') return await getPostByCode(request, env, byCodeMatch[1]);
     if (path === '/api/link-preview' && method === 'GET') return await linkPreview(request, env, url);
+
+    if (path === '/api/notifications' && method === 'GET') return await listNotifications(request, env);
+    if (path === '/api/notifications/unread' && method === 'GET') return await notificationsUnread(request, env);
+    if (path === '/api/notifications/read' && method === 'POST') return await markNotificationsRead(request, env);
 
     const postMatch = /^\/api\/posts\/([\w-]{8,64})$/.exec(path);
     if (postMatch && method === 'GET') return await getPost(request, env, postMatch[1]);

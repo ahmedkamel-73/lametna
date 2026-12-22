@@ -152,6 +152,7 @@ function showApp() {
   $('#app').hidden = false;
   $('#tab-admin').hidden = !isAdmin();
   switchView('timeline');
+  loadNotifBadge();
 }
 
 $('#login-form').addEventListener('submit', async (event) => {
@@ -197,6 +198,7 @@ function switchView(view) {
   if (view === 'messages') loadDm();
   if (view === 'profile') loadProfile();
   if (view === 'admin') loadAdmin();
+  if (view === 'notifications') loadNotifications();
   if (view !== 'messages') stopDmPolling();
   syncFab();
 }
@@ -577,6 +579,75 @@ async function loadWall(reset) {
 }
 
 $('#load-more').addEventListener('click', () => loadWall(false));
+
+/* ---------------- التنبيهات ---------------- */
+
+const NOTIF_TEXT = {
+  like: 'أعجب بمنشورك',
+  reply: 'رد عليك',
+  mention: 'ذكرك',
+  quote: 'اقتبس منشورك',
+  repost: 'أعاد نشر منشورك',
+  dm: 'بعتلك رسالة',
+};
+
+async function loadNotifBadge() {
+  try {
+    const data = await api('/api/notifications/unread');
+    const badge = $('#notif-badge');
+    if (!badge) return;
+    badge.textContent = data.unread > 99 ? '99+' : String(data.unread);
+    badge.hidden = !data.unread;
+  } catch {
+    /* مش حرج */
+  }
+}
+
+function renderNotification(item) {
+  const row = el(
+    'article',
+    { class: `notif${item.read ? '' : ' unread'}` },
+    avatarNode(item.actor, 'small'),
+    el(
+      'div',
+      { class: 'notif-body' },
+      el(
+        'div',
+        { class: 'notif-line' },
+        el('span', { class: 'post-author', text: item.actor.name }),
+        item.actor.verified ? iconEl('verified') : null,
+        el('span', { class: 'notif-kind', text: NOTIF_TEXT[item.kind] || '' })
+      ),
+      item.preview ? el('div', { class: 'notif-preview', text: item.preview }) : null,
+      el('div', { class: 'post-time', text: timeAgo(item.created_at) })
+    )
+  );
+  row.addEventListener('click', () => {
+    if (item.kind === 'dm') return switchView('messages');
+    if (item.post_id) openThread(item.post_id);
+  });
+  return row;
+}
+
+async function loadNotifications() {
+  const list = $('#notif-list');
+  list.replaceChildren(el('p', { class: 'hint', text: 'بنحمّل…' }));
+  try {
+    const data = await api('/api/notifications');
+    if (!data.notifications.length) {
+      list.replaceChildren(el('p', { class: 'hint', text: 'مفيش تنبيهات لسه.' }));
+    } else {
+      list.replaceChildren(...data.notifications.map(renderNotification));
+    }
+    if (data.unread) await api('/api/notifications/read', { method: 'POST' });
+    await loadNotifBadge();
+  } catch (error) {
+    list.replaceChildren(el('p', { class: 'hint', text: error.message }));
+  }
+}
+
+$('#bell').addEventListener('click', () => switchView('notifications'));
+setInterval(loadNotifBadge, 60000);
 
 /* ---------------- أزرار عائمة: تحديث التايملاين و الرجوع لأول الصفحة ---------------- */
 
