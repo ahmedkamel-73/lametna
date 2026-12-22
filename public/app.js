@@ -35,6 +35,7 @@ const ICONS = {
   photo: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zm1 2v9l4-4 3 3 3-4 4 5V7z"/><circle cx="8.5" cy="9.5" r="1.5"/></svg>',
   chart: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h16v2H4zM6 10h3v8H6zm5-5h3v13h-3zm5 8h3v5h-3z"/></svg>',
   pin: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2l8 8-3 1-4 4-1 5-2-2-5 5-1-1 5-5-2-2 5-1 4-4z"/></svg>',
+  share: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 16a3 3 0 0 0-2.2 1l-6.4-3.7a3.4 3.4 0 0 0 0-2.6L15.8 7A3 3 0 1 0 15 5.2L8.6 8.9a3 3 0 1 0 0 6.2L15 18.8A3 3 0 1 0 18 16z"/></svg>',
 };
 
 function iconEl(name, extraClass = '') {
@@ -179,7 +180,7 @@ $('#login-form').addEventListener('submit', async (event) => {
     loadStories();
     refreshUnread();
     setInterval(refreshUnread, 45000);
-    toast(data.new_account ? 'أهلاً بيك في لمتنا' : 'أهلًا بك مرة أخرى');
+    toast(data.new_account ? 'أهلًا بك في لمتنا' : 'أهلًا بك مرة أخرى');
   } catch (error) {
     errorBox.textContent = error.message;
     errorBox.hidden = false;
@@ -204,11 +205,15 @@ function switchView(view) {
   if (view === 'search') setTimeout(() => $('#search-input')?.focus(), 60);
   if (view !== 'messages') stopDmPolling();
   syncFab();
+  // لو الغرفة مفتوحة كاملة و المستخدم اتنقل، الغرفة تتحول لشريط صغير و الصوت يفضل شغال.
+  if (state.room && $('#room') && !$('#room').hidden) collapseRoomToMini();
 }
 $('#tabs').addEventListener('click', (event) => {
   const tab = event.target.closest('.tab');
   if (tab) switchView(tab.dataset.view);
 });
+// اسم «لمتنا» فوق يرجّع للخط الزمني
+$('#home-link').addEventListener('click', () => switchView('timeline'));
 
 /* ---------------- الكتابة ---------------- */
 
@@ -1439,14 +1444,58 @@ function renderActions(post) {
   const quote = actionButton('quote', null, 'اقتباس', () => startQuote(post));
   const save = actionButton('save', null, post.saved ? 'إزالة من المحفوظات' : 'حفظ', () => toggleSave(post));
   if (post.saved) save.classList.add('on');
+  const share = actionButton('share', null, 'مشاركة المنشور', () => sharePost(post));
   const more = actionButton('more', null, 'المزيد', () => openPostSheet(post));
-  const buttons = [reply, repost, like, quote, save];
+  const buttons = [reply, repost, like, quote, save, share];
   if (post.mine) {
     buttons.push(actionButton('chart', null, 'إحصائيات المنشور', () => toggleStats(post)));
   }
   buttons.push(more);
 
   return el('div', { class: 'post-actions' }, ...buttons);
+}
+
+function postLink(post) {
+  return `${location.origin}/p/${post.short_code || post.id}`;
+}
+
+// مشاركة المنشور: نص المنشور و رابطه (و صورته لو الجهاز يدعم مشاركة الملفات)،
+// و لو قائمة المشاركة مش متاحة ننسخ النص و الرابط.
+async function sharePost(post) {
+  const link = postLink(post);
+  const text = (post.text || '').trim();
+  const files = [];
+  if (post.image && navigator.canShare) {
+    try {
+      const response = await fetch(post.image);
+      const blob = await response.blob();
+      if (blob.size) {
+        const ext = blob.type === 'image/png' ? 'png' : blob.type === 'image/webp' ? 'webp' : 'jpg';
+        const file = new File([blob], `lametna-${post.short_code || post.id}.${ext}`, {
+          type: blob.type || 'image/jpeg',
+        });
+        if (navigator.canShare({ files: [file] })) files.push(file);
+      }
+    } catch {
+      /* نكمل من غير الصورة */
+    }
+  }
+  if (navigator.share) {
+    const payload = { title: 'لمتنا', text: text || undefined, url: link };
+    if (files.length) payload.files = files;
+    try {
+      await navigator.share(payload);
+      return;
+    } catch (error) {
+      if (error && error.name === 'AbortError') return;
+    }
+  }
+  try {
+    await navigator.clipboard.writeText(text ? `${text}\n${link}` : link);
+    toast(text ? 'نص المنشور و رابطه اتنسخوا' : 'الرابط اتنسخ');
+  } catch {
+    toast(link);
+  }
 }
 
 function actionButton(name, count, label, onClick) {
@@ -1609,7 +1658,11 @@ $('#post-sheet').addEventListener('click', async (event) => {
   if (act === 'cancel' || !post) return;
 
   if (act === 'copy') {
-    const link = `${location.origin}/p/${post.short_code || post.id}`;
+    if (navigator.share) {
+      await sharePost(post);
+      return;
+    }
+    const link = postLink(post);
     try {
       await navigator.clipboard.writeText(link);
       toast('الرابط اتنسخ');
@@ -2529,6 +2582,9 @@ async function closeRoom(code) {
 
 function openRoom(code) {
   if (state.room) state.room.leave();
+  hideRoomMini();
+  syncNavHeight();
+  document.body.classList.add('room-open');
   state.publicLog = [];
   state.privateLog = [];
   state.chatMode = 'public';
@@ -2612,6 +2668,7 @@ function openRoom(code) {
   });
   client.addEventListener('gave-up', () => {
     $('#room-status').textContent = 'غير متصل';
+    if ($('#room-mini') && !$('#room-mini').hidden) hideRoomMini();
     showRoomNotice('تعذّر إعادة الاتصال بالغرفة. اخرج ثم أعد الدخول بالرمز نفسه.');
   });
   client.addEventListener('peer-restarting', () => {
@@ -2622,7 +2679,7 @@ function openRoom(code) {
   });
   client.addEventListener('sfu', (event) => {
     if (event.detail.mode === 'mesh') {
-      showRoomNotice('الصوت يعمل الآن بالطريقة الاحتياطية (اتصال مباشر) لأن الخدمة الوسيطة غير متاحة.');
+      showRoomNotice('جودة الصوت قد تكون أقل على الشبكات المقيّدة.');
     }
   });
   client.addEventListener('speaker-cap', (event) => {
@@ -2686,6 +2743,7 @@ function renderMembers(members) {
     box.append(node);
   }
   renderDmTargets(members);
+  updateRoomMini();
 }
 
 function updateMicButton() {
@@ -2696,6 +2754,91 @@ function updateMicButton() {
   button.setAttribute('aria-pressed', String(!muted));
   $('.ctrl-icon', button).textContent = muted ? '🔇' : '🎙️';
   $('.ctrl-label', button).textContent = muted ? 'مايك مغلق' : 'متحدث';
+  updateRoomMini();
+}
+
+/* ---------------- تصغير الغرفة: الصوت يفضل شغال ---------------- */
+function syncNavHeight() {
+  const nav = $('.bottom-nav');
+  if (nav) document.documentElement.style.setProperty('--nav-h', nav.offsetHeight + 'px');
+}
+
+// صيغة العدد بالعربي: واحد، مثنى، جمع (3-10)، و تمييز مفرد منصوب (11+).
+function arabicCount(count, forms) {
+  if (count === 0) return forms.zero;
+  if (count === 1) return forms.one;
+  if (count === 2) return forms.two;
+  if (count <= 10) return `${count} ${forms.few}`;
+  return `${count} ${forms.many}`;
+}
+
+function speakerCountText(count) {
+  return arabicCount(count, { zero: 'لا أحد يتحدث', one: 'متحدث واحد', two: 'متحدثان', few: 'متحدثين', many: 'متحدثًا' });
+}
+
+function presentCountText(count) {
+  return arabicCount(count, { zero: 'لا أحد', one: 'حاضر واحد', two: 'حاضران', few: 'حاضرين', many: 'حاضرًا' });
+}
+
+function updateRoomMini() {
+  const bar = $('#room-mini');
+  if (!bar) return;
+  const client = state.room;
+  if (!client) { bar.hidden = true; document.body.classList.remove('room-min'); return; }
+  $('#room-mini-name').textContent = $('#room-name').textContent || 'غرفة';
+  const members = client.members || [];
+  const speakers = members.filter((member) => !member.muted).length;
+  $('#room-mini-meta').textContent = members.length
+    ? `${speakerCountText(speakers)} · ${presentCountText(members.length)}`
+    : 'جارٍ الاتصال…';
+  const muted = client.muted ?? true;
+  const button = $('#room-mini-mic');
+  button.classList.toggle('off', muted);
+  button.setAttribute('aria-pressed', String(!muted));
+  $('.ctrl-icon', button).textContent = muted ? '🔇' : '🎙️';
+  $('.ctrl-label', button).textContent = muted ? 'مايك مغلق' : 'متحدث';
+  if (!bar.hidden) syncMiniHeight();
+}
+
+function collapseRoomToMini() {
+  if (!state.room) return;
+  $('#room').hidden = true;
+  document.body.classList.remove('room-open');
+  $('#room-mini').hidden = false;
+  document.body.classList.add('room-min');
+  syncNavHeight();
+  updateRoomMini();
+  syncMiniHeight();
+}
+
+// ارتفاع الشريط المصغّر يتقاس من الصفحة نفسها، فالمحتوى ما يتغطاش تحته.
+function syncMiniHeight() {
+  const bar = $('#room-mini');
+  const height = bar && !bar.hidden ? bar.offsetHeight : 0;
+  document.documentElement.style.setProperty('--mini-h', height + 'px');
+}
+
+function minimizeRoom(view) {
+  if (!state.room) return;
+  collapseRoomToMini();
+  if (view) switchView(view);
+}
+
+function restoreRoom() {
+  if (!state.room) return;
+  $('#room-mini').hidden = true;
+  document.body.classList.remove('room-min');
+  document.body.classList.add('room-open');
+  $('#room').hidden = false;
+  updateMicButton();
+  syncFab();
+}
+
+function hideRoomMini() {
+  const bar = $('#room-mini');
+  if (bar) bar.hidden = true;
+  document.body.classList.remove('room-min', 'room-open');
+  document.documentElement.style.setProperty('--mini-h', '0px');
 }
 
 $('#mic-toggle').addEventListener('click', () => state.room?.toggleMic());
@@ -2717,6 +2860,12 @@ $('#room-code').addEventListener('click', async () => {
 });
 
 $('#room-leave').addEventListener('click', () => leaveRoom(false));
+$('#room-min').addEventListener('click', () => minimizeRoom('timeline'));
+$('#room-mini-open').addEventListener('click', restoreRoom);
+$('#room-mini-mic').addEventListener('click', () => state.room?.toggleMic());
+$('#room-mini-leave').addEventListener('click', () => leaveRoom(false));
+window.addEventListener('resize', () => { syncNavHeight(); syncMiniHeight(); });
+syncNavHeight();
 
 function leaveRoom(silent) {
   if (state.room) {
@@ -2725,6 +2874,7 @@ function leaveRoom(silent) {
     state.room = null;
   }
   $('#room').hidden = true;
+  hideRoomMini();
   if (!silent) loadRooms();
 }
 
@@ -3324,9 +3474,21 @@ function hideShareBanner() {
   state.shared = null;
 }
 
+function payloadFromUrl() {
+  const params = new URLSearchParams(location.search);
+  if (!params.has('share') && !params.has('text') && !params.has('url')) return null;
+  const payload = {
+    title: params.get('title') || '',
+    text: params.get('text') || '',
+    url: params.get('url') || '',
+  };
+  return payload.text || payload.url ? payload : null;
+}
+
 async function applySharedPayload() {
-  const payload = await takeSharedPayload();
+  const payload = (await takeSharedPayload()) || payloadFromUrl();
   if (!payload) return false;
+  if (location.search) history.replaceState(null, '', location.pathname);
   const text = sharedComposerText(payload);
   if (!text) return false;
   state.shared = text;

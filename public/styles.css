@@ -122,7 +122,7 @@ textarea { resize: vertical; }
 /* ---------- الهيكل ---------- */
 .app { max-width: 720px; margin: 0 auto; padding: 0 .75rem 5rem; }
 .topbar { position: sticky; top: 0; z-index: 5; background: var(--topbar-bg); backdrop-filter: blur(8px); padding: .6rem 0 .4rem; border-bottom: 1px solid var(--line); margin-bottom: .8rem; }
-.topbar-title { font-weight: 700; font-size: 1.15rem; }
+.topbar-title { font-weight: 700; font-size: 1.15rem; background: none; border: 0; padding: 0; color: inherit; font-family: inherit; cursor: pointer; }
 .topbar-row { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
 .bell {
   position: relative;
@@ -173,7 +173,76 @@ textarea { resize: vertical; }
 .tabs { display: flex; gap: .35rem; margin-top: .35rem; flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
 .tabs::-webkit-scrollbar { display: none; }
 .tab { flex: 1 0 auto; white-space: nowrap; border: 1px solid transparent; background: transparent; padding: .45rem .6rem; border-radius: 999px; color: var(--muted); cursor: pointer; }
-.tab.active { background: var(--brand-soft); color: #7c4a03; font-weight: 600; border-color: #f6d9a8; }
+.tab.active { color: var(--brand-dark); font-weight: 700; }
+
+/* ---------- شريط التنقل السفلي ---------- */
+.bottom-nav {
+  position: fixed;
+  inset-inline: 0;
+  bottom: 0;
+  z-index: 20;
+  display: flex;
+  justify-content: center;
+  gap: .2rem;
+  padding: .35rem .4rem calc(.35rem + env(safe-area-inset-bottom, 0px));
+  background: var(--topbar-bg);
+  border-top: 1px solid var(--line);
+  backdrop-filter: blur(8px);
+}
+.bottom-nav .tab {
+  flex: 0 1 7rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: .3rem .4rem;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+}
+.bottom-nav .tab-ic svg { width: 22px; height: 22px; fill: currentColor; display: block; }
+.bottom-nav .tab-label { font-size: .7rem; line-height: 1.1; }
+.app { padding-bottom: calc(72px + var(--mini-h, 0px)); }
+@media (min-width: 900px) {
+  .bottom-nav .tab { flex: 0 0 8rem; }
+  .app { padding-bottom: calc(80px + var(--mini-h, 0px)); }
+
+}
+
+/* ---------- شريط الغرفة المصغّرة ---------- */
+.room-min-btn { display: inline-flex; align-items: center; justify-content: center; padding: .4rem .5rem; }
+.room-min-btn svg { display: block; }
+.room-mini {
+  position: fixed;
+  inset-inline: 0;
+  bottom: var(--nav-h, 58px);
+  z-index: 21;
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  padding: .4rem .7rem;
+  background: var(--card);
+  border-top: 1px solid var(--line);
+  box-shadow: 0 -8px 20px rgba(43, 33, 24, .10);
+}
+.room-mini[hidden] { display: none; }
+.rm-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: .55rem; background: none; border: 0; padding: .25rem .1rem; font: inherit; color: inherit; text-align: start; cursor: pointer; }
+.rm-dot { width: 9px; height: 9px; flex: 0 0 auto; border-radius: 999px; background: var(--brand); box-shadow: 0 0 0 4px var(--brand-soft); animation: rm-pulse 1.8s ease-in-out infinite; }
+@keyframes rm-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
+.rm-text { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.rm-name { font-size: .92rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rm-meta { font-size: .72rem; color: var(--muted); }
+.rm-actions { display: flex; align-items: center; gap: .4rem; }
+.room-mini .rm-mic { flex-direction: row; gap: .35rem; padding: .45rem .6rem; border-radius: 12px; }
+.room-mini .rm-mic .ctrl-label { font-size: .78rem; }
+.room-mini .rm-mic .ctrl-icon { font-size: 1rem; }
+@media (min-width: 900px) {
+  .room-mini { padding-inline: max(.7rem, calc(50% - 346px)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rm-dot { animation: none; }
+}
+
 
 .view { display: flex; flex-direction: column; gap: .75rem; }
 .view[hidden] { display: none; }
@@ -182,7 +251,7 @@ textarea { resize: vertical; }
 .fab-bar {
   position: fixed;
   inset-inline-start: max(.9rem, calc(50% - 360px - 3.7rem));
-  bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
+  bottom: calc(72px + var(--mini-h, 0px) + env(safe-area-inset-bottom, 0px));
   display: flex; flex-direction: column-reverse; gap: .6rem;
   z-index: 15;
 }
@@ -264,7 +333,7 @@ textarea { resize: vertical; }
 
 /* ---------- الغرفة ---------- */
 .room-screen {
-  position: fixed; inset: 0; z-index: 20;
+  position: fixed; inset: 0; z-index: 25;
   display: flex; flex-direction: column;
   background: linear-gradient(180deg, var(--top-glow) 0%, var(--bg) 40%);
 }
@@ -273,7 +342,8 @@ textarea { resize: vertical; }
 .room-title-wrap { flex: 1; display: flex; align-items: center; gap: .5rem; min-width: 0; }
 #room-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .code-chip { font-family: ui-monospace, monospace; background: var(--brand-soft); color: #7c4a03; border: 1px solid #f3d9ab; border-radius: 999px; padding: .15rem .6rem; cursor: pointer; letter-spacing: 1px; }
-.room-status { color: var(--muted); font-size: .8rem; }
+.room-status { color: var(--muted); font-size: .8rem; white-space: nowrap; }
+@media (max-width: 480px) { .room-status { display: none; } }
 .room-notice { background: var(--soft-warn); border-bottom: 1px solid var(--line); padding: .45rem .8rem; font-size: .9rem; }
 
 .room-body { flex: 1; display: flex; flex-direction: column; min-height: 0; }
@@ -549,9 +619,10 @@ textarea { resize: vertical; }
   display: flex; flex-direction: column; gap: .6rem;
   align-items: center; justify-content: center;
   padding: 2rem 1.2rem;
+  background: var(--bg);
 }
 .boot-screen[hidden] { display: none; }
-.boot-logo { font-size: 1.6rem; font-weight: 700; margin-bottom: .4rem; }
+.boot-logo { width: 76px; height: 76px; border-radius: 20px; display: block; margin-bottom: .4rem; }
 .boot-line { width: 60%; max-width: 260px; }
 
 /* هيكل عظمي لحد ما التايملاين يوصل */
@@ -756,7 +827,7 @@ textarea { resize: vertical; }
 /* ---------- تبويبا الخط الزمني (لك / متابَعون) ---------- */
 .wall-tabs { display: flex; gap: .4rem; margin: 0 0 .7rem; border-bottom: 1px solid var(--line); }
 .wall-tab { flex: 1 1 0; background: none; border: 0; padding: .55rem .3rem; font: inherit; color: var(--muted); cursor: pointer; border-bottom: 2px solid transparent; }
-.wall-tab.active { color: var(--ink); border-bottom-color: var(--accent); font-weight: 700; }
+.wall-tab.active { color: var(--ink); border-bottom-color: var(--ink); font-weight: 700; }
 /* ---------- بطاقة المستخدم ---------- */
 .uc-head { display: flex; gap: .7rem; align-items: center; }
 .uc-name { font-weight: 700; }
