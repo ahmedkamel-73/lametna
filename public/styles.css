@@ -1,3 +1,6 @@
+/* أي عنصر عليه hidden مايظهرش حتى لو عنده display من كلاس */
+[hidden] { display: none !important; }
+
 /* لمتنا — تنسيق عربي RTL، دافي وبسيط، موبايل أولاً */
 
 :root {

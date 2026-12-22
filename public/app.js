@@ -992,6 +992,16 @@ async function loadVerification() {
     requestBtn.hidden = !verification.can_request;
     renewBtn.hidden = !(verification.status === 'active' || verification.status === 'expired');
     line.classList.toggle('warn', !!verification.expiring_soon || verification.status === 'expired');
+    const planField = $('#verify-plan-field');
+    if (verification.status === 'owner') {
+      if (planField) planField.hidden = true;
+      flag.hidden = false;
+      requestBtn.hidden = true;
+      renewBtn.hidden = true;
+      line.textContent = 'حساب صاحب الموقع — موثّق دايماً، مش محتاج طلب و لا تجديد، و مش داخل في أي رقم أو قايمة للمستخدمين.';
+      return;
+    }
+    if (planField) planField.hidden = false;
     if (verification.status === 'active' && verification.expiring_soon) {
       line.textContent = `التوثيق بينتهي بعد ${verification.days_left} يوم (${fmtDate(verification.period_end)}). جدّده عشان الشارة ما تختفيش.`;
     } else if (verification.status === 'active') {
