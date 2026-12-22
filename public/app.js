@@ -811,6 +811,47 @@ $('#fab-refresh').addEventListener('click', async () => {
   }
 });
 
+/* المظهر: فاتح أو داكن أو حسب النظام، ويُحفظ في هذا الجهاز */
+const THEME_KEY = 'lametna_theme';
+const darkQuery = window.matchMedia('(prefers-color-scheme: dark)');
+
+function themeMode() {
+  try {
+    return localStorage.getItem(THEME_KEY) || 'system';
+  } catch (error) {
+    return 'system';
+  }
+}
+
+function applyTheme(mode) {
+  const dark = mode === 'dark' || (mode === 'system' && darkQuery.matches);
+  document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute('content', dark ? '#141210' : '#f59e0b');
+  for (const button of document.querySelectorAll('[data-theme-choice]')) {
+    button.classList.toggle('active', button.dataset.themeChoice === mode);
+  }
+}
+
+applyTheme(themeMode());
+
+darkQuery.addEventListener('change', () => {
+  if (themeMode() === 'system') applyTheme('system');
+});
+
+for (const button of document.querySelectorAll('[data-theme-choice]')) {
+  button.addEventListener('click', () => {
+    const mode = button.dataset.themeChoice;
+    try {
+      localStorage.setItem(THEME_KEY, mode);
+    } catch (error) {
+      /* التخزين ممنوع في بعض المتصفحات؛ نطبّق الاختيار لهذه الجلسة فقط */
+    }
+    applyTheme(mode);
+    toast(mode === 'dark' ? 'المظهر الداكن' : mode === 'light' ? 'المظهر الفاتح' : 'المظهر حسب النظام');
+  });
+}
+
 $('#fab-top').addEventListener('click', () => {
   const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   window.scrollTo({ top: 0, behavior: reduce ? 'auto' : 'smooth' });

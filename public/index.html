@@ -11,7 +11,8 @@
   <link rel="manifest" href="/manifest.json">
   <link rel="icon" href="/icons/icon-192.png">
   <link rel="apple-touch-icon" href="/icons/icon-192.png">
-  <link rel="stylesheet" href="/styles.css?v=3.25">
+  <script src="/theme.js?v=3.28"></script>
+  <link rel="stylesheet" href="/styles.css?v=3.28">
 </head>
 <body>
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
@@ -200,6 +201,17 @@
       <!-- الملف الشخصي -->
       <section id="view-profile" class="view" hidden>
         <a class="btn ghost wide" href="/privacy.html" style="margin-bottom:.6rem">الخصوصية — ما نحتفظ به وما لا نحتفظ به</a>
+        <div class="card" id="theme-card">
+          <div class="panel-head">
+            <h2 class="card-title">المظهر</h2>
+          </div>
+          <div class="segmented" id="theme-choice">
+            <button class="seg" data-theme-choice="system" type="button">حسب النظام</button>
+            <button class="seg" data-theme-choice="light" type="button">فاتح</button>
+            <button class="seg" data-theme-choice="dark" type="button">داكن</button>
+          </div>
+          <p class="hint">يُحفظ اختيارك في هذا الجهاز وحده.</p>
+        </div>
         <div class="card profile-card">
           <button id="avatar-button" class="avatar large" type="button" title="تغيير الصورة"></button>
           <input id="avatar-input" type="file" accept="image/png,image/jpeg,image/webp" hidden>
@@ -423,6 +435,6 @@
     </div>
   </div>
 
-  <script type="module" src="/app.js?v=3.27"></script>
+  <script type="module" src="/app.js?v=3.28"></script>
 </body>
 </html>
