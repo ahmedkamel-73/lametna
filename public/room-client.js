@@ -343,6 +343,23 @@ export class RoomClient extends EventTarget {
     });
   }
 
+  // ننتظر اتصال الـPeerConnection مع مهلة، و نرجّع الحالة اللي وصلناها.
+  waitConnected(pc, ms = 6000) {
+    return new Promise((resolve) => {
+      if (pc.connectionState === 'connected') return resolve('connected');
+      const finish = (state) => {
+        clearTimeout(timer);
+        pc.removeEventListener('connectionstatechange', onChange);
+        resolve(state);
+      };
+      const onChange = () => {
+        if (pc.connectionState === 'connected' || pc.connectionState === 'failed') finish(pc.connectionState);
+      };
+      const timer = setTimeout(() => finish(pc.connectionState), ms);
+      pc.addEventListener('connectionstatechange', onChange);
+    });
+  }
+
   meshEveryone() {
     for (const member of this.members) {
       if (member.peerId === this.self?.peerId) continue;
@@ -357,7 +374,7 @@ export class RoomClient extends EventTarget {
       const pc = new RTCPeerConnection(this.ice);
       this.sfu.pubPc = pc;
       if (this.stream) {
-        for (const track of this.stream.getAudioTracks()) pc.addTrack(track, this.stream);
+        for (const track of this.stream.getAudioTracks()) pc.addTransceiver(track, { direction: 'sendonly' });
       } else {
         try {
           pc.addTransceiver('audio', { direction: 'recvonly' });
@@ -379,6 +396,9 @@ export class RoomClient extends EventTarget {
       await pc.setRemoteDescription({ type: 'answer', sdp: res.sdp });
       this.sfu.publishSession = pub.sessionId;
       this.sfu.mode = 'sfu';
+      // نعلن الجلسة لباقي الغرفة بعد ما الاتصال يبقى قائم، عشان اللي يسحب المسار
+      // ما يطلبش من جلسة لسه مش جاهزة.
+      await this.waitConnected(pc, 6000);
       this.send({ t: 'sfu', sessionId: pub.sessionId, trackName: 'mic' });
       this.emit('sfu', { mode: 'sfu' });
       // قاعدة التوافق: إن وُجد أي عضو في الغرفة على mesh تتحول الغرفة كلها إلى mesh.
@@ -436,21 +456,32 @@ export class RoomClient extends EventTarget {
       audio.playsInline = true;
       entry.audio = audio;
       pc.addEventListener('track', (event) => {
-        audio.srcObject = event.streams[0];
+        audio.srcObject = event.streams[0] || new MediaStream([event.track]);
         document.getElementById('audio-sink')?.append(audio);
         audio.play().catch(() => {});
       });
-      const transceiver = pc.addTransceiver('audio', { direction: 'recvonly' });
-      const offer = await pc.createOffer();
-      await pc.setLocalDescription(offer);
+      // وصفة Cloudflare للاستقبال: نطلب المسار من غير عرض محلي، فيرجّع الـSFU عرضه،
+      // و نردّ عليه بـanswer و نبعته لـ/renegotiate. قبل كده كنا بنبعت عرض من عندنا
+      // و نستنى answer، و الـSFU ما كانش بيرد، فكنا بنرجع لـmesh على طول.
+      let res = null;
+      for (let attempt = 0; attempt < 4; attempt++) {
+        res = await this.postJson('/api/rooms/sfu/pull', {
+          sessionId: sess.sessionId,
+          tracks: [{ sessionId, trackName }],
+        });
+        if (res.sdp) break;
+        // الجلسة عند الناشر قد تكون لسه بتتصل؛ نستنى شوية و نعيد.
+        await new Promise((resolve) => setTimeout(resolve, 500 + attempt * 500));
+      }
+      if (!res || !res.sdp) throw new Error('no_offer');
+      await pc.setRemoteDescription({ type: res.type || 'offer', sdp: res.sdp });
+      const answer = await pc.createAnswer();
+      await pc.setLocalDescription(answer);
       await this.waitIce(pc);
-      const res = await this.postJson('/api/rooms/sfu/pull', {
+      await this.postJson('/api/rooms/sfu/renegotiate', {
         sessionId: sess.sessionId,
         sdp: pc.localDescription.sdp,
-        tracks: [{ sessionId, trackName, mid: transceiver.mid || '0' }],
       });
-      if (!res.sdp) throw new Error('no_answer');
-      await pc.setRemoteDescription({ type: 'answer', sdp: res.sdp });
       this.emit('path', { peerId, relay: true });
     } catch (error) {
       console.warn('sfu_subscribe_failed', peerId, error?.message || error);

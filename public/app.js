@@ -156,6 +156,7 @@ function showApp() {
   $('#tab-admin').hidden = !isAdmin();
   switchView('timeline');
   loadNotifBadge();
+  refreshPushState();
 }
 
 $('#login-form').addEventListener('submit', async (event) => {
@@ -544,6 +545,7 @@ $('#post-submit').addEventListener('click', async () => {
       if (state.quoteOf && !parentId) body.quoted_id = state.quoteOf.id;
       const data = await api('/api/posts', { method: 'POST', body });
       last = data.post;
+      maybeAskPush();
       parentId = parentId || data.post.id;   // باقي السلسلة تتربط بالأول
     }
     if (state.pendingImage && last) {
@@ -735,6 +737,7 @@ function renderUserCard(data) {
       data.is_following = res.is_following;
       data.followers = res.followers;
       renderUserCard(data);
+      if (data.is_following) maybeAskPush();
     } catch (error) {
       toast(error.message, true);
       followButton.disabled = false;
@@ -2701,6 +2704,7 @@ function openRoom(code) {
 
   client.start();
   updateMicButton();
+  maybeAskPush();
   // منفذ تشخيصي للفحص الآلي فقط (بلا أي بيانات حساسة).
   try {
     window.__room = client;
@@ -3518,6 +3522,125 @@ $('#share-to-dm').addEventListener('click', () => {
   $('#dm-search').focus();
 });
 
+
+/* ---------------- إشعارات الويب على التليفون ---------------- */
+
+const PUSH_ASKED_KEY = 'lametna_push_asked';
+
+function pushSupported() {
+  return typeof navigator !== 'undefined' && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+}
+
+function b64uToU8(value) {
+  const s = String(value || '').replace(/-/g, '+').replace(/_/g, '/');
+  const pad = s.length % 4 ? '='.repeat(4 - (s.length % 4)) : '';
+  const bin = atob(s + pad);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+async function pushSubscription() {
+  if (!pushSupported()) return null;
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    return await reg.pushManager.getSubscription();
+  } catch {
+    return null;
+  }
+}
+
+async function enablePush() {
+  if (!pushSupported()) {
+    toast('الإشعارات غير مدعومة في هذا المتصفح.');
+    return false;
+  }
+  const permission = await Notification.requestPermission();
+  if (permission !== 'granted') {
+    toast('لم يتم السماح بالإشعارات.');
+    return false;
+  }
+  try {
+    const { key } = await api('/api/push/key');
+    if (!key) {
+      toast('الإشعارات غير مضبوطة على السيرفر.');
+      return false;
+    }
+    const reg = await navigator.serviceWorker.ready;
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) {
+      sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: b64uToU8(key),
+      });
+    }
+    const raw = sub.toJSON();
+    await api('/api/push/subscribe', {
+      method: 'POST',
+      body: { endpoint: raw.endpoint, keys: raw.keys, ua: navigator.userAgent.slice(0, 180) },
+    });
+    localStorage.setItem(PUSH_ASKED_KEY, 'yes');
+    hidePushAsk();
+    refreshPushState();
+    toast('الإشعارات اتشغلت');
+    return true;
+  } catch (error) {
+    toast('تعذّر تشغيل الإشعارات.', true);
+    return false;
+  }
+}
+
+async function disablePush() {
+  try {
+    const sub = await pushSubscription();
+    if (sub) {
+      await api('/api/push/subscribe', { method: 'DELETE', body: { endpoint: sub.endpoint } }).catch(() => {});
+      await sub.unsubscribe().catch(() => {});
+    } else {
+      await api('/api/push/subscribe', { method: 'DELETE', body: {} }).catch(() => {});
+    }
+    toast('الإشعارات اتقفلت');
+  } catch {
+    toast('تعذّر إيقاف الإشعارات.', true);
+  }
+  refreshPushState();
+}
+
+async function refreshPushState() {
+  const toggle = $('#push-toggle');
+  const hint = $('#push-hint');
+  if (!toggle || !hint) return;
+  if (!pushSupported()) {
+    toggle.disabled = true;
+    toggle.textContent = 'غير مدعوم';
+    hint.textContent = 'هذا المتصفح لا يدعم الإشعارات. جرّب متصفحًا أحدث أو أضف التطبيق إلى الشاشة الرئيسية.';
+    return;
+  }
+  const sub = await pushSubscription();
+  const on = !!sub && Notification.permission === 'granted';
+  toggle.textContent = on ? 'إيقاف' : 'تشغيل';
+  toggle.classList.toggle('danger', on);
+  toggle.setAttribute('aria-pressed', on ? 'true' : 'false');
+  hint.textContent = on
+    ? 'الإشعارات شغالة على هذا الجهاز. تصلك الردود و المتابعات و الرسائل و الغرف.'
+    : 'تصلك تنبيهات الردود و المتابعات و الرسائل حتى لو التطبيق مقفول.';
+}
+
+function hidePushAsk() {
+  const box = $('#push-ask');
+  if (box) box.hidden = true;
+}
+
+// نسأل مرة واحدة، و بعد فعل من المستخدم (نشر/متابعة/دخول غرفة) — مش أول ما الصفحة تفتح.
+function maybeAskPush() {
+  if (!pushSupported()) return;
+  if (Notification.permission !== 'default') return;
+  if (localStorage.getItem(PUSH_ASKED_KEY)) return;
+  const box = $('#push-ask');
+  if (!box) return;
+  box.hidden = false;
+}
+
 /* ---------------- الإقلاع ---------------- */
 
 function routeFromPath() {
@@ -3552,5 +3675,17 @@ async function boot() {
     navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).catch(() => {});
   }
 }
+
+$('#push-toggle')?.addEventListener('click', async () => {
+  const sub = await pushSubscription();
+  const on = !!sub && Notification.permission === 'granted';
+  if (on) await disablePush();
+  else await enablePush();
+});
+$('#push-ask-yes')?.addEventListener('click', () => enablePush());
+$('#push-ask-no')?.addEventListener('click', () => {
+  localStorage.setItem(PUSH_ASKED_KEY, 'later');
+  hidePushAsk();
+});
 
 boot();

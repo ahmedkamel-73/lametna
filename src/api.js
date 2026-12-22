@@ -1,4 +1,5 @@
 // راوتر الـAPI: كل الطلبات تحت /api/
+import { sendPushToUser, pushPublicKey } from './push.js';
 import {
   json,
   fail,
@@ -1549,9 +1550,10 @@ async function toggleFollow(request, env, targetId) {
   const action = body.action === 'unfollow' ? 'unfollow' : 'follow';
   await requireRate(env, `follow:${user.id}`, 120, 3600000, 'محاولات كثيرة. أعد المحاولة بعد قليل.');
   if (action === 'follow') {
-    await env.DB.prepare('INSERT OR IGNORE INTO follows (follower_id, followee_id, created_at) VALUES (?, ?, ?)')
+    const added = await env.DB.prepare('INSERT OR IGNORE INTO follows (follower_id, followee_id, created_at) VALUES (?, ?, ?)')
       .bind(user.id, targetId, now())
       .run();
+    if (added?.meta?.changes) await notify(env, { userId: targetId, actorId: user.id, kind: 'follow' });
   } else {
     await env.DB.prepare('DELETE FROM follows WHERE follower_id = ? AND followee_id = ?').bind(user.id, targetId).run();
   }
@@ -1749,6 +1751,14 @@ async function createRoom(request, env) {
   )
     .bind(code, title, user.id, ts, ts)
     .run();
+  try {
+    const { results } = await env.DB.prepare('SELECT follower_id FROM follows WHERE followee_id = ?1').bind(user.id).all();
+    for (const row of results || []) {
+      await pushForEvent(env, { userId: row.follower_id, actorId: user.id, kind: 'room', roomCode: code });
+    }
+  } catch {
+    /* تنبيه الغرفة مش حرج */
+  }
   return json({ room: { code, title, host_id: user.id, host_name: user.display_name, created_at: ts } }, 201);
 }
 
@@ -1978,6 +1988,19 @@ async function sfuClose(request, env) {
   } catch {
     /* الجلسة قد تكون انتهت بالفعل */
   }
+  return json({ ok: true });
+}
+
+async function sfuRenegotiate(request, env) {
+  const user = await requireUser(request, env);
+  await requireRate(env, `sfu:${user.id}`, 240, 3600000, 'طلبات كثيرة. جرّب بعد قليل.');
+  const body = await readJson(request);
+  const sessionId = String(body.sessionId || '');
+  const sdp = String(body.sdp || '');
+  if (!sessionId || !sdp) throw new HttpError(400, 'bad_session', 'جلسة غير صالحة.');
+  await sfuCall(env, `/sessions/${encodeURIComponent(sessionId)}/renegotiate`, 'PUT', {
+    sessionDescription: { type: 'answer', sdp },
+  });
   return json({ ok: true });
 }
 
@@ -2622,6 +2645,104 @@ async function dmUnreadCount(request, env) {
 /* ------------------------------------------------------------------ */
 
 /** يسجل تنبيه لصاحب المنشور/الرد. مش بنبعت تنبيه لنفسك. */
+
+// ===== إشعارات الويب: حفظ الاشتراك، و إرسال عند كل حدث =====
+const PUSH_WINDOW_MS = 90 * 1000;
+
+const PUSH_TEXT = {
+  reply: (name) => `${name} رد على منشورك`,
+  like: (name) => `${name} أعجب بمنشورك`,
+  repost: (name) => `${name} أعاد نشر منشورك`,
+  quote: (name) => `${name} اقتبس منشورك`,
+  follow: (name) => `${name} بدأ متابعتك`,
+  dm: (name) => `${name} أرسل لك رسالة`,
+  room: (name) => `${name} فتح غرفة صوتية`,
+  mention: (name) => `${name} أشار إليك`,
+};
+
+const PUSH_GROUPED = {
+  reply: 'عدة أشخاص ردوا على منشورك',
+  like: 'عدة أشخاص أعجبوا بمنشورك',
+  repost: 'عدة أشخاص أعادوا نشر منشورك',
+  quote: 'عدة أشخاص اقتبسوا منشورك',
+  follow: 'عدة أشخاص بدأوا متابعتك',
+  dm: 'لديك رسائل جديدة',
+  room: 'غرف صوتية جديدة فُتحت',
+  mention: 'عدة أشخاص أشاروا إليك',
+};
+
+async function pushForEvent(env, { userId, actorId, kind, postId = '', threadId = '', roomCode = '' }) {
+  if (!userId || !actorId || userId === actorId) return;
+  if (!env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY) return;
+  try {
+    const actor = await env.DB.prepare('SELECT display_name, username FROM users WHERE id = ?').bind(actorId).first();
+    const name = actor?.display_name || actor?.username || 'أحد الأعضاء';
+    const ts = Date.now();
+    const recent = await env.DB.prepare('SELECT sent_at, count FROM push_recent WHERE user_id = ?1 AND kind = ?2')
+      .bind(userId, kind)
+      .first();
+    const insideWindow = recent && ts - Number(recent.sent_at) < PUSH_WINDOW_MS;
+    if (insideWindow && Number(recent.count) >= 2) {
+      await env.DB.prepare('UPDATE push_recent SET count = count + 1 WHERE user_id = ?1 AND kind = ?2')
+        .bind(userId, kind)
+        .run();
+      return;
+    }
+    const text = insideWindow
+      ? PUSH_GROUPED[kind] || 'لديك جديد على لمتنا'
+      : (PUSH_TEXT[kind] || ((n) => `${n} — جديد على لمتنا`))(name);
+    const url = postId ? `/p/${postId}` : threadId ? `/messages/${threadId}` : roomCode ? `/?room=${roomCode}` : '/';
+    const payload = { title: 'لمتنا', body: text, url, tag: `lametna-${kind}` };
+    const send = sendPushToUser(env, userId, payload);
+    if (env.__ctx?.waitUntil) env.__ctx.waitUntil(send);
+    else await send;
+    await env.DB.prepare(
+      `INSERT INTO push_recent (user_id, kind, sent_at, count) VALUES (?1, ?2, ?3, 1)
+       ON CONFLICT(user_id, kind) DO UPDATE SET sent_at = ?3, count = CASE WHEN ?3 - push_recent.sent_at < ${PUSH_WINDOW_MS} THEN push_recent.count + 1 ELSE 1 END`
+    )
+      .bind(userId, kind, ts)
+      .run();
+  } catch {
+    /* الإشعار مش حرج */
+  }
+}
+
+async function savePushSubscription(request, env) {
+  const user = await requireUser(request, env);
+  const body = await readJson(request);
+  const endpoint = String(body.endpoint || '').slice(0, 500);
+  const keys = body.keys || {};
+  const p256dh = String(keys.p256dh || '');
+  const auth = String(keys.auth || '');
+  if (!/^https:\/\//.test(endpoint) || !p256dh || !auth) {
+    throw new HttpError(400, 'bad_subscription', 'اشتراك غير صالح.');
+  }
+  const ua = String(body.ua || '').slice(0, 200);
+  const ts = now();
+  await env.DB.prepare(
+    `INSERT INTO push_subscriptions (id, user_id, endpoint, p256dh, auth, ua, created_at, last_ok_at, fail_count)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7, 0)
+     ON CONFLICT(endpoint) DO UPDATE SET user_id = ?2, p256dh = ?4, auth = ?5, ua = ?6`
+  )
+    .bind(newId(), user.id, endpoint, p256dh, auth, ua, ts)
+    .run();
+  return json({ ok: true });
+}
+
+async function deletePushSubscription(request, env) {
+  const user = await requireUser(request, env);
+  const body = await readJson(request);
+  const endpoint = String(body.endpoint || '').slice(0, 500);
+  if (endpoint) {
+    await env.DB.prepare('DELETE FROM push_subscriptions WHERE endpoint = ?1 AND user_id = ?2')
+      .bind(endpoint, user.id)
+      .run();
+  } else {
+    await env.DB.prepare('DELETE FROM push_subscriptions WHERE user_id = ?1').bind(user.id).run();
+  }
+  return json({ ok: true });
+}
+
 async function notify(env, { userId, actorId, kind, postId = '', replyId = '', threadId = '', preview = '' }) {
   if (!userId || !actorId || userId === actorId) return;
   try {
@@ -2632,6 +2753,7 @@ async function notify(env, { userId, actorId, kind, postId = '', replyId = '', t
     )
       .bind(newId(), userId, actorId, kind, postId || '', replyId || '', threadId || '', String(preview || '').slice(0, 140), now())
       .run();
+    await pushForEvent(env, { userId, actorId, kind, postId, threadId });
   } catch {
     /* التنبيه مش حرج: ما نكسرش العملية الأساسية */
   }
@@ -2961,6 +3083,11 @@ async function deleteStory(request, env, storyId) {
 /* ------------------------------------------------------------------ */
 
 export async function handleApi(request, env, ctx, url) {
+  try {
+    env.__ctx = ctx;
+  } catch {
+    /* ignore */
+  }
   const path = url.pathname.replace(/\/+$/, '') || '/api';
   const method = request.method;
 
@@ -3097,10 +3224,14 @@ export async function handleApi(request, env, ctx, url) {
     if (path === '/api/admin/stats' && method === 'GET') return await adminStats(request, env);
     if (path === '/api/admin/insights' && method === 'GET') return await adminInsights(request, env);
     if (path === '/api/admin/tags/backfill' && method === 'POST') return await adminBackfillTags(request, env);
+    if (path === '/api/push/key' && method === 'GET') return json({ key: pushPublicKey(env) });
+    if (path === '/api/push/subscribe' && method === 'POST') return await savePushSubscription(request, env);
+    if (path === '/api/push/subscribe' && method === 'DELETE') return await deletePushSubscription(request, env);
     if (path === '/api/rooms/ice' && method === 'GET') return await roomIce(request, env);
     if (path === '/api/rooms/sfu/session' && method === 'POST') return await sfuSession(request, env);
     if (path === '/api/rooms/sfu/publish' && method === 'POST') return await sfuTracks(request, env, 'local');
     if (path === '/api/rooms/sfu/pull' && method === 'POST') return await sfuTracks(request, env, 'remote');
+    if (path === '/api/rooms/sfu/renegotiate' && method === 'POST') return await sfuRenegotiate(request, env);
     if (path === '/api/rooms/sfu/close' && method === 'POST') return await sfuClose(request, env);
     if (path === '/api/rooms/stat' && method === 'POST') return await roomStat(request, env);
     if (path === '/api/admin/rooms/quality' && method === 'GET') return await adminRoomQuality(request, env);

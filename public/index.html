@@ -13,9 +13,17 @@
   <link rel="apple-touch-icon" href="/icons/icon-192.png">
   <style>html{background:#fef7ec}html[data-theme="dark"]{background:#141210}</style>
   <script src="/theme.js?v=3.28"></script>
-  <link rel="stylesheet" href="/styles.css?v=3.37">
+  <link rel="stylesheet" href="/styles.css?v=3.38">
 </head>
 <body>
+  <div id="push-ask" class="push-ask" hidden>
+    <p id="push-ask-text" class="push-ask-text">هل تريد أن تصلك التنبيهات على هذا الجهاز؟</p>
+    <div class="push-ask-actions">
+      <button id="push-ask-yes" class="btn primary small" type="button">تشغيل الإشعارات</button>
+      <button id="push-ask-no" class="btn ghost small" type="button">لاحقًا</button>
+    </div>
+  </div>
+
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
   <!-- تسجيل الدخول -->
@@ -276,6 +284,14 @@
           <div id="my-blocks" class="mini-list"></div>
         </div>
 
+        <div class="card" id="push-card">
+          <div class="panel-head">
+            <h2 class="card-title">إشعارات على التليفون</h2>
+            <button id="push-toggle" class="btn small" type="button" aria-pressed="false">تشغيل</button>
+          </div>
+          <p id="push-hint" class="hint">تصلك تنبيهات الردود و المتابعات و الرسائل حتى لو التطبيق مقفول.</p>
+        </div>
+
         <div class="card">
           <h2 class="card-title">الناس</h2>
           <input id="people-search" type="search" placeholder="ابحث عن شخص" dir="auto">
@@ -478,6 +494,6 @@
       <button id="user-card-close" class="btn ghost" type="button">إغلاق</button>
     </div>
   </div>
-  <script type="module" src="/app.js?v=3.55"></script>
+  <script type="module" src="/app.js?v=3.57"></script>
 </body>
 </html>

@@ -836,3 +836,22 @@ textarea { resize: vertical; }
 .uc-count strong { color: var(--ink); }
 .uc-list { display: flex; flex-direction: column; gap: .4rem; max-height: 40vh; overflow: auto; }
 .uc-row { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+
+/* شريط سؤال الإشعارات */
+.push-ask {
+  position: fixed;
+  inset-inline: 12px;
+  bottom: calc(72px + env(safe-area-inset-bottom, 0px));
+  z-index: 60;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  box-shadow: var(--shadow);
+  padding: .7rem .8rem;
+  display: flex;
+  flex-direction: column;
+  gap: .5rem;
+}
+.push-ask[hidden] { display: none !important; }
+.push-ask-text { margin: 0; font-size: .95rem; }
+.push-ask-actions { display: flex; gap: .5rem; }
