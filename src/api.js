@@ -1233,6 +1233,9 @@ function decodeEntities(text) {
     .replace(/&nbsp;/g, ' ');
 }
 
+// نسخة كاش المعاينات: نغيّرها لما منطق المعاينة يتغير، عشان الكاش القديم ما يفضلش شغال
+const LINK_PREVIEW_VERSION = 2;
+
 async function linkPreview(request, env, url) {
   const user = await requireUser(request, env);
   await rate(user, env, `preview:${user.id}`, 60, 10 * 60 * 1000, 'معاينات كتير في وقت قصير.');
@@ -1247,7 +1250,7 @@ async function linkPreview(request, env, url) {
     throw new HttpError(400, 'bad_url', 'اللينك مش صالح.');
   }
 
-  const cacheKey = new Request(`https://lametna.us.ci/__link-preview?u=${encodeURIComponent(target.href)}`, { method: 'GET' });
+  const cacheKey = new Request(`https://lametna.us.ci/__link-preview?v=${LINK_PREVIEW_VERSION}&u=${encodeURIComponent(target.href)}`, { method: 'GET' });
   const cache = caches.default;
   const hit = await cache.match(cacheKey);
   if (hit) return hit;
@@ -1256,6 +1259,37 @@ async function linkPreview(request, env, url) {
   let description = '';
   let image = '';
   let site = target.hostname.replace(/^www\./, '');
+
+  // لينك لمنشور جوه لمتنا: الـ Worker مش بيقدر يجيب صفحات نفسه،
+  // فبنجيب المنشور من قاعدة البيانات على طول بدل الجلب.
+  const selfOrigin = new URL(request.url).origin;
+  if (target.origin === selfOrigin) {
+    const m = /^\/(?:p\/([a-z0-9]{6,12})|t\/([\w-]{8,64}))\/?$/.exec(target.pathname);
+    if (m) {
+      const row = await env.DB.prepare(
+        `SELECT p.id, p.short_code, p.text, u.display_name,
+                (SELECT pi.updated_at FROM post_images pi WHERE pi.post_id = p.id) AS image_at
+         FROM posts p JOIN users u ON u.id = p.user_id
+         WHERE (p.short_code = ? OR p.id = ?) AND p.deleted_at IS NULL AND p.hidden = 0`
+      )
+        .bind(m[1] || '', m[2] || m[1] || '')
+        .first();
+      if (row) {
+        const flat = String(row.text || '').replace(/\s+/g, ' ').trim();
+        const payload = {
+          url: `${selfOrigin}/p/${row.short_code || row.id}`,
+          site: 'لمتنا',
+          title: flat.length <= 70 ? flat : `${flat.slice(0, 70).trim()}…`,
+          description: flat.length <= 200 ? flat : `${flat.slice(0, 200).trim()}…`,
+          image: row.image_at ? `${selfOrigin}/api/post-image/${row.id}?v=${row.image_at}` : '',
+        };
+        const response = json(payload);
+        response.headers.set('cache-control', `public, max-age=${LINK_PREVIEW_TTL}`);
+        await caches.default.put(cacheKey, response.clone()).catch(() => {});
+        return response;
+      }
+    }
+  }
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 4000);
