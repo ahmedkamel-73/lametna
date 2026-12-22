@@ -11,7 +11,7 @@
   <link rel="manifest" href="/manifest.json">
   <link rel="icon" href="/icons/icon-192.png">
   <link rel="apple-touch-icon" href="/icons/icon-192.png">
-  <link rel="stylesheet" href="/styles.css?v=2.1">
+  <link rel="stylesheet" href="/styles.css?v=2.4">
 </head>
 <body>
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
@@ -46,6 +46,7 @@
       <nav class="tabs" id="tabs">
         <button class="tab" data-view="timeline" type="button">التايملاين</button>
         <button class="tab" data-view="rooms" type="button">الغرف</button>
+        <button class="tab" data-view="messages" type="button">الرسائل<span id="dm-badge" class="badge" hidden></span></button>
         <button class="tab" data-view="profile" type="button">ملفي</button>
         <button class="tab" data-view="admin" type="button" id="tab-admin" hidden>الإدارة</button>
       </nav>
@@ -54,6 +55,7 @@
     <main class="views">
       <!-- التايملاين -->
       <section id="view-timeline" class="view" hidden>
+        <div class="stories" id="stories-bar" aria-label="الستوري"></div>
         <div class="composer card">
           <div class="composer-head">
             <span id="composer-avatar" class="avatar small"></span>
@@ -97,6 +99,30 @@
       <section id="view-thread" class="view" hidden>
         <button id="thread-back" class="btn ghost small" type="button">→ رجوع</button>
         <div id="thread-body" class="thread-body"></div>
+      </section>
+
+      <!-- الرسائل الخاصة -->
+      <section id="view-messages" class="view" hidden>
+        <div class="card dm-card">
+          <div id="dm-list-wrap">
+            <div class="dm-list-head">
+              <h2 class="card-title">الرسائل</h2>
+              <button id="dm-new" class="btn ghost small" type="button">محادثة جديدة</button>
+            </div>
+            <div id="dm-list" class="dm-list"></div>
+          </div>
+          <div id="dm-conversation" class="dm-conversation" hidden>
+            <header class="dm-head">
+              <button id="dm-back" class="btn ghost small" type="button">→ رجوع</button>
+              <div id="dm-title" class="dm-title"></div>
+            </header>
+            <div id="dm-messages" class="dm-messages" aria-live="polite"></div>
+            <form id="dm-form" class="dm-form">
+              <input id="dm-input" type="text" maxlength="1000" placeholder="اكتب رسالة…" dir="auto" autocomplete="off">
+              <button class="btn primary small" type="submit">إرسال</button>
+            </form>
+          </div>
+        </div>
       </section>
 
       <!-- الملف الشخصي -->
@@ -227,6 +253,54 @@
     <div id="audio-sink" class="audio-sink" aria-hidden="true"></div>
   </div>
 
+  <!-- ستوري جديد -->
+  <div id="story-maker" class="sheet" hidden>
+    <div class="sheet-card story-maker">
+      <h3>ستوري جديد</h3>
+      <div id="story-preview" class="story-preview bg-amber"><p id="story-preview-text"></p><img id="story-preview-img" alt="" hidden></div>
+      <div class="story-bgs" id="story-bgs" role="group" aria-label="لون الخلفية">
+        <button class="bg-dot bg-amber" data-bg="amber" type="button" aria-label="خلفية كهرماني"></button>
+        <button class="bg-dot bg-blue" data-bg="blue" type="button" aria-label="خلفية أزرق"></button>
+        <button class="bg-dot bg-green" data-bg="green" type="button" aria-label="خلفية أخضر"></button>
+        <button class="bg-dot bg-rose" data-bg="rose" type="button" aria-label="خلفية وردي"></button>
+        <button class="bg-dot bg-dark" data-bg="dark" type="button" aria-label="خلفية غامق"></button>
+      </div>
+      <textarea id="story-text" maxlength="280" rows="3" placeholder="اكتب حاجة…" dir="auto"></textarea>
+      <div class="row story-maker-foot">
+        <button id="story-photo" class="btn ghost small" type="button">صورة من الجهاز</button>
+        <span id="story-counter" class="counter" dir="ltr">0 / 280</span>
+      </div>
+      <input id="story-file" type="file" accept="image/*" hidden>
+      <button id="story-publish" class="btn primary wide" type="button">نشر الستوري</button>
+      <button class="btn ghost wide" data-story-act="cancel" type="button">إلغاء</button>
+    </div>
+  </div>
+
+  <!-- عارض الستوري -->
+  <div id="story-viewer" class="story-viewer" hidden>
+    <div class="story-stage">
+      <div class="story-progress" id="story-progress"></div>
+      <header class="story-head">
+        <span id="story-author" class="story-author"></span>
+        <button id="story-close" class="story-close" type="button" aria-label="إغلاق">×</button>
+      </header>
+      <div id="story-body" class="story-body"></div>
+      <footer id="story-foot" class="story-foot"></footer>
+      <button id="story-prev" class="story-nav prev" type="button" aria-label="الستوري السابق"></button>
+      <button id="story-next" class="story-nav next" type="button" aria-label="الستوري التالي"></button>
+    </div>
+  </div>
+
+  <!-- محادثة جديدة -->
+  <div id="dm-new-sheet" class="sheet" hidden>
+    <div class="sheet-card">
+      <h3>محادثة جديدة</h3>
+      <input id="dm-search" type="text" placeholder="دوّر باسم حد" dir="auto" autocomplete="off">
+      <div id="dm-search-results" class="dm-search-results"></div>
+      <button class="btn ghost wide" data-dm-act="cancel" type="button">إلغاء</button>
+    </div>
+  </div>
+
   <!-- قائمة المنشور (ثلاث نقط) -->
   <div id="post-sheet" class="sheet" hidden>
     <div class="sheet-card">
@@ -239,6 +313,6 @@
     </div>
   </div>
 
-  <script type="module" src="/app.js?v=2.1"></script>
+  <script type="module" src="/app.js?v=2.4"></script>
 </body>
 </html>

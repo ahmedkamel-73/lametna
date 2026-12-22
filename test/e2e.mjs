@@ -509,6 +509,114 @@ async function main() {
   const reLogin = await new Client('del2').login(`مؤقت ${stamp}`, 'code-555555');
   check('الحساب المحذوف مايدخلش تاني', reLogin.status === 403 || reLogin.data?.new_account === true);
 
+  console.log('\n١٧) الرسائل الخاصة');
+  const dmA = new Client('dmA');
+  await dmA.login(`هدى ${stamp}`, 'code-313131');
+  const dmB = new Client('dmB');
+  await dmB.login(`كريم ${stamp}`, 'code-323232');
+  const dmC = new Client('dmC');
+  await dmC.login(`نور ${stamp}`, 'code-333333');
+
+  const threadOpen = await dmA.req('/api/dm/threads', { method: 'POST', body: { user_id: dmB.user.id } });
+  check('فتح محادثة = 200', threadOpen.status === 200, `status ${threadOpen.status}`);
+  const threadId = threadOpen.data?.thread?.id;
+  check('المحادثة ليها id', !!threadId);
+  const threadAgain = await dmA.req('/api/dm/threads', { method: 'POST', body: { user_id: dmB.user.id } });
+  check('نفس المحادثة مايتكررش', threadAgain.data?.thread?.id === threadId);
+  const selfThread = await dmA.req('/api/dm/threads', { method: 'POST', body: { user_id: dmA.user.id } });
+  check('محادثة مع النفس مرفوضة = 400', selfThread.status === 400);
+
+  const send1 = await dmA.req(`/api/dm/threads/${threadId}/messages`, { method: 'POST', body: { body: 'إزيك يا كريم' } });
+  check('إرسال رسالة = 201', send1.status === 201, `status ${send1.status}`);
+  const send2 = await dmB.req(`/api/dm/threads/${threadId}/messages`, { method: 'POST', body: { body: 'الحمد لله، إنت عامل إيه؟' } });
+  check('الرد من الطرف التاني', send2.status === 201);
+  const emptyMsg = await dmA.req(`/api/dm/threads/${threadId}/messages`, { method: 'POST', body: { body: '   ' } });
+  check('رسالة فاضية مرفوضة = 400', emptyMsg.status === 400, `status ${emptyMsg.status}`);
+  const longMsg = await dmA.req(`/api/dm/threads/${threadId}/messages`, { method: 'POST', body: { body: 'ا'.repeat(1001) } });
+  check('رسالة أطول من ١٠٠٠ مرفوضة = 400', longMsg.status === 400, `status ${longMsg.status}`);
+
+  const send3 = await dmA.req(`/api/dm/threads/${threadId}/messages`, { method: 'POST', body: { body: 'وصلت الرسالة؟' } });
+  check('رسالة تالتة من A', send3.status === 201);
+  const inboxA = await dmA.req('/api/dm/threads');
+  check('المحادثة ظاهرة عند A', inboxA.data?.threads?.some((t) => t.id === threadId));
+  const inboxB = await dmB.req('/api/dm/threads');
+  const bThread = inboxB.data?.threads?.find((t) => t.id === threadId);
+  check('المحادثة ظاهرة عند B', !!bThread);
+  check('B عنده رسالة غير مقروءة', bThread?.unread >= 1, `unread ${bThread?.unread}`);
+  const unreadBefore = await dmB.req('/api/dm/unread');
+  check('عدّاد غير المقروء فوق الصفر', unreadBefore.data?.unread >= 1, `unread ${unreadBefore.data?.unread}`);
+
+  const messages = await dmB.req(`/api/dm/threads/${threadId}/messages`);
+  check('الرسايل بتوصل للطرفين', messages.data?.messages?.length === 3, `count ${messages.data?.messages?.length}`);
+  check('الرسالة الأولى من A', messages.data?.messages?.[0]?.mine === false);
+  const read = await dmB.req(`/api/dm/threads/${threadId}/read`, { method: 'POST' });
+  check('تعليم المحادثة كمقروءة', read.status === 200);
+  const unreadAfter = await dmB.req('/api/dm/unread');
+  check('العدّاد رجع صفر', unreadAfter.data?.unread === 0, `unread ${unreadAfter.data?.unread}`);
+
+  const outsider = await dmC.req(`/api/dm/threads/${threadId}/messages`);
+  check('طرف تالت مرفوض = 403', outsider.status === 403, `status ${outsider.status}`);
+  const outsiderSend = await dmC.req(`/api/dm/threads/${threadId}/messages`, { method: 'POST', body: { body: 'أنا مش طرف' } });
+  check('طرف تالت مايبعتش = 403', outsiderSend.status === 403, `status ${outsiderSend.status}`);
+  const anonDm = await new Client('anonDm').req('/api/dm/threads');
+  check('غير المسجل مرفوض = 401', anonDm.status === 401);
+
+  await dmB.req(`/api/users/${dmA.user.id}/block`, { method: 'POST' });
+  const blockedSend = await dmA.req(`/api/dm/threads/${threadId}/messages`, { method: 'POST', body: { body: 'وصلت؟' } });
+  check('المحجوب مايوصلهوش رسالة = 403', blockedSend.status === 403, `status ${blockedSend.status}`);
+  const blockedOpen = await dmA.req('/api/dm/threads', { method: 'POST', body: { user_id: dmB.user.id } });
+  check('مش ممكن تفتح محادثة مع اللي حجبك = 403', blockedOpen.status === 403, `status ${blockedOpen.status}`);
+  await dmB.req(`/api/users/${dmA.user.id}/block`, { method: 'DELETE' });
+
+  console.log('\n١٨) الستوري');
+  const storyText = await dmA.req('/api/stories', { method: 'POST', body: { kind: 'text', text: `ستوري تجربة ${stamp}`, bg: 'blue' } });
+  check('نشر ستوري نصي = 201', storyText.status === 201, `status ${storyText.status}`);
+  const storyId = storyText.data?.story?.id;
+  const emptyStory = await dmA.req('/api/stories', { method: 'POST', body: { kind: 'text', text: '   ' } });
+  check('ستوري فاضي مرفوض = 400', emptyStory.status === 400, `status ${emptyStory.status}`);
+  const longStory = await dmA.req('/api/stories', { method: 'POST', body: { kind: 'text', text: 'ا'.repeat(281) } });
+  check('ستوري أطول من ٢٨٠ مرفوض = 400', longStory.status === 400, `status ${longStory.status}`);
+
+  const listB = await dmB.req('/api/stories');
+  const groupA = listB.data?.groups?.find((g) => g.user.id === dmA.user.id);
+  check('ستوري A ظاهر عند B', !!groupA, `groups ${listB.data?.groups?.length}`);
+  check('ستوري B لسه مشافهوش', groupA?.stories?.[0]?.viewed === false);
+  const viewStory = await dmB.req(`/api/stories/${storyId}/view`, { method: 'POST' });
+  check('تعليم الستوري كمشاهد', viewStory.status === 200);
+  const listB2 = await dmB.req('/api/stories');
+  const viewedGroup = listB2.data?.groups?.find((g) => g.user.id === dmA.user.id);
+  check('بقى متشاهد عند B', viewedGroup?.stories?.[0]?.viewed === true);
+
+  const mineList = await dmA.req('/api/stories');
+  const mineGroup = mineList.data?.groups?.find((g) => g.user.id === dmA.user.id);
+  check('صاحب الستوري شايف عدد المشاهدات', mineGroup?.stories?.[0]?.views >= 1, `views ${mineGroup?.stories?.[0]?.views}`);
+  check('ستوري صاحبه معلم mine', mineGroup?.stories?.[0]?.mine === true);
+
+  const storyImage = await dmA.req('/api/stories', {
+    method: 'POST',
+    body: { kind: 'image', data: PNG_1PX, text: 'صورة' },
+  });
+  check('نشر ستوري صورة = 201', storyImage.status === 201, `status ${storyImage.status}`);
+  const imageId = storyImage.data?.story?.id;
+  const media = await fetch(`${BASE}/api/stories/${imageId}/media`);
+  const mediaType = media.headers.get('content-type') || '';
+  const mediaBytes = new Uint8Array(await media.arrayBuffer());
+  check('صورة الستوري بترجع image/png', mediaType.startsWith('image/png'), mediaType);
+  check('أول بايتات الصورة PNG', mediaBytes[0] === 0x89 && mediaBytes[1] === 0x50, `${mediaBytes[0]},${mediaBytes[1]}`);
+
+  const storyDeleteOther = await dmB.req(`/api/stories/${storyId}`, { method: 'DELETE' });
+  check('مش ممكن تحذف ستوري غيرك = 403', storyDeleteOther.status === 403, `status ${storyDeleteOther.status}`);
+  const storyDelete = await dmA.req(`/api/stories/${storyId}`, { method: 'DELETE' });
+  check('صاحب الستوري يحذفه', storyDelete.status === 200);
+  const listAfterDelete = await dmB.req('/api/stories');
+  const goneGroup = listAfterDelete.data?.groups?.find((g) => g.user.id === dmA.user.id);
+  check('الستوري المحذوف اختفى', !goneGroup?.stories?.some((s) => s.id === storyId));
+
+  await dmB.req(`/api/users/${dmA.user.id}/block`, { method: 'POST' });
+  const blockedStories = await dmB.req('/api/stories');
+  check('ستوري المحجوب مش ظاهر', !blockedStories.data?.groups?.some((g) => g.user.id === dmA.user.id));
+  await dmB.req(`/api/users/${dmA.user.id}/block`, { method: 'DELETE' });
+
   console.log(`\n=== النتيجة: ${passed} نجح، ${failures.length} فشل ===`);
   if (failures.length) {
     for (const failure of failures) console.log(`  ✗ ${failure}`);

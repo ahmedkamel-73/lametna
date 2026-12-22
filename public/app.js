@@ -94,7 +94,8 @@ function fillAvatar(target, user, size = '') {
   target.replaceChildren();
   const version = avatarVersions.get(user.id);
   if (user.avatar) {
-    const img = el('img', { alt: '', src: version ? `${user.avatar}?v=${version}` : user.avatar });
+    const base = user.avatar.includes('?') ? user.avatar : version ? `${user.avatar}?v=${version}` : user.avatar;
+    const img = el('img', { alt: '', src: base });
     img.addEventListener('error', () => {
       img.remove();
       target.textContent = initial(user.name);
@@ -165,6 +166,9 @@ $('#login-form').addEventListener('submit', async (event) => {
     });
     state.me = data.user;
     showApp();
+    loadStories();
+    refreshUnread();
+    setInterval(refreshUnread, 45000);
     toast(data.new_account ? 'أهلاً بيك في لمتنا' : 'أهلاً بيك تاني');
   } catch (error) {
     errorBox.textContent = error.message;
@@ -181,10 +185,12 @@ function switchView(view) {
   state.view = view;
   for (const tab of $$('.tab')) tab.classList.toggle('active', tab.dataset.view === view);
   for (const section of $$('.view')) section.hidden = section.id !== `view-${view}`;
-  if (view === 'timeline') loadWall(true);
+  if (view === 'timeline') { loadWall(true); loadStories(); }
   if (view === 'rooms') loadRooms();
+  if (view === 'messages') loadDm();
   if (view === 'profile') loadProfile();
   if (view === 'admin') loadAdmin();
+  if (view !== 'messages') stopDmPolling();
 }
 
 $('#tabs').addEventListener('click', (event) => {
@@ -852,7 +858,7 @@ $('#avatar-input').addEventListener('change', async (event) => {
     const dataUrl = await shrinkImage(file, 320);
     const data = await api('/api/me/avatar', { method: 'PUT', body: { data_url: dataUrl } });
     avatarVersions.set(state.me.id, data.avatar_version);
-    state.me.avatar = `/api/avatar/${state.me.id}`;
+    state.me.avatar = `/api/avatar/${state.me.id}?v=${data.avatar_version}`;
     fillAvatar($('#avatar-button'), state.me, 'large');
     toast('الصورة اتغيرت');
     loadWall(false);
@@ -1347,6 +1353,415 @@ function openMemberSheet(member, isMe) {
       if (act === 'kick' && confirm(`${member.name} هيخرج من الغرفة`)) client.kick(member.peerId);
     };
   });
+}
+
+/* ---------------- الستوري ---------------- */
+
+const storyState = { groups: [], gi: 0, si: 0, timer: null, image: null, bg: 'amber' };
+
+async function loadStories() {
+  try {
+    const data = await api('/api/stories');
+    storyState.groups = data.groups || [];
+  } catch {
+    storyState.groups = [];
+  }
+  renderStoriesBar();
+}
+
+function renderStoriesBar() {
+  const bar = $('#stories-bar');
+  if (!bar) return;
+  bar.replaceChildren();
+  const add = el('button', { class: 'story-chip', type: 'button', 'aria-label': 'اعمل ستوري جديد' });
+  const addRing = el('span', { class: 'story-ring add' });
+  addRing.append(el('span', { class: 'story-plus', text: '+' }));
+  add.append(addRing, el('span', { class: 'story-name', text: 'ستوريك' }));
+  add.addEventListener('click', openStoryMaker);
+  bar.append(add);
+
+  storyState.groups.forEach((group, gi) => {
+    const fresh = group.stories.some((story) => !story.viewed);
+    const chip = el('button', {
+      class: 'story-chip',
+      type: 'button',
+      'aria-label': `ستوري ${group.mine ? 'بتاعك' : group.user.name}`,
+    });
+    const ring = el('span', { class: `story-ring${fresh ? ' unread' : ''}` });
+    ring.append(avatarNode(group.user, 'story'));
+    chip.append(ring, el('span', { class: 'story-name', text: group.mine ? 'أنت' : group.user.name }));
+    chip.addEventListener('click', () => openStoryViewer(gi));
+    bar.append(chip);
+  });
+}
+
+function openStoryMaker() {
+  storyState.image = null;
+  storyState.bg = 'amber';
+  $('#story-text').value = '';
+  $('#story-counter').textContent = '0 / 280';
+  const preview = $('#story-preview');
+  preview.className = 'story-preview bg-amber';
+  $('#story-preview-text').textContent = '';
+  $('#story-preview-img').hidden = true;
+  $('#story-preview-img').removeAttribute('src');
+  $('#story-maker').hidden = false;
+  $('#story-text').focus();
+}
+
+$('#story-text').addEventListener('input', () => {
+  const text = $('#story-text').value;
+  $('#story-counter').textContent = `${text.length} / 280`;
+  $('#story-preview-text').textContent = text;
+});
+
+$('#story-bgs').addEventListener('click', (event) => {
+  const dot = event.target.closest('.bg-dot');
+  if (!dot) return;
+  storyState.bg = dot.dataset.bg;
+  $('#story-preview').className = `story-preview bg-${storyState.bg}`;
+});
+
+$('#story-photo').addEventListener('click', () => $('#story-file').click());
+
+$('#story-file').addEventListener('change', async (event) => {
+  const file = event.target.files?.[0];
+  if (!file) return;
+  try {
+    storyState.image = await shrinkStory(file);
+    const img = $('#story-preview-img');
+    img.src = storyState.image;
+    img.hidden = false;
+  } catch (error) {
+    toast(error.message, true);
+  } finally {
+    event.target.value = '';
+  }
+});
+
+function shrinkStory(file) {
+  return new Promise((resolve, reject) => {
+    if (!file.type.startsWith('image/')) return reject(new Error('اختار صورة.'));
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('مش قادر أقرأ الصورة.'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('الصورة مش صالحة.'));
+      img.onload = () => {
+        const maxW = 720;
+        const maxH = 1280;
+        const scale = Math.min(1, maxW / img.width, maxH / img.height);
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL('image/jpeg', 0.82));
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+$('#story-publish').addEventListener('click', async () => {
+  const button = $('#story-publish');
+  const text = $('#story-text').value.trim();
+  if (!text && !storyState.image) return toast('اكتب حاجة أو اختار صورة', true);
+  button.disabled = true;
+  try {
+    const body = storyState.image
+      ? { kind: 'image', data: storyState.image, text: text || undefined }
+      : { kind: 'text', text, bg: storyState.bg };
+    await api('/api/stories', { method: 'POST', body });
+    $('#story-maker').hidden = true;
+    toast('الستوري اتنشر');
+    await loadStories();
+  } catch (error) {
+    toast(error.message, true);
+  } finally {
+    button.disabled = false;
+  }
+});
+
+$('#story-maker').addEventListener('click', (event) => {
+  const act = event.target.closest('[data-story-act]')?.dataset.storyAct;
+  if (act === 'cancel' || event.target.id === 'story-maker') $('#story-maker').hidden = true;
+});
+
+function currentStoryGroup() {
+  return storyState.groups[storyState.gi];
+}
+
+function openStoryViewer(gi) {
+  if (!storyState.groups[gi]) return;
+  storyState.gi = gi;
+  storyState.si = 0;
+  $('#story-viewer').hidden = false;
+  showStory();
+}
+
+function showStory() {
+  clearTimeout(storyState.timer);
+  const group = currentStoryGroup();
+  if (!group) return closeStoryViewer();
+  const story = group.stories[storyState.si];
+  if (!story) return closeStoryViewer();
+
+  $('#story-author').textContent = group.mine ? 'ستوريك' : group.user.name;
+  const progress = $('#story-progress');
+  progress.replaceChildren(
+    ...group.stories.map((_, i) => {
+      const bar = el('span', { class: 'story-bar' });
+      const fill = el('span', { class: 'story-fill' });
+      if (i < storyState.si) fill.style.width = '100%';
+      if (i === storyState.si) fill.classList.add('active');
+      bar.append(fill);
+      return bar;
+    })
+  );
+
+  const body = $('#story-body');
+  body.replaceChildren();
+  body.className = `story-body bg-${story.bg || 'amber'}`;
+  if (story.kind === 'image' && story.has_media) {
+    body.append(el('img', { class: 'story-image', src: `/api/stories/${story.id}/media`, alt: '' }));
+  }
+  if (story.text) body.append(el('p', { class: 'story-text', text: story.text }));
+
+  const foot = $('#story-foot');
+  foot.replaceChildren();
+  if (story.mine) {
+    foot.append(el('span', { class: 'story-views', text: `${story.views} شافوا الستوري` }));
+    const del = el('button', { class: 'btn ghost small danger', type: 'button', text: 'حذف' });
+    del.addEventListener('click', async () => {
+      try {
+        await api(`/api/stories/${story.id}`, { method: 'DELETE' });
+        closeStoryViewer();
+        await loadStories();
+        toast('الستوري اتحذف');
+      } catch (error) {
+        toast(error.message, true);
+      }
+    });
+    foot.append(del);
+  } else {
+    foot.append(el('span', { class: 'story-views', text: timeAgo(story.created_at) }));
+    if (!story.viewed) {
+      story.viewed = true;
+      api(`/api/stories/${story.id}/view`, { method: 'POST' }).catch(() => {});
+    }
+  }
+
+  storyState.timer = setTimeout(() => nextStory(), story.kind === 'image' ? 6000 : 5000);
+}
+
+function nextStory() {
+  const group = currentStoryGroup();
+  if (!group) return closeStoryViewer();
+  if (storyState.si + 1 < group.stories.length) {
+    storyState.si += 1;
+    return showStory();
+  }
+  if (storyState.gi + 1 < storyState.groups.length) {
+    storyState.gi += 1;
+    storyState.si = 0;
+    return showStory();
+  }
+  closeStoryViewer();
+}
+
+function prevStory() {
+  if (storyState.si > 0) {
+    storyState.si -= 1;
+    return showStory();
+  }
+  if (storyState.gi > 0) {
+    storyState.gi -= 1;
+    storyState.si = Math.max(0, currentStoryGroup().stories.length - 1);
+    return showStory();
+  }
+  showStory();
+}
+
+function closeStoryViewer() {
+  clearTimeout(storyState.timer);
+  storyState.timer = null;
+  $('#story-viewer').hidden = true;
+  renderStoriesBar();
+  refreshUnread();
+}
+
+$('#story-next').addEventListener('click', nextStory);
+$('#story-prev').addEventListener('click', prevStory);
+$('#story-close').addEventListener('click', closeStoryViewer);
+
+/* ---------------- الرسائل الخاصة ---------------- */
+
+const dmState = { threads: [], thread: null, other: null, timer: null, unreadTimer: null };
+
+async function refreshUnread() {
+  try {
+    const data = await api('/api/dm/unread');
+    const badge = $('#dm-badge');
+    badge.textContent = data.unread > 9 ? '٩+' : String(data.unread || '');
+    badge.hidden = !data.unread;
+  } catch {
+    /* مش مشكلة */
+  }
+}
+
+async function loadDm() {
+  const list = $('#dm-list');
+  try {
+    const data = await api('/api/dm/threads');
+    dmState.threads = data.threads || [];
+  } catch (error) {
+    toast(error.message, true);
+    dmState.threads = [];
+  }
+  list.replaceChildren();
+  if (!dmState.threads.length) {
+    list.append(el('p', { class: 'hint', text: 'مفيش محادثات لسه. اضغط «محادثة جديدة» وابعت لحد.' }));
+    return;
+  }
+  for (const thread of dmState.threads) {
+    const row = el('button', { class: 'dm-row', type: 'button' });
+    row.append(avatarNode(thread.other, 'small'));
+    const main = el('div', { class: 'dm-row-main' });
+    const nameRow = el('div', { class: 'dm-row-name' });
+    nameRow.append(el('span', { text: thread.other.name }));
+    if (thread.other.verified) nameRow.append(iconEl('verified', 'tiny'));
+    main.append(nameRow, el('span', { class: 'dm-row-preview', text: thread.last_body || '—' }));
+    row.append(main);
+    if (thread.unread) row.append(el('span', { class: 'badge inline', text: String(thread.unread) }));
+    row.addEventListener('click', () => openDm(thread));
+    list.append(row);
+  }
+  refreshUnread();
+}
+
+async function openDm(thread) {
+  dmState.thread = thread;
+  dmState.other = thread.other;
+  $('#dm-list-wrap').hidden = true;
+  $('#dm-conversation').hidden = false;
+  const title = $('#dm-title');
+  title.replaceChildren(el('span', { text: thread.other.name }));
+  if (thread.other.verified) title.append(iconEl('verified', 'tiny'));
+  $('#dm-messages').replaceChildren(el('p', { class: 'hint', text: 'بنحمّل…' }));
+  await loadDmMessages();
+  $('#dm-input').focus();
+  clearInterval(dmState.timer);
+  dmState.timer = setInterval(() => {
+    if (state.view === 'messages' && dmState.thread) loadDmMessages(true);
+  }, 6000);
+}
+
+function closeDm() {
+  clearInterval(dmState.timer);
+  dmState.timer = null;
+  dmState.thread = null;
+  $('#dm-conversation').hidden = true;
+  $('#dm-list-wrap').hidden = false;
+  loadDm();
+}
+
+async function loadDmMessages(silent = false) {
+  if (!dmState.thread) return;
+  let data;
+  try {
+    data = await api(`/api/dm/threads/${dmState.thread.id}/messages`);
+  } catch (error) {
+    if (!silent) toast(error.message, true);
+    return;
+  }
+  if (dmState.other && data.other) dmState.other = data.other;
+  const box = $('#dm-messages');
+  const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+  const last = dmState.thread.messages?.at(-1)?.id;
+  box.replaceChildren();
+  if (!data.messages.length) box.append(el('p', { class: 'hint', text: 'مفيش رسايل. ابدأ إنت.' }));
+  for (const message of data.messages) {
+    const bubble = el('div', { class: `dm-bubble${message.mine ? ' mine' : ''}` });
+    bubble.append(el('span', { class: 'dm-text', text: message.body }));
+    bubble.append(el('span', { class: 'dm-time', text: timeAgo(message.created_at) }));
+    box.append(bubble);
+  }
+  dmState.thread.messages = data.messages;
+  if (!silent || atBottom || last !== data.messages.at(-1)?.id) box.scrollTop = box.scrollHeight;
+  await api(`/api/dm/threads/${dmState.thread.id}/read`, { method: 'POST' }).catch(() => {});
+  refreshUnread();
+}
+
+$('#dm-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const input = $('#dm-input');
+  const body = input.value.trim();
+  if (!body || !dmState.thread) return;
+  input.value = '';
+  try {
+    await api(`/api/dm/threads/${dmState.thread.id}/messages`, { method: 'POST', body: { body } });
+    await loadDmMessages(true);
+  } catch (error) {
+    toast(error.message, true);
+    input.value = body;
+  }
+});
+
+$('#dm-back').addEventListener('click', closeDm);
+
+$('#dm-new').addEventListener('click', () => {
+  $('#dm-search').value = '';
+  $('#dm-search-results').replaceChildren();
+  $('#dm-new-sheet').hidden = false;
+  $('#dm-search').focus();
+});
+
+let dmSearchTimer = null;
+$('#dm-search').addEventListener('input', () => {
+  clearTimeout(dmSearchTimer);
+  const query = $('#dm-search').value.trim();
+  dmSearchTimer = setTimeout(async () => {
+    const box = $('#dm-search-results');
+    try {
+      const data = await api(`/api/people?q=${encodeURIComponent(query)}`);
+      box.replaceChildren();
+      if (!data.people?.length) {
+        box.append(el('p', { class: 'hint', text: 'مفيش حد بالاسم ده.' }));
+        return;
+      }
+      for (const person of data.people.slice(0, 12)) {
+        const row = el('button', { class: 'dm-row', type: 'button' });
+        row.append(avatarNode(person, 'small'), el('span', { class: 'dm-row-name', text: person.name }));
+        row.addEventListener('click', async () => {
+          try {
+            const created = await api('/api/dm/threads', { method: 'POST', body: { user_id: person.id } });
+            $('#dm-new-sheet').hidden = true;
+            await loadDm();
+            const thread = dmState.threads.find((item) => item.id === created.thread.id)
+              || { id: created.thread.id, other: created.thread.other, messages: [] };
+            openDm(thread);
+          } catch (error) {
+            toast(error.message, true);
+          }
+        });
+        box.append(row);
+      }
+    } catch (error) {
+      box.replaceChildren(el('p', { class: 'hint', text: error.message }));
+    }
+  }, 250);
+});
+
+$('#dm-new-sheet').addEventListener('click', (event) => {
+  if (event.target.closest('[data-dm-act="cancel"]') || event.target.id === 'dm-new-sheet') {
+    $('#dm-new-sheet').hidden = true;
+  }
+});
+
+function stopDmPolling() {
+  clearInterval(dmState.timer);
+  dmState.timer = null;
 }
 
 /* ---------------- الإقلاع ---------------- */

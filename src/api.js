@@ -31,6 +31,13 @@ const AVATAR_MAX_BYTES = 200 * 1024;
 
 const AVATAR_MIMES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
 
+/**
+ * رابط الصورة مربوط بـupdated_at، فأي تغيير في الصورة بيغيّر الرابط نفسه.
+ * كده مفيش متصفح أو كاش يقدر يعرض صورة قديمة أو 404 قديم بعد الرفع.
+ */
+const avatarUrlSql = (expr) =>
+  `(SELECT '/api/avatar/' || ${expr} || '?v=' || a.updated_at FROM avatars a WHERE a.user_id = ${expr})`;
+
 /* ------------------------------------------------------------------ */
 /* الجلسة و الهوية                                                     */
 /* ------------------------------------------------------------------ */
@@ -95,7 +102,8 @@ async function login(request, env) {
   const existing = await env.DB.prepare(
     `SELECT u.id, u.handle, u.display_name, u.bio, u.code_hash, u.role, u.status, u.verified,
             u.deleted_at,
-            (SELECT count(*) FROM avatars a WHERE a.user_id = u.id) AS has_avatar
+            (SELECT count(*) FROM avatars a WHERE a.user_id = u.id) AS has_avatar,
+            (SELECT '/api/avatar/' || u.id || '?v=' || a.updated_at FROM avatars a WHERE a.user_id = u.id) AS avatar_url
      FROM users u WHERE u.handle = ?`
   )
     .bind(handle)
@@ -120,6 +128,7 @@ async function login(request, env) {
       status: existing.status,
       verified: existing.verified,
       has_avatar: existing.has_avatar > 0,
+      avatar_url: existing.avatar_url || null,
     };
   } else {
     const id = newId();
@@ -141,6 +150,7 @@ async function login(request, env) {
       status: 'active',
       verified: 0,
       has_avatar: 0,
+      avatar_url: null,
     };
   }
 
@@ -162,7 +172,7 @@ function publicUser(user, extra = {}) {
     role: user.role || 'user',
     status: user.status || 'active',
     verified: !!user.verified,
-    avatar: user.has_avatar ? `/api/avatar/${user.id}` : null,
+    avatar: user.avatar_url || (user.has_avatar ? `/api/avatar/${user.id}` : null),
     ...extra,
   };
 }
@@ -190,7 +200,11 @@ async function getMe(request, env) {
   ]);
   return json({
     user: publicUser(
-      { ...user, has_avatar: avatar ? 1 : 0 },
+      {
+        ...user,
+        has_avatar: avatar ? 1 : 0,
+        avatar_url: avatar ? `/api/avatar/${user.id}?v=${avatar.updated_at}` : null,
+      },
       { stats, avatar_version: avatar?.updated_at || 0 }
     ),
   });
@@ -230,7 +244,13 @@ async function patchMe(request, env) {
     .bind(user.id)
     .first();
   const avatar = await env.DB.prepare('SELECT updated_at FROM avatars WHERE user_id = ?').bind(user.id).first();
-  return json({ user: publicUser({ ...fresh, has_avatar: avatar ? 1 : 0 }) });
+  return json({
+    user: publicUser({
+      ...fresh,
+      has_avatar: avatar ? 1 : 0,
+      avatar_url: avatar ? `/api/avatar/${user.id}?v=${avatar.updated_at}` : null,
+    }),
+  });
 }
 
 async function putAvatar(request, env) {
@@ -270,8 +290,10 @@ async function getAvatar(env, userId, request) {
   if (!row?.data_b64) return new Response('not found', { status: 404, headers: { 'cache-control': 'no-store' } });
 
   const etag = `"a${row.updated_at}"`;
+  // مفيش كاش طويل: الصورة تتأكد من السيرفر كل مرة (etag بيخلي الرد 304 رخيص)
+  const fresh = 'private, max-age=0, must-revalidate';
   if (request.headers.get('if-none-match') === etag) {
-    return new Response(null, { status: 304, headers: { etag } });
+    return new Response(null, { status: 304, headers: { etag, 'cache-control': fresh } });
   }
   let bytes;
   try {
@@ -282,7 +304,7 @@ async function getAvatar(env, userId, request) {
   return new Response(bytes, {
     headers: {
       'content-type': row.mime,
-      'cache-control': 'public, max-age=86400',
+      'cache-control': fresh,
       etag,
       'x-content-type-options': 'nosniff',
     },
@@ -303,7 +325,8 @@ const POST_COLUMNS = `
   EXISTS(SELECT 1 FROM likes l2 WHERE l2.post_id = p.id AND l2.user_id = ?1) AS liked,
   EXISTS(SELECT 1 FROM saved s WHERE s.post_id = p.id AND s.user_id = ?1) AS saved,
   EXISTS(SELECT 1 FROM posts rp2 WHERE rp2.repost_of = p.id AND rp2.user_id = ?1 AND rp2.deleted_at IS NULL) AS reposted,
-  (SELECT count(*) FROM avatars a WHERE a.user_id = p.user_id) AS has_avatar
+  (SELECT count(*) FROM avatars a WHERE a.user_id = p.user_id) AS has_avatar,
+            (SELECT '/api/avatar/' || p.user_id || '?v=' || a.updated_at FROM avatars a WHERE a.user_id = p.user_id) AS avatar_url
 `;
 
 function shapePost(row, viewerId, extra = {}) {
@@ -318,7 +341,7 @@ function shapePost(row, viewerId, extra = {}) {
       name: row.author_name,
       handle: row.author_handle,
       verified: !!row.author_verified,
-      avatar: row.has_avatar ? `/api/avatar/${row.user_id}` : null,
+      avatar: row.avatar_url || null,
     },
     likes: row.likes,
     replies: row.replies,
@@ -554,7 +577,8 @@ async function getReplies(request, env, postId) {
   await requireUser(request, env);
   const { results } = await env.DB.prepare(
     `SELECT r.id, r.text, r.created_at, r.user_id, u.display_name AS author_name, u.verified AS author_verified,
-            (SELECT count(*) FROM avatars a WHERE a.user_id = r.user_id) AS has_avatar
+            (SELECT count(*) FROM avatars a WHERE a.user_id = r.user_id) AS has_avatar,
+            (SELECT '/api/avatar/' || r.user_id || '?v=' || a.updated_at FROM avatars a WHERE a.user_id = r.user_id) AS avatar_url
      FROM replies r JOIN users u ON u.id = r.user_id
      WHERE r.post_id = ? AND r.deleted_at IS NULL
      ORDER BY r.created_at ASC LIMIT 200`
@@ -570,7 +594,7 @@ async function getReplies(request, env, postId) {
         id: r.user_id,
         name: r.author_name,
         verified: !!r.author_verified,
-        avatar: r.has_avatar ? `/api/avatar/${r.user_id}` : null,
+        avatar: r.avatar_url || null,
       },
     })),
   });
@@ -590,13 +614,18 @@ async function createReply(request, env, postId) {
   await env.DB.prepare('INSERT INTO replies (id, post_id, user_id, text, created_at) VALUES (?, ?, ?, ?, ?)')
     .bind(id, postId, user.id, text, ts)
     .run();
+  const avatarRow = await env.DB.prepare('SELECT updated_at FROM avatars WHERE user_id = ?').bind(user.id).first();
   return json(
     {
       reply: {
         id,
         text,
         created_at: ts,
-        author: { id: user.id, name: user.display_name, avatar: `/api/avatar/${user.id}` },
+        author: {
+          id: user.id,
+          name: user.display_name,
+          avatar: avatarRow ? `/api/avatar/${user.id}?v=${avatarRow.updated_at}` : null,
+        },
       },
     },
     201
@@ -675,7 +704,8 @@ async function listBlocks(request, env) {
   const user = await requireUser(request, env);
   const { results } = await env.DB.prepare(
     `SELECT u.id, u.display_name, u.handle,
-            (SELECT count(*) FROM avatars a WHERE a.user_id = u.id) AS has_avatar
+            (SELECT count(*) FROM avatars a WHERE a.user_id = u.id) AS has_avatar,
+            (SELECT '/api/avatar/' || u.id || '?v=' || a.updated_at FROM avatars a WHERE a.user_id = u.id) AS avatar_url
      FROM blocks b JOIN users u ON u.id = b.blocked_id
      WHERE b.blocker_id = ? ORDER BY b.created_at DESC`
   )
@@ -686,7 +716,7 @@ async function listBlocks(request, env) {
       id: u.id,
       name: u.display_name,
       handle: u.handle,
-      avatar: u.has_avatar ? `/api/avatar/${u.id}` : null,
+      avatar: u.avatar_url || null,
     })),
   });
 }
@@ -739,6 +769,13 @@ async function deleteAccount(request, env) {
   await env.DB.prepare('DELETE FROM avatars WHERE user_id = ?').bind(user.id).run();
   await env.DB.prepare('DELETE FROM saved WHERE user_id = ?').bind(user.id).run();
   await env.DB.prepare('DELETE FROM blocks WHERE blocker_id = ? OR blocked_id = ?').bind(user.id, user.id).run();
+  await env.DB.prepare('UPDATE dm_messages SET deleted_at = ?, body = ? WHERE from_id = ? AND deleted_at IS NULL')
+    .bind(ts, 'رسالة من حساب محذوف', user.id)
+    .run();
+  await env.DB.prepare('UPDATE stories SET deleted_at = ? WHERE user_id = ? AND deleted_at IS NULL')
+    .bind(ts, user.id)
+    .run();
+  await env.DB.prepare('DELETE FROM story_views WHERE user_id = ?').bind(user.id).run();
   return json({ ok: true }, 200, { 'set-cookie': clearCookie({ secure: isHttps(request) }) });
 }
 
@@ -752,13 +789,15 @@ async function getPeople(request, env, url) {
   const stmt = q
     ? env.DB.prepare(
         `SELECT id, display_name, handle, bio, verified,
-                (SELECT count(*) FROM avatars a WHERE a.user_id = users.id) AS has_avatar
+                (SELECT count(*) FROM avatars a WHERE a.user_id = users.id) AS has_avatar,
+            (SELECT '/api/avatar/' || users.id || '?v=' || a.updated_at FROM avatars a WHERE a.user_id = users.id) AS avatar_url
          FROM users WHERE handle LIKE ? AND id != ? AND deleted_at IS NULL AND status != 'banned'
          ORDER BY last_seen_at DESC LIMIT 30`
       ).bind(`%${normalizeHandle(q)}%`, user.id)
     : env.DB.prepare(
         `SELECT id, display_name, handle, bio, verified,
-                (SELECT count(*) FROM avatars a WHERE a.user_id = users.id) AS has_avatar
+                (SELECT count(*) FROM avatars a WHERE a.user_id = users.id) AS has_avatar,
+            (SELECT '/api/avatar/' || users.id || '?v=' || a.updated_at FROM avatars a WHERE a.user_id = users.id) AS avatar_url
          FROM users WHERE id != ? AND deleted_at IS NULL AND status != 'banned'
          ORDER BY last_seen_at DESC LIMIT 30`
       ).bind(user.id);
@@ -770,7 +809,7 @@ async function getPeople(request, env, url) {
       handle: u.handle,
       bio: u.bio,
       verified: !!u.verified,
-      avatar: u.has_avatar ? `/api/avatar/${u.id}` : null,
+      avatar: u.avatar_url || null,
     })),
   });
 }
@@ -861,8 +900,12 @@ async function adminStats(request, env) {
        (SELECT count(*) FROM posts WHERE deleted_at IS NULL AND hidden = 0) AS posts,
        (SELECT count(*) FROM replies WHERE deleted_at IS NULL) AS replies,
        (SELECT count(*) FROM rooms WHERE closed_at IS NULL) AS rooms,
-       (SELECT count(*) FROM reports WHERE status = 'open') AS reports`
-  ).first();
+       (SELECT count(*) FROM reports WHERE status = 'open') AS reports,
+       (SELECT count(*) FROM stories WHERE deleted_at IS NULL AND expires_at > ?1) AS stories,
+       (SELECT count(*) FROM dm_messages WHERE deleted_at IS NULL) AS messages`
+  )
+    .bind(now())
+    .first();
   return json({ stats: row });
 }
 
@@ -885,7 +928,8 @@ async function adminUsers(request, env, url) {
   const { results } = await env.DB.prepare(
     `SELECT u.id, u.display_name, u.handle, u.role, u.status, u.verified, u.created_at, u.last_seen_at,
             (SELECT count(*) FROM posts p WHERE p.user_id = u.id AND p.deleted_at IS NULL) AS posts,
-            (SELECT count(*) FROM avatars a WHERE a.user_id = u.id) AS has_avatar
+            (SELECT count(*) FROM avatars a WHERE a.user_id = u.id) AS has_avatar,
+            (SELECT '/api/avatar/' || u.id || '?v=' || a.updated_at FROM avatars a WHERE a.user_id = u.id) AS avatar_url
      FROM users u WHERE ${filters.join(' AND ')}
      ORDER BY u.created_at DESC LIMIT 100`
   )
@@ -1094,6 +1138,376 @@ async function adminCloseRoom(request, env, code) {
 }
 
 /* ------------------------------------------------------------------ */
+/* الرسائل الخاصة                                                      */
+/* ------------------------------------------------------------------ */
+
+const DM_MAX = 1000;                 // أقصى طول رسالة خاصة
+const STORY_TEXT_MAX = 280;          // أقصى طول ستوري نصي
+const STORY_MEDIA_MAX = 400 * 1024;  // أقصى حجم لصورة الستوري
+const STORY_TTL = 24 * 60 * 60 * 1000;
+const STORY_BGS = new Set(['amber', 'blue', 'green', 'rose', 'dark']);
+
+/** هل فيه حجب في أي اتجاه بين المستخدمين؟ */
+async function blockedBetween(env, a, b) {
+  const row = await env.DB.prepare(
+    `SELECT 1 AS x FROM blocks
+     WHERE (blocker_id = ?1 AND blocked_id = ?2) OR (blocker_id = ?2 AND blocked_id = ?1)
+     LIMIT 1`
+  )
+    .bind(a, b)
+    .first();
+  return !!row;
+}
+
+async function dmThreadFor(env, threadId, userId) {
+  const row = await env.DB.prepare('SELECT * FROM dm_threads WHERE id = ?').bind(threadId).first();
+  if (!row) throw new HttpError(404, 'not_found', 'المحادثة مش موجودة.');
+  if (row.user_a !== userId && row.user_b !== userId) {
+    throw new HttpError(403, 'forbidden', 'المحادثة دي مش بتاعتك.');
+  }
+  return row;
+}
+
+function shapeDmMessage(row, viewerId) {
+  return {
+    id: row.id,
+    body: row.body,
+    created_at: row.created_at,
+    mine: row.from_id === viewerId,
+    from_id: row.from_id,
+  };
+}
+
+async function listDmThreads(request, env) {
+  const user = await requireUser(request, env);
+  const { results } = await env.DB.prepare(
+    `SELECT t.id, t.last_message_at,
+            CASE WHEN t.user_a = ?1 THEN t.user_b ELSE t.user_a END AS other_id,
+            u.display_name AS other_name, u.handle AS other_handle, u.verified AS other_verified,
+            (SELECT count(*) FROM avatars a WHERE a.user_id = u.id) AS other_avatar,
+            (SELECT '/api/avatar/' || u.id || '?v=' || a.updated_at FROM avatars a WHERE a.user_id = u.id) AS other_avatar_url,
+            (SELECT m.body FROM dm_messages m WHERE m.thread_id = t.id AND m.deleted_at IS NULL
+              ORDER BY m.created_at DESC LIMIT 1) AS last_body,
+            (SELECT m.from_id FROM dm_messages m WHERE m.thread_id = t.id AND m.deleted_at IS NULL
+              ORDER BY m.created_at DESC LIMIT 1) AS last_from,
+            (SELECT count(*) FROM dm_messages m2
+              WHERE m2.thread_id = t.id AND m2.deleted_at IS NULL AND m2.from_id <> ?1
+                AND m2.created_at > (CASE WHEN t.user_a = ?1 THEN t.a_read_at ELSE t.b_read_at END)) AS unread
+     FROM dm_threads t
+     JOIN users u ON u.id = (CASE WHEN t.user_a = ?1 THEN t.user_b ELSE t.user_a END)
+     WHERE (t.user_a = ?1 OR t.user_b = ?1) AND u.deleted_at IS NULL
+     ORDER BY t.last_message_at DESC
+     LIMIT 50`
+  )
+    .bind(user.id)
+    .all();
+  return json({
+    threads: (results || []).map((row) => ({
+      id: row.id,
+      last_message_at: row.last_message_at,
+      last_body: row.last_body || '',
+      last_from_me: row.last_from === user.id,
+      unread: row.unread || 0,
+      other: {
+        id: row.other_id,
+        name: row.other_name,
+        handle: row.other_handle,
+        verified: !!row.other_verified,
+        avatar: row.other_avatar_url || null,
+      },
+    })),
+  });
+}
+
+async function openDmThread(request, env) {
+  const user = await requireUser(request, env);
+  const body = await readJson(request);
+  const targetId = String(body.user_id || '');
+  if (!targetId) throw new HttpError(400, 'bad_target', 'اختار حد تبعته له.');
+  if (targetId === user.id) throw new HttpError(400, 'self_dm', 'مش ممكن تبعت لنفسك.');
+  const target = await env.DB.prepare(
+    'SELECT id, display_name, handle, verified FROM users WHERE id = ? AND deleted_at IS NULL'
+  )
+    .bind(targetId)
+    .first();
+  if (!target) throw new HttpError(404, 'not_found', 'المستخدم مش موجود.');
+  if (await blockedBetween(env, user.id, targetId)) {
+    throw new HttpError(403, 'blocked', 'مش ممكن تبدأ محادثة مع الشخص ده.');
+  }
+  const [a, b] = user.id < targetId ? [user.id, targetId] : [targetId, user.id];
+  const ts = now();
+  let row = await env.DB.prepare('SELECT * FROM dm_threads WHERE user_a = ? AND user_b = ?')
+    .bind(a, b)
+    .first();
+  if (!row) {
+    const id = newId();
+    await env.DB.prepare(
+      `INSERT INTO dm_threads (id, user_a, user_b, created_at, last_message_at, a_read_at, b_read_at)
+       VALUES (?, ?, ?, ?, ?, 0, 0)`
+    )
+      .bind(id, a, b, ts, ts)
+      .run();
+    row = await env.DB.prepare('SELECT * FROM dm_threads WHERE id = ?').bind(id).first();
+  }
+  return json({
+    thread: {
+      id: row.id,
+      other: {
+        id: target.id,
+        name: target.display_name,
+        handle: target.handle,
+        verified: !!target.verified,
+      },
+    },
+  });
+}
+
+async function getDmMessages(request, env, threadId) {
+  const user = await requireUser(request, env);
+  const thread = await dmThreadFor(env, threadId, user.id);
+  const { results } = await env.DB.prepare(
+    `SELECT * FROM (
+       SELECT id, from_id, body, created_at FROM dm_messages
+       WHERE thread_id = ? AND deleted_at IS NULL
+       ORDER BY created_at DESC LIMIT 100
+     ) ORDER BY created_at ASC`
+  )
+    .bind(thread.id)
+    .all();
+  const otherId = thread.user_a === user.id ? thread.user_b : thread.user_a;
+  const other = await env.DB.prepare(
+    `SELECT id, display_name, handle, verified,
+            (SELECT count(*) FROM avatars a WHERE a.user_id = users.id) AS has_avatar,
+            (SELECT '/api/avatar/' || users.id || '?v=' || a.updated_at FROM avatars a WHERE a.user_id = users.id) AS avatar_url
+     FROM users WHERE id = ?`
+  )
+    .bind(otherId)
+    .first();
+  return json({
+    thread_id: thread.id,
+    other: other
+      ? {
+          id: other.id,
+          name: other.display_name,
+          handle: other.handle,
+          verified: !!other.verified,
+          avatar: other.avatar_url || null,
+        }
+      : null,
+    messages: (results || []).map((row) => shapeDmMessage(row, user.id)),
+  });
+}
+
+async function sendDmMessage(request, env, threadId) {
+  const user = await requireActiveUser(request, env);
+  const thread = await dmThreadFor(env, threadId, user.id);
+  const otherId = thread.user_a === user.id ? thread.user_b : thread.user_a;
+  if (await blockedBetween(env, user.id, otherId)) {
+    throw new HttpError(403, 'blocked', 'مش ممكن تبعت للشخص ده.');
+  }
+  await requireRate(env, `dm:${user.id}`, 40, 5 * 60 * 1000, 'رسايل كتير في وقت قصير. استنى شوية.');
+  const body = await readJson(request);
+  const text = cleanText(body.body, DM_MAX);
+  const ts = now();
+  const id = newId();
+  await env.DB.prepare('INSERT INTO dm_messages (id, thread_id, from_id, body, created_at) VALUES (?, ?, ?, ?, ?)')
+    .bind(id, thread.id, user.id, text, ts)
+    .run();
+  await env.DB.prepare('UPDATE dm_threads SET last_message_at = ? WHERE id = ?').bind(ts, thread.id).run();
+  await env.DB.prepare(
+    `UPDATE dm_threads SET a_read_at = CASE WHEN user_a = ?1 THEN ?2 ELSE a_read_at END,
+                          b_read_at = CASE WHEN user_b = ?1 THEN ?2 ELSE b_read_at END
+     WHERE id = ?3`
+  )
+    .bind(user.id, ts, thread.id)
+    .run();
+  return json({ message: { id, body: text, created_at: ts, mine: true, from_id: user.id } }, 201);
+}
+
+async function markDmRead(request, env, threadId) {
+  const user = await requireUser(request, env);
+  const thread = await dmThreadFor(env, threadId, user.id);
+  const ts = now();
+  await env.DB.prepare(
+    `UPDATE dm_threads SET a_read_at = CASE WHEN user_a = ?1 THEN ?2 ELSE a_read_at END,
+                          b_read_at = CASE WHEN user_b = ?1 THEN ?2 ELSE b_read_at END
+     WHERE id = ?3`
+  )
+    .bind(user.id, ts, thread.id)
+    .run();
+  return json({ ok: true, read_at: ts });
+}
+
+async function dmUnreadCount(request, env) {
+  const user = await requireUser(request, env);
+  const row = await env.DB.prepare(
+    `SELECT count(*) AS n FROM dm_messages m JOIN dm_threads t ON t.id = m.thread_id
+     WHERE m.deleted_at IS NULL AND m.from_id <> ?1
+       AND ((t.user_a = ?1 AND m.created_at > t.a_read_at) OR (t.user_b = ?1 AND m.created_at > t.b_read_at))`
+  )
+    .bind(user.id)
+    .first();
+  return json({ unread: row?.n || 0 });
+}
+
+/* ------------------------------------------------------------------ */
+/* الستوري                                                            */
+/* ------------------------------------------------------------------ */
+
+function shapeStory(row, viewerId) {
+  return {
+    id: row.id,
+    kind: row.kind,
+    text: row.text || '',
+    bg: row.bg || 'amber',
+    has_media: !!row.media_b64,
+    created_at: row.created_at,
+    expires_at: row.expires_at,
+    mine: row.user_id === viewerId,
+    viewed: !!row.viewed,
+    views: row.views || 0,
+  };
+}
+
+async function listStories(request, env) {
+  const user = await requireUser(request, env);
+  const ts = now();
+  const { results } = await env.DB.prepare(
+    `SELECT s.*, u.display_name AS author_name, u.handle AS author_handle, u.verified AS author_verified,
+            (SELECT count(*) FROM avatars a WHERE a.user_id = s.user_id) AS has_avatar,
+            (SELECT '/api/avatar/' || s.user_id || '?v=' || a.updated_at FROM avatars a WHERE a.user_id = s.user_id) AS avatar_url,
+            EXISTS(SELECT 1 FROM story_views v WHERE v.story_id = s.id AND v.user_id = ?1) AS viewed,
+            (SELECT count(*) FROM story_views v2 WHERE v2.story_id = s.id) AS views
+     FROM stories s JOIN users u ON u.id = s.user_id
+     WHERE s.expires_at > ?2 AND s.deleted_at IS NULL AND u.deleted_at IS NULL
+       AND NOT EXISTS (
+         SELECT 1 FROM blocks b
+         WHERE (b.blocker_id = ?1 AND b.blocked_id = s.user_id)
+            OR (b.blocker_id = s.user_id AND b.blocked_id = ?1)
+       )
+     ORDER BY s.created_at ASC`
+  )
+    .bind(user.id, ts)
+    .all();
+
+  const groups = [];
+  const index = new Map();
+  for (const row of results || []) {
+    let group = index.get(row.user_id);
+    if (!group) {
+      group = {
+        user: {
+          id: row.user_id,
+          name: row.author_name,
+          handle: row.author_handle,
+          verified: !!row.author_verified,
+          avatar: row.avatar_url || null,
+        },
+        mine: row.user_id === user.id,
+        stories: [],
+      };
+      index.set(row.user_id, group);
+      groups.push(group);
+    }
+    group.stories.push(shapeStory(row, user.id));
+  }
+  // بتاعتي الأول، و بعدين اللي فيها جديد، و بعدين الباقي
+  groups.sort((x, y) => {
+    if (x.mine !== y.mine) return x.mine ? -1 : 1;
+    const xNew = x.stories.some((s) => !s.viewed);
+    const yNew = y.stories.some((s) => !s.viewed);
+    if (xNew !== yNew) return xNew ? -1 : 1;
+    return (y.stories[y.stories.length - 1]?.created_at || 0) - (x.stories[x.stories.length - 1]?.created_at || 0);
+  });
+  return json({ groups });
+}
+
+async function createStory(request, env) {
+  const user = await requireActiveUser(request, env);
+  await requireRate(env, `story:${user.id}`, 20, 60 * 60 * 1000, 'ستوريات كتير في وقت قصير.');
+  const body = await readJson(request);
+  const kind = body.kind === 'image' ? 'image' : 'text';
+  const ts = now();
+  const id = newId();
+  const expires = ts + STORY_TTL;
+
+  if (kind === 'image') {
+    const data = typeof body.data === 'string' ? body.data : '';
+    const match = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=\s]+)$/.exec(data);
+    if (!match) throw new HttpError(400, 'bad_image', 'الصورة مش مقروءة.');
+    const mime = match[1];
+    const b64 = match[2].replace(/\s+/g, '');
+    const bytes = Math.floor((b64.length * 3) / 4);
+    if (bytes > STORY_MEDIA_MAX) throw new HttpError(400, 'image_too_big', 'الصورة كبيرة. جرّب صورة أصغر.');
+    const caption = body.text ? cleanText(body.text, STORY_TEXT_MAX) : null;
+    await env.DB.prepare(
+      `INSERT INTO stories (id, user_id, kind, text, mime, media_b64, bg, created_at, expires_at)
+       VALUES (?, ?, 'image', ?, ?, ?, ?, ?, ?)`
+    )
+      .bind(id, user.id, caption, mime, b64, 'dark', ts, expires)
+      .run();
+    return json({ story: { id, kind: 'image', text: caption || '', created_at: ts, expires_at: expires, mine: true } }, 201);
+  }
+
+  const text = cleanText(body.text, STORY_TEXT_MAX);
+  const bg = STORY_BGS.has(body.bg) ? body.bg : 'amber';
+  await env.DB.prepare(
+    `INSERT INTO stories (id, user_id, kind, text, mime, media_b64, bg, created_at, expires_at)
+     VALUES (?, ?, 'text', ?, NULL, NULL, ?, ?, ?)`
+  )
+    .bind(id, user.id, text, bg, ts, expires)
+    .run();
+  return json({ story: { id, kind: 'text', text, bg, created_at: ts, expires_at: expires, mine: true } }, 201);
+}
+
+async function getStoryMedia(env, storyId) {
+  const row = await env.DB.prepare(
+    'SELECT mime, media_b64 FROM stories WHERE id = ? AND deleted_at IS NULL AND expires_at > ?'
+  )
+    .bind(storyId, now())
+    .first();
+  if (!row || !row.media_b64) return fail(404, 'not_found', 'الستوري مش موجود.');
+  const bytes = Uint8Array.from(atob(row.media_b64), (c) => c.charCodeAt(0));
+  return new Response(bytes, {
+    status: 200,
+    headers: {
+      'content-type': row.mime || 'image/jpeg',
+      'cache-control': 'private, max-age=300',
+      'x-content-type-options': 'nosniff',
+    },
+  });
+}
+
+async function viewStory(request, env, storyId) {
+  const user = await requireUser(request, env);
+  const story = await env.DB.prepare(
+    'SELECT id, user_id FROM stories WHERE id = ? AND deleted_at IS NULL AND expires_at > ?'
+  )
+    .bind(storyId, now())
+    .first();
+  if (!story) throw new HttpError(404, 'not_found', 'الستوري مش موجود.');
+  if (story.user_id !== user.id) {
+    await env.DB.prepare('INSERT OR IGNORE INTO story_views (story_id, user_id, viewed_at) VALUES (?, ?, ?)')
+      .bind(storyId, user.id, now())
+      .run();
+  }
+  return json({ ok: true });
+}
+
+async function deleteStory(request, env, storyId) {
+  const user = await requireUser(request, env);
+  const story = await env.DB.prepare('SELECT id, user_id FROM stories WHERE id = ? AND deleted_at IS NULL')
+    .bind(storyId)
+    .first();
+  if (!story) throw new HttpError(404, 'not_found', 'الستوري مش موجود.');
+  if (story.user_id !== user.id && user.role !== 'admin') {
+    throw new HttpError(403, 'forbidden', 'ده ستوري حد تاني.');
+  }
+  await env.DB.prepare('UPDATE stories SET deleted_at = ? WHERE id = ?').bind(now(), storyId).run();
+  return json({ ok: true });
+}
+
+/* ------------------------------------------------------------------ */
 /* الراوتر                                                             */
 /* ------------------------------------------------------------------ */
 
@@ -1155,6 +1569,28 @@ export async function handleApi(request, env, ctx, url) {
 
     // الناس
     if (path === '/api/people' && method === 'GET') return await getPeople(request, env, url);
+
+    // الرسائل الخاصة
+    if (path === '/api/dm/threads' && method === 'GET') return await listDmThreads(request, env);
+    if (path === '/api/dm/threads' && method === 'POST') return await openDmThread(request, env);
+    if (path === '/api/dm/unread' && method === 'GET') return await dmUnreadCount(request, env);
+    const dmThreadMatch = /^\/api\/dm\/threads\/([\w-]{8,64})$/.exec(path);
+    const dmMsgsMatch = /^\/api\/dm\/threads\/([\w-]{8,64})\/messages$/.exec(path);
+    if (dmMsgsMatch && method === 'GET') return await getDmMessages(request, env, dmMsgsMatch[1]);
+    if (dmMsgsMatch && method === 'POST') return await sendDmMessage(request, env, dmMsgsMatch[1]);
+    const dmReadMatch = /^\/api\/dm\/threads\/([\w-]{8,64})\/read$/.exec(path);
+    if (dmReadMatch && method === 'POST') return await markDmRead(request, env, dmReadMatch[1]);
+    if (dmThreadMatch && method === 'GET') return await getDmMessages(request, env, dmThreadMatch[1]);
+
+    // الستوري
+    if (path === '/api/stories' && method === 'GET') return await listStories(request, env);
+    if (path === '/api/stories' && method === 'POST') return await createStory(request, env);
+    const storyMediaMatch = /^\/api\/stories\/([\w-]{8,64})\/media$/.exec(path);
+    if (storyMediaMatch && method === 'GET') return await getStoryMedia(env, storyMediaMatch[1]);
+    const storyViewMatch = /^\/api\/stories\/([\w-]{8,64})\/view$/.exec(path);
+    if (storyViewMatch && method === 'POST') return await viewStory(request, env, storyViewMatch[1]);
+    const storyMatch = /^\/api\/stories\/([\w-]{8,64})$/.exec(path);
+    if (storyMatch && method === 'DELETE') return await deleteStory(request, env, storyMatch[1]);
 
     // الغرف
     if (path === '/api/rooms' && method === 'GET') return await listRooms(request, env);
