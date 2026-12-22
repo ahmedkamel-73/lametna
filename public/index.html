@@ -105,6 +105,10 @@
       </section>
 
       <section id="view-timeline" class="view" hidden>
+        <div class="wall-tabs" role="tablist" aria-label="الخط الزمني">
+          <button class="wall-tab active" data-wall-tab="you" role="tab" aria-selected="true" type="button">لك</button>
+          <button class="wall-tab" data-wall-tab="following" role="tab" aria-selected="false" type="button">متابَعون</button>
+        </div>
         <div id="share-banner" class="share-banner" hidden>
           <div class="share-banner-text" id="share-banner-text"></div>
           <div class="share-banner-actions">
@@ -435,6 +439,12 @@
     </div>
   </div>
 
-  <script type="module" src="/app.js?v=3.45"></script>
+  <div id="user-card" class="sheet" hidden>
+    <div class="sheet-card">
+      <div id="user-card-body"></div>
+      <button id="user-card-close" class="btn ghost" type="button">إغلاق</button>
+    </div>
+  </div>
+  <script type="module" src="/app.js?v=3.46"></script>
 </body>
 </html>

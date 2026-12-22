@@ -609,6 +609,23 @@ function renderSkeleton() {
   wall.replaceChildren(...rows);
 }
 
+function wallTab() {
+  try {
+    return localStorage.getItem('lametna_wall_tab') === 'following' ? 'following' : 'you';
+  } catch {
+    return 'you';
+  }
+}
+
+function renderWallTabs() {
+  const active = wallTab();
+  for (const tab of $$('.wall-tab')) {
+    const on = tab.dataset.wallTab === active;
+    tab.classList.toggle('active', on);
+    tab.setAttribute('aria-selected', String(on));
+  }
+}
+
 async function loadWall(reset) {
   if (reset) {
     state.posts = [];
@@ -624,13 +641,15 @@ async function loadWall(reset) {
     }
   }
   try {
-    const query = state.nextBefore ? `?before=${state.nextBefore}` : '';
-    const data = await api(`/api/wall${query}`);
+    const tab = wallTab();
+    const params = new URLSearchParams({ tab });
+    if (state.nextBefore && tab === 'following') params.set('before', state.nextBefore);
+    const data = await api(`/api/wall?${params.toString()}`);
     state.posts = reset ? data.posts : [...state.posts, ...data.posts];
     state.nextBefore = data.next_before;
     renderWall();
     writeWallCache();
-    $('#load-more').hidden = !state.nextBefore;
+    $('#load-more').hidden = !state.nextBefore || tab !== 'following';
   } catch (error) {
     if (error.status === 401) return showLogin('انتهت الجلسة، سجّل الدخول مرة أخرى.');
     toast(error.message, true);
@@ -638,6 +657,136 @@ async function loadWall(reset) {
 }
 
 $('#load-more').addEventListener('click', () => loadWall(false));
+
+$$('.wall-tab').forEach((tab) => {
+  tab.addEventListener('click', () => {
+    try {
+      localStorage.setItem('lametna_wall_tab', tab.dataset.wallTab);
+    } catch {
+      /* ignore */
+    }
+    renderWallTabs();
+    loadWall(true);
+  });
+});
+renderWallTabs();
+
+/* ---------------- بطاقة المستخدم و المتابعة ---------------- */
+
+async function loadMyFollowCounts() {
+  const box = $('#profile-stats');
+  if (!box) return;
+  try {
+    const data = await api(`/api/users/${state.me?.id}`);
+    const counts = el(
+      'div',
+      { class: 'uc-counts' },
+      el('span', { class: 'uc-count' }, el('strong', { text: String(data.followers) }), document.createTextNode(' متابعون')),
+      el('span', { class: 'uc-count' }, el('strong', { text: String(data.following) }), document.createTextNode(' يتابع'))
+    );
+    box.prepend(counts);
+  } catch {
+    /* لا شيء */
+  }
+}
+
+function closeUserCard() {
+  $('#user-card').hidden = true;
+}
+
+$('#user-card-close').addEventListener('click', closeUserCard);
+$('#user-card').addEventListener('click', (event) => {
+  if (event.target === $('#user-card')) closeUserCard();
+});
+
+async function openUserCard(userId) {
+  if (!userId) return;
+  const box = $('#user-card-body');
+  box.replaceChildren(el('p', { class: 'hint', text: 'جارٍ التحميل…' }));
+  $('#user-card').hidden = false;
+  try {
+    const data = await api(`/api/users/${userId}`);
+    renderUserCard(data);
+  } catch (error) {
+    box.replaceChildren(el('p', { class: 'hint', text: error.message }));
+  }
+}
+
+function renderUserCard(data) {
+  const box = $('#user-card-body');
+  const { user } = data;
+  const followButton = el('button', {
+    class: `btn small ${data.is_following ? 'ghost' : 'primary'}`,
+    type: 'button',
+    text: data.is_following ? 'إلغاء المتابعة' : 'متابعة',
+  });
+  followButton.addEventListener('click', async () => {
+    followButton.disabled = true;
+    try {
+      const res = await api(`/api/users/${user.id}/follow`, {
+        method: 'POST',
+        body: { action: data.is_following ? 'unfollow' : 'follow' },
+      });
+      data.is_following = res.is_following;
+      data.followers = res.followers;
+      renderUserCard(data);
+    } catch (error) {
+      toast(error.message, true);
+      followButton.disabled = false;
+    }
+  });
+
+  const followersBtn = el('button', { class: 'uc-count', type: 'button' });
+  followersBtn.append(el('strong', { text: String(data.followers) }), document.createTextNode(' متابعون'));
+  followersBtn.addEventListener('click', () => showFollowList(user.id, 'followers'));
+
+  const followingBtn = el('button', { class: 'uc-count', type: 'button' });
+  followingBtn.append(el('strong', { text: String(data.following) }), document.createTextNode(' يتابع'));
+  followingBtn.addEventListener('click', () => showFollowList(user.id, 'following'));
+
+  box.replaceChildren(
+    ...[
+      el(
+      'div',
+      { class: 'uc-head' },
+      avatarNode({ name: user.name, avatar_url: user.avatar_url }, 'small'),
+      el(
+        'div',
+        {},
+        el('div', { class: 'uc-name', text: user.name }),
+        el('div', { class: 'profile-handle', dir: 'ltr', text: user.username ? `@${user.username}` : '' })
+      )
+    ),
+    user.bio ? el('p', { class: 'hint', text: user.bio }) : null,
+    el('div', { class: 'uc-counts' }, followersBtn, followingBtn),
+      data.is_me ? el('p', { class: 'hint', text: 'هذا حسابك.' }) : followButton,
+    ].filter(Boolean)
+  );
+}
+
+async function showFollowList(userId, type) {
+  const box = $('#user-card-body');
+  box.replaceChildren(el('p', { class: 'hint', text: 'جارٍ التحميل…' }));
+  try {
+    const data = await api(`/api/users/${userId}/follows?type=${type}`);
+    const list = el('div', { class: 'uc-list' });
+    if (!data.users.length) {
+      list.append(el('p', { class: 'hint', text: type === 'followers' ? 'لا متابعين بعد.' : 'لا يتابع أحدًا بعد.' }));
+    }
+    for (const person of data.users) {
+      const row = el(
+        'div',
+        { class: 'uc-row' },
+        el('span', { text: person.name }),
+        el('button', { class: 'btn ghost small', type: 'button', text: 'عرض', onclick: () => openUserCard(person.id) })
+      );
+      list.append(row);
+    }
+    box.replaceChildren(el('h3', { text: type === 'followers' ? 'المتابعون' : 'يتابع' }), list);
+  } catch (error) {
+    box.replaceChildren(el('p', { class: 'hint', text: error.message }));
+  }
+}
 
 /* ---------------- التنبيهات ---------------- */
 
@@ -906,7 +1055,13 @@ function renderPost(post, { compact = false, chain = null } = {}) {
       el(
         'div',
         { class: 'post-author-line' },
-        el('span', { class: 'post-author', text: post.author.name }),
+        el('span', {
+          class: 'post-author',
+          text: post.author.name,
+          role: 'button',
+          tabindex: '0',
+          onclick: () => openUserCard(post.author.id),
+        }),
         post.author.verified ? iconEl('verified', 'verified') : null
       ),
       el('div', { class: 'post-time', text: timeAgo(post.created_at) })
@@ -1589,6 +1744,7 @@ async function loadProfile() {
     $('#profile-bio').value = data.user.bio || '';
     fillAvatar($('#avatar-button'), data.user, 'large');
     const stats = data.user.stats || {};
+    loadMyFollowCounts();
     $('#profile-stats').replaceChildren(
       statBox(stats.posts, 'منشورات'),
       statBox(stats.replies, 'ردود'),

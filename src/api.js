@@ -434,6 +434,7 @@ async function getWall(request, env, url) {
   const user = await requireUser(request, env);
   const limit = Math.min(Math.max(Number(url.searchParams.get('limit')) || 30, 1), 50);
   const before = Number(url.searchParams.get('before')) || null;
+  const tab = url.searchParams.get('tab') === 'following' ? 'following' : 'you';
 
   const blocked = await env.DB.prepare(
     'SELECT blocked_id FROM blocks WHERE blocker_id = ?1 UNION SELECT blocker_id FROM blocks WHERE blocked_id = ?1'
@@ -450,17 +451,47 @@ async function getWall(request, env, url) {
   binds.push(before || Number.MAX_SAFE_INTEGER);
   binds.push(...blockedIds);
 
-  const { results } = await env.DB.prepare(
-    `SELECT ${POST_COLUMNS} FROM posts p JOIN users u ON u.id = p.user_id
+  const limitIdx = blockedIds.length + 3;
+  const sql = tab === 'following'
+    ? `SELECT ${POST_COLUMNS} FROM posts p JOIN users u ON u.id = p.user_id
      WHERE p.deleted_at IS NULL AND p.hidden = 0 AND p.parent_id IS NULL
        AND p.created_at < ?2${blockFilter}
-     ORDER BY p.pinned DESC, p.created_at DESC LIMIT ?${blockedIds.length ? blockedIds.length + 3 : 3}`
-  )
-    .bind(...binds, limit)
+       AND p.user_id IN (SELECT followee_id FROM follows WHERE follower_id = ?1)
+     ORDER BY p.pinned DESC, p.created_at DESC LIMIT ?${limitIdx}`
+    : `SELECT ${POST_COLUMNS} FROM posts p JOIN users u ON u.id = p.user_id
+     WHERE p.deleted_at IS NULL AND p.hidden = 0 AND p.parent_id IS NULL
+       AND p.created_at < ?2${blockFilter}
+     ORDER BY p.created_at DESC LIMIT 60`;
+  const { results } = await env.DB.prepare(sql)
+    .bind(...binds, ...(tab === 'following' ? [limit] : []))
     .all();
 
+  let rows = results || [];
+  if (tab === 'you') {
+    // ترتيب «لك»: معادلة واضحة و ثابتة، تُحسب في السيرفر بلا تعلّم آلي:
+    // ٠.٥ × الحداثة (تتناقص للنصف كل ١٢ ساعة) + ٠.٣ × التفاعل + ٠.٢ × القرب.
+    const followRows = await env.DB.prepare('SELECT followee_id FROM follows WHERE follower_id = ?').bind(user.id).all();
+    const followees = new Set((followRows.results || []).map((r) => r.followee_id));
+    const interRows = await env.DB.prepare(
+      `SELECT DISTINCT p.user_id AS uid FROM likes l JOIN posts p ON p.id = l.post_id WHERE l.user_id = ?1
+       UNION SELECT DISTINCT p.user_id FROM replies r JOIN posts p ON p.id = r.post_id WHERE r.user_id = ?1`
+    ).bind(user.id).all();
+    const interacted = new Set((interRows.results || []).map((r) => r.uid));
+    const nowMs = Date.now();
+    const score = (row) => {
+      const recency = 1 / (1 + ((nowMs - row.created_at) / 3600000) / 12);
+      const engagement = Math.min(1, ((row.likes || 0) + 2 * (row.replies || 0) + 3 * (row.reposts || 0)) / 10);
+      const affinity = followees.has(row.user_id) ? 1 : interacted.has(row.user_id) ? 0.5 : 0;
+      return 0.5 * recency + 0.3 * engagement + 0.2 * affinity;
+    };
+    rows = rows
+      .map((row) => ({ row, s: score(row) }))
+      .sort((a, b) => (b.s - a.s) || (b.row.created_at - a.row.created_at))
+      .map((x) => x.row);
+  }
+
   const posts = [];
-  for (const row of results || []) {
+  for (const row of rows) {
     const post = await enrichPost(env, row, user.id);
     // أول منشور في التسلسل: نجيب باقي السلسلة
     if (!row.repost_of) {
@@ -482,7 +513,8 @@ async function getWall(request, env, url) {
   }
   return json({
     posts,
-    next_before: posts.length === limit ? posts[posts.length - 1].created_at : null,
+    tab,
+    next_before: tab === 'following' && posts.length === limit ? posts[posts.length - 1].created_at : null,
   });
 }
 
@@ -1505,6 +1537,105 @@ async function usernameAvailable(request, env, url) {
   }
   const row = await env.DB.prepare('SELECT id FROM users WHERE username = ?').bind(username).first();
   return json({ available: !row, username });
+}
+
+// ===== المتابعة =====
+async function toggleFollow(request, env, targetId) {
+  const user = await requireUser(request, env);
+  if (targetId === user.id) throw new HttpError(400, 'self_follow', 'لا يمكنك متابعة نفسك.');
+  const target = await env.DB.prepare('SELECT id, deleted_at FROM users WHERE id = ?').bind(targetId).first();
+  if (!target || target.deleted_at) throw new HttpError(404, 'not_found', 'الحساب غير موجود.');
+  const body = await readJson(request);
+  const action = body.action === 'unfollow' ? 'unfollow' : 'follow';
+  await requireRate(env, `follow:${user.id}`, 120, 3600000, 'محاولات كثيرة. أعد المحاولة بعد قليل.');
+  if (action === 'follow') {
+    await env.DB.prepare('INSERT OR IGNORE INTO follows (follower_id, followee_id, created_at) VALUES (?, ?, ?)')
+      .bind(user.id, targetId, now())
+      .run();
+  } else {
+    await env.DB.prepare('DELETE FROM follows WHERE follower_id = ? AND followee_id = ?').bind(user.id, targetId).run();
+  }
+  const counts = await followCounts(env, targetId, user.id);
+  return json({ ok: true, action, ...counts });
+}
+
+async function followCounts(env, userId, viewerId) {
+  const row = await env.DB.prepare(
+    `SELECT
+       (SELECT COUNT(*) FROM follows WHERE followee_id = ?1) AS followers,
+       (SELECT COUNT(*) FROM follows WHERE follower_id = ?1) AS following,
+       (SELECT COUNT(*) FROM follows WHERE follower_id = ?2 AND followee_id = ?1) AS is_following`
+  )
+    .bind(userId, viewerId || '')
+    .first();
+  return {
+    followers: row?.followers || 0,
+    following: row?.following || 0,
+    is_following: !!row?.is_following,
+  };
+}
+
+async function getUserCard(request, env, targetId) {
+  const user = await requireUser(request, env);
+  const row = await env.DB.prepare(
+    `SELECT u.id, u.display_name, u.handle, u.username, u.bio, u.created_at,
+            ((u.is_owner = 1 OR u.verified = 1 OR EXISTS(SELECT 1 FROM verifications v WHERE v.user_id = u.id AND v.status = 'active' AND v.period_end > (strftime('%s','now') * 1000)))) AS verified,
+            (SELECT count(*) FROM posts p WHERE p.user_id = u.id AND p.deleted_at IS NULL AND p.hidden = 0) AS posts,
+            (SELECT '/api/avatar/' || u.id || '?v=' || a.updated_at FROM avatars a WHERE a.user_id = u.id) AS avatar_url
+     FROM users u WHERE u.id = ? AND u.deleted_at IS NULL`
+  )
+    .bind(targetId)
+    .first();
+  if (!row) throw new HttpError(404, 'not_found', 'الحساب غير موجود.');
+  const counts = await followCounts(env, targetId, user.id);
+  return json({
+    user: {
+      id: row.id,
+      name: row.display_name,
+      username: row.username,
+      handle: row.handle,
+      bio: row.bio || '',
+      verified: !!row.verified,
+      avatar_url: row.avatar_url || null,
+      posts: row.posts || 0,
+      created_at: row.created_at,
+    },
+    ...counts,
+    is_me: row.id === user.id,
+  });
+}
+
+async function getUserFollows(request, env, targetId, url) {
+  const viewer = await requireUser(request, env);
+  const type = url.searchParams.get('type') === 'following' ? 'following' : 'followers';
+  const sql = type === 'followers'
+    ? `SELECT u.id, u.display_name, u.username, u.handle,
+              ((u.is_owner = 1 OR u.verified = 1 OR EXISTS(SELECT 1 FROM verifications v WHERE v.user_id = u.id AND v.status = 'active' AND v.period_end > (strftime('%s','now') * 1000)))) AS verified,
+              (SELECT '/api/avatar/' || u.id || '?v=' || a.updated_at FROM avatars a WHERE a.user_id = u.id) AS avatar_url,
+              (SELECT COUNT(*) FROM follows f2 WHERE f2.follower_id = ?1 AND f2.followee_id = u.id) AS is_following
+       FROM follows f JOIN users u ON u.id = f.follower_id
+       WHERE f.followee_id = ?2 AND u.deleted_at IS NULL
+       ORDER BY f.created_at DESC LIMIT 200`
+    : `SELECT u.id, u.display_name, u.username, u.handle,
+              ((u.is_owner = 1 OR u.verified = 1 OR EXISTS(SELECT 1 FROM verifications v WHERE v.user_id = u.id AND v.status = 'active' AND v.period_end > (strftime('%s','now') * 1000)))) AS verified,
+              (SELECT '/api/avatar/' || u.id || '?v=' || a.updated_at FROM avatars a WHERE a.user_id = u.id) AS avatar_url,
+              (SELECT COUNT(*) FROM follows f2 WHERE f2.follower_id = ?1 AND f2.followee_id = u.id) AS is_following
+       FROM follows f JOIN users u ON u.id = f.followee_id
+       WHERE f.follower_id = ?2 AND u.deleted_at IS NULL
+       ORDER BY f.created_at DESC LIMIT 200`;
+  const rows = await env.DB.prepare(sql).bind(viewer.id, targetId).all();
+  return json({
+    type,
+    users: (rows.results || []).map((r) => ({
+      id: r.id,
+      name: r.display_name,
+      username: r.username,
+      handle: r.handle,
+      verified: !!r.verified,
+      avatar_url: r.avatar_url || null,
+      is_following: !!r.is_following,
+    })),
+  });
 }
 
 async function getPeople(request, env, url) {
@@ -2918,6 +3049,12 @@ export async function handleApi(request, env, ctx, url) {
     if (path === '/api/verify/request' && method === 'POST') return await requestVerification(request, env);
 
     if (path === '/api/people' && method === 'GET') return await getPeople(request, env, url);
+    const userCardMatch = /^\/api\/users\/([\w-]{8,64})$/.exec(path);
+    if (userCardMatch && method === 'GET') return await getUserCard(request, env, userCardMatch[1]);
+    const followMatch = /^\/api\/users\/([\w-]{8,64})\/follow$/.exec(path);
+    if (followMatch && method === 'POST') return await toggleFollow(request, env, followMatch[1]);
+    const followsMatch = /^\/api\/users\/([\w-]{8,64})\/follows$/.exec(path);
+    if (followsMatch && method === 'GET') return await getUserFollows(request, env, followsMatch[1], url);
     if (path === '/api/username-available' && method === 'GET') return await usernameAvailable(request, env, url);
 
     // الرسائل الخاصة

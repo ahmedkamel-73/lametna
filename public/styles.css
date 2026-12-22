@@ -752,3 +752,16 @@ textarea { resize: vertical; }
 :root[data-theme="dark"] .link-card-desc { color: #b3a795; }
 :root[data-theme="dark"] .search-input:focus { border-color: #a9822f; box-shadow: 0 0 0 3px rgba(251, 191, 36, .18); }
 :root[data-theme="dark"] #verify-line.warn { color: #fbbf24; }
+
+/* ---------- تبويبا الخط الزمني (لك / متابَعون) ---------- */
+.wall-tabs { display: flex; gap: .4rem; margin: 0 0 .7rem; border-bottom: 1px solid var(--line); }
+.wall-tab { flex: 1 1 0; background: none; border: 0; padding: .55rem .3rem; font: inherit; color: var(--muted); cursor: pointer; border-bottom: 2px solid transparent; }
+.wall-tab.active { color: var(--ink); border-bottom-color: var(--accent); font-weight: 700; }
+/* ---------- بطاقة المستخدم ---------- */
+.uc-head { display: flex; gap: .7rem; align-items: center; }
+.uc-name { font-weight: 700; }
+.uc-counts { display: flex; gap: 1rem; margin: .5rem 0; }
+.uc-count { background: none; border: 0; padding: 0; font: inherit; color: var(--muted); cursor: pointer; }
+.uc-count strong { color: var(--ink); }
+.uc-list { display: flex; flex-direction: column; gap: .4rem; max-height: 40vh; overflow: auto; }
+.uc-row { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
