@@ -21,7 +21,6 @@
     <div class="login-card">
       <h1 class="brand">لمتنا</h1>
       <p class="tagline">مساحة حرة للحديث</p>
-
       <form id="login-form" autocomplete="on">
         <label class="field">
           <span>اسمك</span>
@@ -48,18 +47,25 @@
         <button class="tab" data-view="timeline" type="button">التايملاين</button>
         <button class="tab" data-view="rooms" type="button">الغرف</button>
         <button class="tab" data-view="profile" type="button">ملفي</button>
+        <button class="tab" data-view="admin" type="button" id="tab-admin" hidden>الإدارة</button>
       </nav>
     </header>
 
     <main class="views">
+      <!-- التايملاين -->
       <section id="view-timeline" class="view" hidden>
         <div class="composer card">
           <div class="composer-head">
             <span id="composer-avatar" class="avatar small"></span>
-            <textarea id="post-text" maxlength="2000" rows="2" placeholder="ما الذي يحدث؟" dir="auto"></textarea>
+            <div class="composer-fields" id="composer-fields">
+              <textarea class="composer-input" maxlength="280" rows="2" placeholder="ما الذي يحدث؟" dir="auto"></textarea>
+            </div>
           </div>
           <div class="composer-foot">
-            <span id="post-count" class="counter" dir="ltr">0 / 2000</span>
+            <div class="composer-tools">
+              <button id="thread-add" class="btn ghost small" type="button" title="أضف منشور للتسلسل">+ ثريد</button>
+              <span id="composer-count" class="counter" dir="ltr">0 / 280</span>
+            </div>
             <button id="post-submit" class="btn primary" type="button">نشر</button>
           </div>
         </div>
@@ -67,6 +73,7 @@
         <button id="load-more" class="btn ghost wide" type="button" hidden>هات الأقدم</button>
       </section>
 
+      <!-- الغرف -->
       <section id="view-rooms" class="view" hidden>
         <div class="card">
           <h2 class="card-title">الغرف الصوتية</h2>
@@ -86,6 +93,13 @@
         </div>
       </section>
 
+      <!-- منشور واحد / تسلسل -->
+      <section id="view-thread" class="view" hidden>
+        <button id="thread-back" class="btn ghost small" type="button">→ رجوع</button>
+        <div id="thread-body" class="thread-body"></div>
+      </section>
+
+      <!-- الملف الشخصي -->
       <section id="view-profile" class="view" hidden>
         <div class="card profile-card">
           <button id="avatar-button" class="avatar large" type="button" title="تغيير الصورة"></button>
@@ -102,15 +116,60 @@
             <button id="profile-save" class="btn primary" type="button">حفظ</button>
           </div>
         </div>
+
         <div class="card">
           <div id="profile-stats" class="stats"></div>
         </div>
+
+        <div class="card">
+          <div class="panel-head">
+            <h2 class="card-title">منشوراتي</h2>
+            <button class="btn ghost small" data-profile-panel="posts" type="button">عرض</button>
+          </div>
+          <div id="my-posts" class="mini-list"></div>
+        </div>
+
+        <div class="card">
+          <div class="panel-head">
+            <h2 class="card-title">المحفوظات</h2>
+            <button class="btn ghost small" data-profile-panel="saved" type="button">عرض</button>
+          </div>
+          <div id="my-saved" class="mini-list"></div>
+        </div>
+
+        <div class="card">
+          <div class="panel-head">
+            <h2 class="card-title">المحجوبين</h2>
+            <button class="btn ghost small" data-profile-panel="blocks" type="button">عرض</button>
+          </div>
+          <div id="my-blocks" class="mini-list"></div>
+        </div>
+
         <div class="card">
           <h2 class="card-title">الناس</h2>
           <input id="people-search" type="search" placeholder="دوّر على حد" dir="auto">
           <div id="people-list" class="people-list"></div>
         </div>
+
+        <div class="card danger-zone">
+          <h2 class="card-title">حذف الحساب</h2>
+          <p class="hint">ده بيمسح حسابك و منشوراتك نهائياً. مفيش رجوع بعد التأكيد.</p>
+          <button id="delete-account" class="btn danger" type="button">حذف حسابي</button>
+        </div>
+
         <button id="logout" class="btn ghost wide" type="button">خروج</button>
+      </section>
+
+      <!-- الإدارة -->
+      <section id="view-admin" class="view" hidden>
+        <div id="admin-stats" class="stats admin-stats"></div>
+        <div class="segmented" id="admin-tabs">
+          <button class="seg active" data-admin="users" type="button">المستخدمين</button>
+          <button class="seg" data-admin="posts" type="button">المنشورات</button>
+          <button class="seg" data-admin="reports" type="button">البلاغات</button>
+          <button class="seg" data-admin="rooms" type="button">الغرف</button>
+        </div>
+        <div id="admin-body" class="admin-body"></div>
       </section>
     </main>
   </div>
@@ -125,15 +184,12 @@
       </div>
       <span id="room-status" class="room-status">جارٍ الاتصال…</span>
     </header>
-
     <div id="room-notice" class="room-notice" hidden></div>
-
     <div class="room-body">
       <section class="members-panel">
         <h3 class="panel-title">الموجودين <span id="member-count">0</span></h3>
         <div id="members" class="members"></div>
       </section>
-
       <section class="chat-panel">
         <div class="chat-tabs">
           <button class="chat-tab active" data-chat="public" type="button">عام</button>
@@ -147,7 +203,6 @@
         </form>
       </section>
     </div>
-
     <footer class="room-controls">
       <button id="mic-toggle" class="ctrl" type="button" aria-pressed="true">
         <span class="ctrl-icon">🎙️</span><span class="ctrl-label">ميك مفتوح</span>
@@ -159,7 +214,6 @@
         <span class="ctrl-icon">💬</span><span class="ctrl-label">الشات</span>
       </button>
     </footer>
-
     <div id="member-sheet" class="sheet" hidden>
       <div class="sheet-card">
         <h3 id="sheet-title">خيارات</h3>
@@ -170,8 +224,19 @@
         <button class="btn ghost wide" data-act="cancel" type="button">إلغاء</button>
       </div>
     </div>
-
     <div id="audio-sink" class="audio-sink" aria-hidden="true"></div>
+  </div>
+
+  <!-- قائمة المنشور (ثلاث نقط) -->
+  <div id="post-sheet" class="sheet" hidden>
+    <div class="sheet-card">
+      <h3 id="post-sheet-title">خيارات المنشور</h3>
+      <button class="btn wide" data-post-act="copy" type="button">نسخ الرابط</button>
+      <button class="btn wide" data-post-act="save" type="button">حفظ</button>
+      <button class="btn wide" data-post-act="report" type="button">بلاغ</button>
+      <button class="btn wide danger" data-post-act="delete" type="button" hidden>حذف</button>
+      <button class="btn ghost wide" data-post-act="cancel" type="button">إلغاء</button>
+    </div>
   </div>
 
   <script type="module" src="/app.js"></script>

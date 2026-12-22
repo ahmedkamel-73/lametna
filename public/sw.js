@@ -1,5 +1,5 @@
-// Service Worker: بيخزن الواجهة بس (مش الـAPI)، عشان التطبيق يفتح بسرعة على الموبايل.
-const CACHE = 'lametna-v2-3';
+// Service Worker: شبكة أولاً للواجهة (عشان التحديثات توصل فوراً)، و كاش احتياطي لما النت يقطع.
+const CACHE = 'lametna-v2-5';
 const SHELL = ['/', '/index.html', '/styles.css', '/app.js', '/room-client.js', '/manifest.json'];
 
 self.addEventListener('install', (event) => {
@@ -22,17 +22,14 @@ self.addEventListener('fetch', (event) => {
   if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/ws/')) return;
 
   event.respondWith(
-    caches.match(event.request).then((cached) => {
-      const network = fetch(event.request)
-        .then((response) => {
-          if (response.ok) {
-            const copy = response.clone();
-            caches.open(CACHE).then((cache) => cache.put(event.request, copy));
-          }
-          return response;
-        })
-        .catch(() => cached);
-      return cached || network;
-    })
+    fetch(event.request)
+      .then((response) => {
+        if (response.ok) {
+          const copy = response.clone();
+          caches.open(CACHE).then((cache) => cache.put(event.request, copy));
+        }
+        return response;
+      })
+      .catch(() => caches.match(event.request).then((cached) => cached || caches.match('/index.html')))
   );
 });

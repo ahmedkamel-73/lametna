@@ -387,6 +387,128 @@ async function main() {
   const spaBody = await spa.text();
   check('مسارات SPA بترجع الواجهة', spa.status === 200 && spaBody.includes('<title>لمتنا'));
 
+  console.log('\n١٠) صورة البروفايل (البايتات)');
+  const avRes = await fetch(`${BASE}/api/avatar/${a.user.id}`);
+  const avBuf = new Uint8Array(await avRes.arrayBuffer());
+  const isPng = avBuf[0] === 0x89 && avBuf[1] === 0x50 && avBuf[2] === 0x4e && avBuf[3] === 0x47;
+  const looksLikeText = avBuf[0] === 0x32 && avBuf[1] === 0x35;
+  check('الصورة بترجع بايتات صورة حقيقية', isPng, `first bytes: ${[...avBuf.slice(0, 4)].join(',')}`);
+  check('مش نص "255,216,..."', !looksLikeText);
+
+  console.log('\n١١) حد الحروف ٢٨٠');
+  const long280 = await a.req('/api/posts', { method: 'POST', body: { text: 'ا'.repeat(280) } });
+  check('٢٨٠ حرف مسموح', long280.status === 201, `status ${long280.status}`);
+  const long281 = await a.req('/api/posts', { method: 'POST', body: { text: 'ا'.repeat(281) } });
+  check('٢٨١ حرف مرفوض', long281.status === 400 && long281.data?.error === 'text_too_long', `status ${long281.status}`);
+  const longPostId = long280.data?.post?.id;
+
+  console.log('\n١٢) الثريد');
+  const root = await a.req('/api/posts', { method: 'POST', body: { text: `جذر التسلسل ${stamp}` } });
+  const rootId = root.data?.post?.id;
+  const child1 = await a.req('/api/posts', { method: 'POST', body: { text: 'التاني في التسلسل', parent_id: rootId } });
+  check('إضافة منشور للتسلسل = 201', child1.status === 201, `status ${child1.status}`);
+  check('الابن مربوط بالجذر', child1.data?.post?.parent_id === rootId);
+  const child2 = await a.req('/api/posts', { method: 'POST', body: { text: 'التالت في التسلسل', parent_id: child1.data?.post?.id } });
+  check('الابن التالت بيتربط بالجذر مش بالابن', child2.data?.post?.parent_id === rootId, child2.data?.post?.parent_id);
+  const threadView = await a.req(`/api/posts/${rootId}`);
+  check('صفحة التسلسل فيها ٣ منشورات', threadView.data?.thread?.length === 3, `count=${threadView.data?.thread?.length}`);
+  const wallWithThread = await a.req('/api/wall');
+  const rootInWall = wallWithThread.data?.posts?.find((p) => p.id === rootId);
+  check('التسلسل بيظهر كوحدة في التايملاين', rootInWall?.thread?.length === 2, `thread=${rootInWall?.thread?.length}`);
+
+  console.log('\n١٣) الاقتباس و إعادة النشر');
+  const quote = await b.req('/api/posts', { method: 'POST', body: { text: 'تعليقي على الكلام ده', quoted_id: longPostId } });
+  check('اقتباس = 201', quote.status === 201, `status ${quote.status}`);
+  check('نوعه quote', quote.data?.post?.kind === 'quote', quote.data?.post?.kind);
+  check('المنشور المقتبس جوه الاقتباس', quote.data?.post?.quoted?.id === longPostId);
+  const repost = await b.req(`/api/posts/${longPostId}/repost`, { method: 'POST' });
+  check('إعادة نشر = 201', repost.status === 201 || repost.data?.reposted === true, `status ${repost.status}`);
+  const repostAgain = await b.req(`/api/posts/${longPostId}/repost`, { method: 'POST' });
+  check('إعادة نشر مكررة مش بتكرر', repostAgain.status === 200);
+  const wallAfterRepost = await b.req('/api/wall');
+  const repostItem = wallAfterRepost.data?.posts?.find((p) => p.kind === 'repost' && p.original?.id === longPostId);
+  check('إعادة النشر ظاهرة بالأصل', !!repostItem);
+  check('نص إعادة النشر فاضي (مش مكرر)', repostItem?.text === '');
+  const ownRepost = await a.req(`/api/posts/${longPostId}/repost`, { method: 'POST' });
+  check('مش ممكن تعيد نشر منشورك', ownRepost.status === 400, `status ${ownRepost.status}`);
+  const unrep = await b.req(`/api/posts/${longPostId}/repost`, { method: 'DELETE' });
+  check('إلغاء إعادة النشر', unrep.status === 200 && unrep.data?.reposted === false);
+
+  console.log('\n١٤) الحفظ و الحجب');
+  const save1 = await a.req(`/api/posts/${longPostId}/save`, { method: 'POST' });
+  check('حفظ منشور', save1.status === 200 && save1.data?.saved === true);
+  const savedList = await a.req('/api/me/saved');
+  check('المنشور في المحفوظات', savedList.data?.posts?.some((p) => p.id === longPostId));
+  const unsave = await a.req(`/api/posts/${longPostId}/save`, { method: 'DELETE' });
+  check('إزالة من المحفوظات', unsave.data?.saved === false);
+  const blockRes = await b.req(`/api/users/${a.user.id}/block`, { method: 'POST' });
+  check('حجب مستخدم', blockRes.status === 200 && blockRes.data?.blocked === true);
+  const wallB = await b.req('/api/wall');
+  check('منشورات المحجوب اختفت', !wallB.data?.posts?.some((p) => p.author?.id === a.user.id));
+  const blocksList = await b.req('/api/me/blocks');
+  check('قايمة المحجوبين فيها', blocksList.data?.blocked?.some((u) => u.id === a.user.id));
+  await b.req(`/api/users/${a.user.id}/block`, { method: 'DELETE' });
+  const wallB2 = await b.req('/api/wall');
+  check('بعد فك الحجب رجعت المنشورات', wallB2.data?.posts?.some((p) => p.author?.id === a.user.id));
+
+  console.log('\n١٥) البلاغات و الإدارة');
+  const report = await b.req(`/api/posts/${longPostId}/report`, { method: 'POST', body: { reason: 'إساءة' } });
+  check('بلاغ = 201', report.status === 201, `status ${report.status}`);
+  const dupReport = await b.req(`/api/posts/${longPostId}/report`, { method: 'POST', body: { reason: 'إساءة' } });
+  check('بلاغ مكرر مرفوض', dupReport.status === 409, `status ${dupReport.status}`);
+
+  const meA = await a.req('/api/me');
+  const adminExpected = meA.data?.user?.role === 'admin';
+  check('دور الحساب معروف', ['admin', 'user'].includes(meA.data?.user?.role), meA.data?.user?.role);
+  const normalAdmin = await b.req('/api/admin/stats');
+  check('مستخدم عادي مرفوض من الإدارة = 403', normalAdmin.status === 403, `status ${normalAdmin.status}`);
+  const normalUsers = await b.req('/api/admin/users');
+  check('مستخدم عادي مرفوض من قايمة المستخدمين', normalUsers.status === 403);
+
+  if (adminExpected) {
+    const stats = await a.req('/api/admin/stats');
+    check('إحصائيات الإدارة شغالة', stats.status === 200 && typeof stats.data?.stats?.users === 'number');
+    const reports = await a.req('/api/admin/reports');
+    check('البلاغات ظاهرة للإدارة', reports.data?.reports?.some((r) => r.post_id === longPostId));
+    const suspend = await a.req(`/api/admin/users/${b.user.id}`, { method: 'POST', body: { status: 'suspended' } });
+    check('إيقاف مستخدم', suspend.status === 200 && suspend.data?.user?.status === 'suspended');
+    const suspendedPost = await b.req('/api/posts', { method: 'POST', body: { text: 'وأنا موقوف' } });
+    check('الموقوف ما يقدرش ينشر = 403', suspendedPost.status === 403, `status ${suspendedPost.status}`);
+    await a.req(`/api/admin/users/${b.user.id}`, { method: 'POST', body: { status: 'active' } });
+    const verify = await a.req(`/api/admin/users/${b.user.id}`, { method: 'POST', body: { verified: true } });
+    check('توثيق مستخدم', verify.data?.user?.verified === 1);
+    const pin = await a.req(`/api/admin/posts/${longPostId}`, { method: 'POST', body: { pinned: true } });
+    check('تثبيت منشور', pin.data?.pinned === true);
+    const wallPinned = await a.req('/api/wall');
+    check('المثبت أول التايملاين', wallPinned.data?.posts?.[0]?.id === longPostId, wallPinned.data?.posts?.[0]?.id);
+    const unpin = await a.req(`/api/admin/posts/${longPostId}`, { method: 'POST', body: { pinned: false } });
+    check('إلغاء التثبيت', unpin.data?.pinned === false);
+    const openReport = reports.data.reports.find((r) => r.post_id === longPostId);
+    const resolve = await a.req(`/api/admin/reports/${openReport.id}`, { method: 'POST', body: { action: 'dismiss' } });
+    check('معالجة بلاغ', resolve.status === 200);
+    const promote = await a.req(`/api/admin/users/${b.user.id}`, { method: 'POST', body: { role: 'admin' } });
+    check('ترقية أدمن من اللوحة', promote.data?.user?.role === 'admin');
+    const bAdmin = await b.req('/api/admin/stats');
+    check('الأدمن الجديد يقدر يدخل', bAdmin.status === 200);
+    await a.req(`/api/admin/users/${b.user.id}`, { method: 'POST', body: { role: 'user' } });
+    const bDemoted = await b.req('/api/admin/stats');
+    check('بعد سحب الإدارة مرفوض', bDemoted.status === 403);
+    const selfDemote = await a.req(`/api/admin/users/${a.user.id}`, { method: 'POST', body: { role: 'user' } });
+    check('مش ممكن تشيل الإدارة من نفسك', selfDemote.status === 400);
+  }
+
+  console.log('\n١٦) حذف الحساب');
+  const tempUser = new Client('del');
+  await tempUser.login(`مؤقت ${stamp}`, 'code-555555');
+  const delWrong = await tempUser.req('/api/me', { method: 'DELETE', body: { code: 'wrong-code' } });
+  check('حذف برمز غلط مرفوض = 401', delWrong.status === 401, `status ${delWrong.status}`);
+  const delOk = await tempUser.req('/api/me', { method: 'DELETE', body: { code: 'code-555555' } });
+  check('حذف الحساب = 200', delOk.status === 200, `status ${delOk.status}`);
+  const afterDelete = await tempUser.req('/api/me');
+  check('الجلسة بطلت بعد الحذف = 401', afterDelete.status === 401);
+  const reLogin = await new Client('del2').login(`مؤقت ${stamp}`, 'code-555555');
+  check('الحساب المحذوف مايدخلش تاني', reLogin.status === 403 || reLogin.data?.new_account === true);
+
   console.log(`\n=== النتيجة: ${passed} نجح، ${failures.length} فشل ===`);
   if (failures.length) {
     for (const failure of failures) console.log(`  ✗ ${failure}`);

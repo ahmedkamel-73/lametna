@@ -59,6 +59,21 @@ export class RoomDO {
   /* ---------------- اتصال ---------------- */
 
   async fetch(request) {
+    // إحصائية الحضور للإدارة (مش WebSocket)
+    if (new URL(request.url).pathname === '/stats') {
+      const members = this.members();
+      return new Response(
+        JSON.stringify({
+          members: members.length,
+          roles: members.reduce((acc, m) => {
+            acc[m.role] = (acc[m.role] || 0) + 1;
+            return acc;
+          }, {}),
+          names: members.slice(0, 12).map((m) => m.name),
+        }),
+        { headers: { 'content-type': 'application/json' } }
+      );
+    }
     if (request.headers.get('Upgrade') !== 'websocket') {
       return new Response('expected websocket', { status: 426 });
     }
