@@ -356,7 +356,7 @@ async function getAvatar(env, userId, request) {
 
 const POST_COLUMNS = `
   p.id, p.text, p.created_at, p.user_id, p.parent_id, p.quoted_id, p.repost_of,
-  p.pinned, p.hidden,
+  p.pinned, p.hidden, p.short_code,
   u.display_name AS author_name, u.handle AS author_handle, u.username AS author_username,
   ((u.is_owner = 1 OR u.verified = 1 OR EXISTS(SELECT 1 FROM verifications v WHERE v.user_id = u.id AND v.status = 'active' AND v.period_end > (strftime('%s','now') * 1000)))) AS author_verified,
   (SELECT count(*) FROM likes l JOIN users lu ON lu.id = l.user_id
@@ -382,6 +382,7 @@ function shapePost(row, viewerId, extra = {}) {
     created_at: row.created_at,
     parent_id: row.parent_id || null,
     kind: row.repost_of ? 'repost' : row.quoted_id ? 'quote' : 'post',
+    short_code: row.short_code || null,
     author: {
       id: row.user_id,
       name: row.author_name,
@@ -522,10 +523,11 @@ async function createPost(request, env) {
 
   const id = newId();
   const ts = now();
+  const code = await uniqueShortCode(env);
   await env.DB.prepare(
-    'INSERT INTO posts (id, user_id, text, created_at, parent_id, quoted_id) VALUES (?, ?, ?, ?, ?, ?)'
+    'INSERT INTO posts (id, user_id, text, created_at, parent_id, quoted_id, short_code) VALUES (?, ?, ?, ?, ?, ?, ?)'
   )
-    .bind(id, user.id, text, ts, parentId, quotedId)
+    .bind(id, user.id, text, ts, parentId, quotedId, code)
     .run();
   const post = await fetchPost(env, id, user.id);
   return json({ post }, 201);
@@ -1197,6 +1199,106 @@ async function adminVerificationAction(request, env, id, action) {
   return json({ verification: { id, ...verifyState(updated) } });
 }
 
+async function getPostByCode(request, env, code) {
+  const user = await requireUser(request, env);
+  const post = await postByCode(env, code, user.id);
+  if (!post) throw new HttpError(404, 'not_found', 'المنشور مش موجود.');
+  return json({ post });
+}
+
+/** كارت لينك لموقع تاني: بنقرا Open Graph من الصفحة، و بنخزّن النتيجة في الكاش. */
+const LINK_PREVIEW_TTL = 60 * 60;   // ساعة
+
+function metaContent(html, names) {
+  for (const name of names) {
+    const patterns = [
+      new RegExp(`<meta[^>]+(?:property|name)=["']${name}["'][^>]+content=["']([^"']*)["']`, 'i'),
+      new RegExp(`<meta[^>]+content=["']([^"']*)["'][^>]+(?:property|name)=["']${name}["']`, 'i'),
+    ];
+    for (const re of patterns) {
+      const m = re.exec(html);
+      if (m && m[1]) return m[1].trim();
+    }
+  }
+  return '';
+}
+
+function decodeEntities(text) {
+  return String(text)
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&nbsp;/g, ' ');
+}
+
+async function linkPreview(request, env, url) {
+  const user = await requireUser(request, env);
+  await rate(user, env, `preview:${user.id}`, 60, 10 * 60 * 1000, 'معاينات كتير في وقت قصير.');
+  const raw = (url.searchParams.get('url') || '').trim();
+  let target;
+  try {
+    target = new URL(raw);
+  } catch {
+    throw new HttpError(400, 'bad_url', 'اللينك مش صالح.');
+  }
+  if (!['http:', 'https:'].includes(target.protocol)) {
+    throw new HttpError(400, 'bad_url', 'اللينك مش صالح.');
+  }
+
+  const cacheKey = new Request(`https://lametna.us.ci/__link-preview?u=${encodeURIComponent(target.href)}`, { method: 'GET' });
+  const cache = caches.default;
+  const hit = await cache.match(cacheKey);
+  if (hit) return hit;
+
+  let title = '';
+  let description = '';
+  let image = '';
+  let site = target.hostname.replace(/^www\./, '');
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 4000);
+    const res = await fetch(target.href, {
+      signal: controller.signal,
+      redirect: 'follow',
+      headers: { 'user-agent': 'Mozilla/5.0 (compatible; LametnaBot/1.0)', accept: 'text/html' },
+    });
+    clearTimeout(timer);
+    if (res.ok) {
+      const type = res.headers.get('content-type') || '';
+      if (type.includes('text/html')) {
+        const body = (await res.text()).slice(0, 300000);
+        title = decodeEntities(metaContent(body, ['og:title', 'twitter:title']) || (/<title[^>]*>([^<]*)<\/title>/i.exec(body)?.[1] || ''));
+        description = decodeEntities(metaContent(body, ['og:description', 'twitter:description', 'description']));
+        image = metaContent(body, ['og:image', 'twitter:image']);
+        site = decodeEntities(metaContent(body, ['og:site_name'])) || site;
+      }
+    }
+  } catch {
+    /* فشل الجلب: كارت بالدومين بس */
+  }
+  if (image && !/^https?:/i.test(image)) {
+    try {
+      image = new URL(image, target.href).href;
+    } catch {
+      image = '';
+    }
+  }
+  const payload = {
+    url: target.href,
+    site,
+    title: title.slice(0, 200),
+    description: description.slice(0, 400),
+    image: image.slice(0, 500),
+  };
+  const response = json(payload);
+  response.headers.set('cache-control', `public, max-age=${LINK_PREVIEW_TTL}`);
+  const ctx = caches.default;
+  await ctx.put(cacheKey, response.clone()).catch(() => {});
+  return response;
+}
+
 /* ------------------------------------------------------------------ */
 /* إحصائيات المنشور (لصاحب المنشور بس)                                 */
 /* ------------------------------------------------------------------ */
@@ -1327,6 +1429,36 @@ async function getPeople(request, env, url) {
 /* ------------------------------------------------------------------ */
 
 const ROOM_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+/** كود قصير للمنشور: ٨ حروف base36. */
+function shortCode(length = 8) {
+  const bytes = crypto.getRandomValues(new Uint8Array(length));
+  const alphabet = '0123456789abcdefghijklmnopqrstuvwxyz';
+  let out = '';
+  for (const byte of bytes) out += alphabet[byte % alphabet.length];
+  return out;
+}
+
+async function uniqueShortCode(env) {
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const code = shortCode();
+    const clash = await env.DB.prepare('SELECT 1 AS x FROM posts WHERE short_code = ?').bind(code).first();
+    if (!clash) return code;
+  }
+  return shortCode(10);
+}
+
+/** منشور بالكود القصير — بيستخدمه الرابط العام و كارت اللينك جوه التطبيق. */
+async function postByCode(env, code, viewerId) {
+  const row = await env.DB.prepare(
+    `SELECT ${POST_COLUMNS} FROM posts p JOIN users u ON u.id = p.user_id
+     WHERE p.short_code = ?2 AND p.deleted_at IS NULL AND p.hidden = 0`
+  )
+    .bind(viewerId, code)
+    .first();
+  if (!row) return null;
+  return enrichPost(env, row, viewerId);
+}
 
 function randomRoomCode(length = 6) {
   const bytes = crypto.getRandomValues(new Uint8Array(length));
@@ -2056,6 +2188,10 @@ export async function handleApi(request, env, ctx, url) {
     // التايملاين
     if (path === '/api/wall' && method === 'GET') return await getWall(request, env, url);
     if (path === '/api/posts' && method === 'POST') return await createPost(request, env);
+
+    const byCodeMatch = /^\/api\/posts\/by-code\/([a-z0-9]{6,12})$/.exec(path);
+    if (byCodeMatch && method === 'GET') return await getPostByCode(request, env, byCodeMatch[1]);
+    if (path === '/api/link-preview' && method === 'GET') return await linkPreview(request, env, url);
 
     const postMatch = /^\/api\/posts\/([\w-]{8,64})$/.exec(path);
     if (postMatch && method === 'GET') return await getPost(request, env, postMatch[1]);

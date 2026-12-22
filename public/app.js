@@ -800,6 +800,24 @@ function videoEmbedFor(rawUrl) {
 function renderLinkPart(text) {
   const raw = firstUrl(text);
   if (!raw) return null;
+
+  // لينك لمنشور جوه لمتنا: كارت فيه صاحب المنشور و نصه و صورته
+  let same = null;
+  try {
+    same = new URL(raw, location.href);
+  } catch {
+    same = null;
+  }
+  if (same && same.origin === location.origin) {
+    const byCode = /^\/p\/([a-z0-9]{6,12})$/.exec(same.pathname);
+    const byId = /^\/t\/([\w-]{8,64})$/.exec(same.pathname);
+    if (byCode || byId) {
+      const card = el('div', { class: 'post-quote-card' }, el('span', { class: 'hint', text: 'بنحمّل المنشور…' }));
+      fillPostCard(card, byCode ? byCode[1] : null, byId ? byId[1] : null);
+      return card;
+    }
+  }
+
   const video = videoEmbedFor(raw);
   if (video) {
     return el(
@@ -822,12 +840,63 @@ function renderLinkPart(text) {
   } catch {
     host = raw;
   }
-  return el(
+  const card = el(
     'a',
     { class: 'link-card', href: raw, target: '_blank', rel: 'noopener noreferrer' },
     el('span', { class: 'link-card-host', text: host }),
     el('span', { class: 'link-card-url', text: raw })
   );
+  fillExternalCard(card, raw);
+  return card;
+}
+
+/** كارت لينك لمنشور تاني جوه التطبيق (صاحب + نص + صورة). */
+async function fillPostCard(card, code, id) {
+  try {
+    const data = code
+      ? await api(`/api/posts/by-code/${code}`)
+      : await api(`/api/posts/${id}`);
+    const post = data.post;
+    card.replaceChildren(
+      el(
+        'div',
+        { class: 'quoted-head' },
+        avatarNode(post.author, 'tiny'),
+        el('span', { class: 'post-author', text: post.author.name }),
+        el('span', { class: 'post-time', text: `· ${timeAgo(post.created_at)}` })
+      ),
+      el('div', { class: 'quoted-text', text: post.text }),
+      post.image ? el('img', { class: 'quoted-image', src: post.image, alt: '', loading: 'lazy' }) : null
+    );
+    card.addEventListener('click', (event) => {
+      event.stopPropagation();
+      openThread(post.id);
+    });
+  } catch {
+    card.replaceChildren(el('span', { class: 'hint', text: 'المنشور مش متاح.' }));
+  }
+}
+
+/** كارت لينك لموقع تاني: بنجيب Open Graph من السيرفر، و لو مفيش بنسيب الدومين. */
+async function fillExternalCard(card, raw) {
+  try {
+    const data = await api(`/api/link-preview?url=${encodeURIComponent(raw)}`);
+    if (!data.title && !data.description && !data.image) return;
+    card.classList.add('rich');
+    const parts = [
+      el('span', { class: 'link-card-site', text: data.site || '' }),
+      data.title ? el('span', { class: 'link-card-title', text: data.title }) : null,
+      data.description ? el('span', { class: 'link-card-desc', text: data.description }) : null,
+    ];
+    if (data.image) {
+      const img = el('img', { class: 'link-card-image', src: data.image, alt: '', loading: 'lazy' });
+      img.addEventListener('error', () => img.remove());
+      parts.push(img);
+    }
+    card.replaceChildren(...parts.filter(Boolean));
+  } catch {
+    /* نسيب الكارت البسيط */
+  }
 }
 
 function renderActions(post) {
@@ -1011,7 +1080,7 @@ $('#post-sheet').addEventListener('click', async (event) => {
   if (act === 'cancel' || !post) return;
 
   if (act === 'copy') {
-    const link = `${location.origin}/t/${post.id}`;
+    const link = `${location.origin}/p/${post.short_code || post.id}`;
     try {
       await navigator.clipboard.writeText(link);
       toast('الرابط اتنسخ');
@@ -2522,8 +2591,19 @@ $('#share-to-dm').addEventListener('click', () => {
 /* ---------------- الإقلاع ---------------- */
 
 function routeFromPath() {
+  const byCode = /^\/p\/([a-z0-9]{6,12})$/.exec(location.pathname);
+  if (byCode) return { code: byCode[1] };
   const match = /^\/t\/([\w-]{8,64})$/.exec(location.pathname);
-  return match ? match[1] : null;
+  return match ? { id: match[1] } : null;
+}
+
+async function openThreadByCode(code) {
+  try {
+    const data = await api(`/api/posts/by-code/${code}`);
+    openThread(data.post.id);
+  } catch {
+    toast('المنشور مش موجود.', true);
+  }
 }
 
 async function boot() {
@@ -2533,7 +2613,8 @@ async function boot() {
     showApp();
     applySharedPayload();
     const threadId = routeFromPath();
-    if (threadId) openThread(threadId);
+    if (threadId?.id) openThread(threadId.id);
+    else if (threadId?.code) openThreadByCode(threadId.code);
   } catch {
     showLogin();
   }
