@@ -2,7 +2,7 @@
 // الصوت ما بيعديش على السيرفر خالص؛ السيرفر بيوصّل الإشارات والحضور والشات بس.
 
 // إعداد ICE: STUN دائمًا، و TURN من السيرفر لو المفتاح متظبط.
-// لو المفتاح مش موجود بنكمل بـ STUN فقط بدل ما الغرفة تقف.
+// إن لم يوجد المفتاح نكمل بـ STUN فقط بدلًا من توقف الغرفة.
 const STUN_ONLY = {
   iceServers: [
     { urls: 'stun:stun.cloudflare.com:3478' },
@@ -190,7 +190,7 @@ export class RoomClient extends EventTarget {
     if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(payload));
   }
 
-  // تسجيل نتيجة الاتصال في الداتا بيز بشكل مجهول: مباشر / عبر TURN / فشل.
+  // تسجيل نتيجة الاتصال في قاعدة البيانات بلا هوية: مباشر / عبر TURN / فشل.
   reportStats(outcome) {
     if (this.reported) return;
     this.reported = true;
@@ -230,7 +230,7 @@ export class RoomClient extends EventTarget {
           maxMembers: this.sfu.maxMembers,
         });
         this.send({ t: 'mic', muted: this.muted });
-        // نحاول الصوت الوسيط (SFU) الأول؛ لو فشل نرجع لطريقة mesh العادية.
+        // نجرّب الصوت الوسيط (SFU) أولًا؛ و إن فشل نعود إلى طريقة mesh العادية.
         this.startSfu().then((ok) => {
           if (!ok) this.meshEveryone();
         });
@@ -238,7 +238,7 @@ export class RoomClient extends EventTarget {
       }
       case 'peer-join':
         this.emit('peer-join', { member: msg.member });
-        // مهلة قصيرة: العضو الجديد بيعلن SFU بعد لحظة من دخوله، فما ننزلش mesh على طول.
+        // مهلة قصيرة: العضو الجديد يعلن SFU بعد لحظة من دخوله، فلا ننتقل إلى mesh فورًا.
         if (!msg.member?.sfuSession) {
           const peerId = msg.member?.peerId;
           clearTimeout(this.meshGraceTimer);
@@ -381,7 +381,7 @@ export class RoomClient extends EventTarget {
       this.sfu.mode = 'sfu';
       this.send({ t: 'sfu', sessionId: pub.sessionId, trackName: 'mic' });
       this.emit('sfu', { mode: 'sfu' });
-      // قاعدة التوافق: لو فيه أي عضو في الغرفة على mesh، الغرفة كلها تتحول mesh.
+      // قاعدة التوافق: إن وُجد أي عضو في الغرفة على mesh تتحول الغرفة كلها إلى mesh.
       if (this.hasMeshPeer()) {
         this.downgradeToMesh();
         return false;
@@ -403,7 +403,7 @@ export class RoomClient extends EventTarget {
     return this.members.some((member) => member.peerId !== this.self?.peerId && !member.sfuSession);
   }
 
-  // تحويل الغرفة كلها إلى mesh: نقفل جلسات SFU و نعمل اتصال مباشر مع الجميع.
+  // تحويل الغرفة كلها إلى mesh: نغلق جلسات SFU و نُجري اتصالًا مباشرًا مع الجميع.
   downgradeToMesh() {
     if (this.sfu.mode === 'mesh') return;
     this.sfu.mode = 'mesh';
@@ -499,7 +499,7 @@ export class RoomClient extends EventTarget {
     if (this.stream) {
       for (const track of this.stream.getTracks()) pc.addTrack(track, this.stream);
     } else {
-      // بلا ميكروفون: لازم مسار صوت للاستقبال، وإلا الاتصال يفضل «new» وما يسمعش حاجة.
+      // بلا ميكروفون: يلزم مسار صوت للاستقبال، و إلا يبقى الاتصال «new» و لا يُسمع شيء.
       try {
         pc.addTransceiver('audio', { direction: 'recvonly' });
       } catch {
@@ -546,7 +546,7 @@ export class RoomClient extends EventTarget {
     }
   }
 
-  // هل الصوت ماشي مباشر ولا عبر TURN؟ من إحصاءات الاتصال نفسها.
+  // هل الصوت مباشر أم عبر TURN؟ من إحصاءات الاتصال نفسها.
   async inspectPair(peerId) {
     const entry = this.peers.get(peerId);
     if (!entry) return;

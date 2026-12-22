@@ -1,5 +1,5 @@
-// Service Worker: شبكة أولاً للواجهة (عشان التحديثات توصل فوراً)، و كاش احتياطي لما النت يقطع.
-const CACHE = 'lametna-v2-22';
+// Service Worker: الشبكة أولًا للواجهة (لتصل التحديثات فورًا)، و كاش احتياطي عند انقطاع الشبكة.
+const CACHE = 'lametna-v2-23';
 const SHARE_CACHE = 'lametna-share';
 const SHELL = ['/', '/index.html', '/styles.css', '/app.js', '/room-client.js', '/manifest.json'];
 
@@ -19,7 +19,7 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
 
-  // استقبال المشاركة من تطبيق تاني (Web Share Target)
+  // استقبال المشاركة من تطبيق آخر (Web Share Target)
   if (event.request.method === 'POST' && url.pathname === '/share') {
     event.respondWith(
       (async () => {
@@ -37,7 +37,7 @@ self.addEventListener('fetch', (event) => {
             new Response(JSON.stringify(payload), { headers: { 'content-type': 'application/json' } })
           );
         } catch (error) {
-          /* لو القراءة فشلت، بنكمّل و بنفتح التطبيق زي ما هو */
+          /* إن فشلت القراءة نكمل و نفتح التطبيق كما هو */
         }
         return Response.redirect('/?share=1', 303);
       })()

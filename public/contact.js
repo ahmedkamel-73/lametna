@@ -44,7 +44,7 @@ form.addEventListener('submit', async (event) => {
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      setMsg(data?.error?.message || 'تعذّر الإرسال. جرّب بعد قليل.', 'err');
+      setMsg(data?.error?.message || 'تعذّر الإرسال. أعد المحاولة بعد قليل.', 'err');
       if (res.status === 401) loginNote.hidden = false;
     } else {
       body.value = '';
@@ -52,7 +52,7 @@ form.addEventListener('submit', async (event) => {
       setMsg('وصلت رسالتك. شكرًا لك.', 'ok');
     }
   } catch {
-    setMsg('تعذّر الإرسال. تأكد من الاتصال وجرّب مرة أخرى.', 'err');
+    setMsg('تعذّر الإرسال. تأكد من الاتصال ثم أعد المحاولة.', 'err');
   } finally {
     send.disabled = false;
   }

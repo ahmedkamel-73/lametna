@@ -277,7 +277,7 @@ function videoMeta(file) {
     const el = document.createElement('video');
     el.preload = 'metadata';
     el.onloadedmetadata = () => resolve({ el, duration: el.duration * 1000, width: el.videoWidth, height: el.videoHeight });
-    el.onerror = () => reject(new Error('الفيديو غير مقروء. جرّب فيديو آخر.'));
+    el.onerror = () => reject(new Error('الفيديو غير مقروء. اختر فيديو آخر.'));
     el.src = URL.createObjectURL(file);
   });
 }
@@ -286,7 +286,7 @@ function videoMeta(file) {
 async function shrinkVideo(file, onProgress) {
   const { el, duration, width, height } = await videoMeta(file);
   if (!duration || duration > VIDEO_MAX_MS + 500) {
-    throw new Error('أقصى مدة للفيديو 60 ثانية. اقتطعه وجرّب مرة أخرى.');
+    throw new Error('أقصى مدة للفيديو 60 ثانية. اقتطعه ثم أعد المحاولة.');
   }
   const mime = pickRecorderMime();
   if (!mime) throw new Error('هذا المتصفح لا يستطيع تجهيز الفيديو.');
@@ -354,7 +354,7 @@ async function shrinkVideo(file, onProgress) {
   recorder.stop();
   outStream.getTracks().forEach((track) => track.stop());
   const blob = await done;
-  if (!blob.size) throw new Error('لم أتمكن من تجهيز الفيديو. جرّب فيديو آخر.');
+  if (!blob.size) throw new Error('لم أتمكن من تجهيز الفيديو. اختر فيديو آخر.');
   return { blob, durationMs: Math.round(duration) };
 }
 
@@ -397,7 +397,7 @@ $('#composer-video-file').addEventListener('change', async (event) => {
   }
 });
 
-/** رفع الفيديو بـXHR عشان نعرف نعرض نسبة الرفع. */
+/** رفع الفيديو بـXHR لعرض نسبة الرفع. */
 function uploadVideo(postId, video, onProgress) {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
@@ -421,7 +421,7 @@ function uploadVideo(postId, video, onProgress) {
         reject(new Error(message));
       }
     };
-    xhr.onerror = () => reject(new Error('فشل الرفع. جرّب مرة أخرى.'));
+    xhr.onerror = () => reject(new Error('فشل الرفع. أعد المحاولة.'));
     xhr.send(video.blob);
   });
 }
@@ -586,7 +586,7 @@ function writeWallCache() {
       JSON.stringify({ posts: state.posts, next_before: state.nextBefore, at: Date.now() })
     );
   } catch {
-    /* الكاش مش حرج */
+    /* الكاش غير حرج */
   }
 }
 
@@ -658,7 +658,7 @@ async function loadNotifBadge() {
     badge.textContent = data.unread > 99 ? '99+' : String(data.unread);
     badge.hidden = !data.unread;
   } catch {
-    /* مش حرج */
+    /* غير حرج */
   }
 }
 
@@ -781,7 +781,7 @@ setInterval(() => {
 const FAB_TOP_AFTER = 480;
 let fabBusy = false;
 
-/** يظهر الأزرار في الخط الزمني بس، و زرار «إلى الأعلى» بعد ما ينزل شوية. */
+/** تُظهر الأزرار في الخط الزمني فقط، و زر «إلى الأعلى» بعد التمرير قليلًا. */
 function syncFab() {
   const bar = $('#fab-bar');
   if (!bar) return;
@@ -1081,7 +1081,7 @@ async function toggleStats(post) {
   }
 }
 
-/* لينك في المنشور: فيديو من موقع بيسيب نفسه يتضمّن، أو كارت لينك عادي */
+/* رابط في المنشور: فيديو من موقع يسمح بالتضمين، أو بطاقة رابط عادية */
 function firstUrl(text) {
   const match = /(https?:\/\/[^\s<>"']+)/i.exec(text || '');
   return match ? match[1] : null;
@@ -1129,7 +1129,7 @@ function videoEmbedFor(rawUrl) {
   return null;
 }
 
-/** يحوّل نص المنشور لعُقد، والوسوم (#) بتبقى قابلة للضغط. */
+/** يحوّل نص المنشور إلى عُقد، و الوسوم (#) تصبح قابلة للضغط. */
 const TAG_SPLIT = /(^|[^\p{L}\p{N}_#])(#[\p{L}\p{N}_]{2,40})/gu;
 
 function textNodes(text) {
@@ -1175,7 +1175,7 @@ function renderLinkPart(text) {
   const raw = firstUrl(text);
   if (!raw) return null;
 
-  // لينك لمنشور جوه لمتنا: كارت فيه صاحب المنشور و نصه و صورته
+  // رابط لمنشور داخل لمتنا: بطاقة تحوي صاحب المنشور و نصه و صورته
   let same = null;
   try {
     same = new URL(raw, location.href);
@@ -1224,7 +1224,7 @@ function renderLinkPart(text) {
   return card;
 }
 
-/** كارت لينك لمنشور تاني جوه التطبيق (صاحب + نص + صورة). */
+/** بطاقة رابط لمنشور آخر داخل التطبيق (صاحب + نص + صورة). */
 async function fillPostCard(card, code, id) {
   try {
     const data = code
@@ -1251,7 +1251,7 @@ async function fillPostCard(card, code, id) {
   }
 }
 
-/** كارت لينك لموقع تاني: بنجيب Open Graph من السيرفر، و لو لا يوجد بنسيب الدومين. */
+/** بطاقة رابط لموقع آخر: نجلب Open Graph من الخادم، و إن لم يوجد نعرض النطاق. */
 async function fillExternalCard(card, raw) {
   try {
     const data = await api(`/api/link-preview?url=${encodeURIComponent(raw)}`);
@@ -1845,7 +1845,7 @@ function shrinkImage(file, size) {
     reader.onerror = () => reject(new Error('لم أتمكن من قراءة الصورة.'));
     reader.onload = () => {
       const img = new Image();
-      img.onerror = () => reject(new Error('الصورة غير صالحة. جرّب صورة بصيغة JPEG.'));
+      img.onerror = () => reject(new Error('الصورة غير صالحة. اختر صورة أخرى.'));
       img.onload = () => {
         const canvas = document.createElement('canvas');
         const side = Math.min(img.width, img.height);
@@ -2046,7 +2046,7 @@ async function renderAdminInsights(body) {
         cell('إعجابات', t.likes),
         cell('رسائل خاصة', t.messages),
         cell('رسائل «اتصل بنا»', t.contact_total),
-        cell('منها غير مقروءة', t.contact_unread),
+        cell('رسائل لم تُقرأ', t.contact_unread),
         cell('غرف مفتوحة الآن', t.rooms_open)
       ),
       el('p', { class: 'hint', text: data.notes.owner_excluded })
@@ -2462,7 +2462,7 @@ function openRoom(code) {
     showRoomNotice('تعذّر الاتصال الصوتي بأحد المشاركين. جارٍ إعادة المحاولة…');
   });
   client.addEventListener('peer-failed', () => {
-    showRoomNotice('تعذّر الاتصال الصوتي بأحد المشاركين. جرّب الخروج ثم الدخول من جديد.');
+    showRoomNotice('تعذّر الاتصال الصوتي بأحد المشاركين. اخرج ثم ادخل من جديد.');
   });
   client.addEventListener('sfu', (event) => {
     if (event.detail.mode === 'mesh') {
@@ -2478,7 +2478,7 @@ function openRoom(code) {
       denied: 'لم تسمح للمتصفح باستخدام الميكروفون. يمكنك السماع والكتابة، وللسماح اضغط رمز القفل في شريط العنوان ثم أعد الدخول.',
       missing: 'لم نجد ميكروفونًا متصلًا بهذا الجهاز. يمكنك السماع والكتابة.',
       busy: 'الميكروفون مستخدم من تطبيق آخر. أغلق التطبيق الذي يستخدمه ثم أعد الدخول.',
-      unsupported: 'متصفحك لا يدعم المكالمات الصوتية. جرّب أحدث إصدار من Chrome أو Safari أو Edge.',
+      unsupported: 'متصفحك لا يدعم المكالمات الصوتية. استخدم أحدث إصدار من متصفحك.',
       error: 'تعذّر تشغيل الميكروفون. يمكنك السماع والكتابة.',
     };
     showRoomNotice(messages[reason] || messages.error);
@@ -2515,7 +2515,7 @@ function renderMembers(members) {
   $('#member-count').textContent = String(members.length);
   for (const member of members) {
     const isMe = member.peerId === client?.self?.peerId;
-    // الدور في مكانه، و حالة الصوت في مكانها: «متحدث» أو «مايك مغلق»، مش «مستمع» جنب «ميك مفتوح».
+    // الدور في مكانه، و حالة الصوت في مكانها: «متحدث» أو «مايك مغلق»، لا «مستمع» بجانب «ميك مفتوح».
     const roleLabel = member.role === 'host' ? 'مضيف' : member.role === 'cohost' ? 'مساعد' : '';
     const stateLabel = member.muted ? 'مايك مغلق' : 'متحدث';
     const flags = `${member.muted ? '🔇' : '🎙️'}${member.hand ? ' ✋' : ''}`;
@@ -2856,7 +2856,7 @@ function showStory() {
   const foot = $('#story-foot');
   foot.replaceChildren();
   if (story.mine) {
-    foot.append(el('span', { class: 'story-views', text: `${story.views} شافوا القصة` }));
+    foot.append(el('span', { class: 'story-views', text: `${story.views} مشاهدة للقصة` }));
     const del = el('button', { class: 'btn ghost small danger', type: 'button', text: 'حذف' });
     del.addEventListener('click', async () => {
       try {
@@ -2931,7 +2931,7 @@ async function refreshUnread() {
     badge.textContent = data.unread > 9 ? '9+' : String(data.unread || '');
     badge.hidden = !data.unread;
   } catch {
-    /* مش مشكلة */
+    /* لا مشكلة */
   }
 }
 
@@ -3126,7 +3126,7 @@ $('#login-username').addEventListener('input', () => {
   }, 400);
 });
 
-/* ---------------- المشاركة من تطبيق تاني (Web Share Target) ---------------- */
+/* ---------------- المشاركة من تطبيق آخر (Web Share Target) ---------------- */
 
 const SHARE_CACHE = 'lametna-share';
 

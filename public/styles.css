@@ -1,4 +1,4 @@
-/* أي عنصر عليه hidden مايظهرش حتى لو عنده display من كلاس */
+/* أي عنصر عليه hidden لا يظهر حتى لو كان له display من صنف */
 [hidden] { display: none !important; }
 
 /* لمتنا — تنسيق عربي RTL، دافي وبسيط، موبايل أولاً */
@@ -178,7 +178,7 @@ textarea { resize: vertical; }
 .view { display: flex; flex-direction: column; gap: .75rem; }
 .view[hidden] { display: none; }
 
-/* ---------- أزرار عائمة (تحديث / لأعلى) ---------- */
+/* ---------- أزرار عائمة (تحديث / إلى الأعلى) ---------- */
 .fab-bar {
   position: fixed;
   inset-inline-start: max(.9rem, calc(50% - 360px - 3.7rem));
@@ -207,7 +207,7 @@ textarea { resize: vertical; }
 @keyframes fab-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .fab.spinning .ic { animation-duration: 2s; } }
 
-/* مساحة تحت التايملاين عشان الأزرار العائمة ما تغطيش آخر منشور */
+/* مساحة أسفل الخط الزمني كي لا تغطي الأزرار العائمة آخر منشور */
 #view-timeline { padding-bottom: 4.5rem; }
 
 
@@ -483,7 +483,7 @@ textarea { resize: vertical; }
 
 .badge[hidden] { display: none; }
 
-/* ---------- المشاركة من تطبيق تاني ---------- */
+/* ---------- المشاركة من تطبيق آخر ---------- */
 .share-banner { display: flex; flex-direction: column; gap: .4rem; background: var(--brand-soft); border: 1px solid #f6d9a8; border-radius: 14px; padding: .6rem .75rem; }
 .share-banner[hidden] { display: none; }
 .share-banner-text { font-size: .9rem; color: #7c4a03; white-space: pre-wrap; word-break: break-word; max-height: 4.5em; overflow: hidden; }
@@ -526,7 +526,7 @@ textarea { resize: vertical; }
 }
 
 /* صورة مع المنشور */
-/* حاوية بتاخد مساحتها قبل ما الصورة تحمّل — مفيش قفزة في التخطيط */
+/* حاوية تأخذ مساحتها قبل تحميل الصورة — بلا قفزة في التخطيط */
 .post-image-wrap {
   aspect-ratio: 4 / 3;
   max-height: 420px;
@@ -666,7 +666,7 @@ textarea { resize: vertical; }
 }
 .quoted-image { width: 100%; max-height: 260px; object-fit: cover; border-radius: 10px; margin-top: .4rem; }
 
-/* ستوري فيه منشور مشارك */
+/* قصة تحوي منشورًا مشاركًا */
 .story-post-card {
   background: rgba(255, 255, 255, .94);
   color: #2b2118;
