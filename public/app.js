@@ -2431,9 +2431,21 @@ function openRoom(code) {
     showRoomNotice(event.detail.reason || 'تم طردك من الغرفة.');
     setTimeout(() => leaveRoom(true), 1500);
   });
-  client.addEventListener('server-error', (event) => toast(event.detail.message, true));
+  client.addEventListener('server-error', (event) => {
+    if (event.detail.code === 'mic_limit') return;
+    toast(event.detail.message, true);
+  });
+  client.addEventListener('mic-limit', (event) => {
+    toast(event.detail.message, true);
+    updateMicButton();
+  });
   client.addEventListener('closed', (event) => {
     if (event.detail.code === 4001) return;
+    if (event.detail.code === 4003) {
+      $('#room-status').textContent = 'غير متصل';
+      showRoomNotice(client.lastError?.message || 'الغرفة ممتلئة. الحد 6 أشخاص.');
+      return;
+    }
     if (client.closedByMe) return;
     $('#room-status').textContent = 'جارٍ إعادة الاتصال…';
     showRoomNotice('انقطع الاتصال بالغرفة. جارٍ إعادة المحاولة…');

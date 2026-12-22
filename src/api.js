@@ -1694,7 +1694,7 @@ async function roomIce(request, env) {
   let servers = [];
   try {
     const res = await fetch(
-      `https://rtc.live.cloudflare.com/v1/turn/keys/${encodeURIComponent(keyId)}/credentials/generate`,
+      `https://rtc.live.cloudflare.com/v1/turn/keys/${encodeURIComponent(keyId)}/credentials/generate-ice-servers`,
       {
         method: 'POST',
         headers: { authorization: `Bearer ${keySecret}`, 'content-type': 'application/json' },
@@ -1706,7 +1706,10 @@ async function roomIce(request, env) {
       return json({ iceServers: STUN_SERVERS, turn: false });
     }
     const data = await res.json();
-    servers = expandTurn(Array.isArray(data?.iceServers) ? data.iceServers : []);
+    const raw = data?.iceServers;
+    const list = Array.isArray(raw) ? raw : raw ? [raw] : [];
+    // نأخذ مدخلات TURN فقط (اللي فيها اسم مستخدم)؛ STUN بنضيفه إحنا بمسارات ثابتة.
+    servers = expandTurn(list.filter((entry) => entry && entry.username));
   } catch (error) {
     console.error('turn_credentials_error', error?.message || error);
     return json({ iceServers: STUN_SERVERS, turn: false });

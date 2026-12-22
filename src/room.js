@@ -3,6 +3,9 @@
 // بيستخدم WebSocket Hibernation API فالتكلفة بتقف لما الغرفة تهدى.
 
 const MAX_TEXT = 800;
+// سقف الغرفة: ٦ أشخاص، منهم ٤ متحدثين بحد أقصى. مفروض هنا على السيرفر، مش في الواجهة.
+const MAX_MEMBERS = 6;
+const MAX_SPEAKERS = 4;
 const HISTORY = 100;
 const ROLE_HOST = 'host';
 const ROLE_COHOST = 'cohost';
@@ -93,13 +96,24 @@ export class RoomDO {
     this.ctx.acceptWebSocket(server);
 
     const existing = this.members();
+    if (existing.length >= MAX_MEMBERS) {
+      // الغرفة ممتلئة: نقبل الاتصال لحظة واحدة عشان نبلّغ السبب، و بعدها نقفله برمز 4003.
+      safeSend(server, { t: 'error', code: 'room_full', message: 'الغرفة ممتلئة. الحد 6 أشخاص.' });
+      try {
+        server.close(4003, 'room_full');
+      } catch {
+        /* ignore */
+      }
+      return new Response(null, { status: 101, webSocket: client });
+    }
     const role = existing.some((m) => m.role === ROLE_HOST) ? ROLE_LISTENER : ROLE_HOST;
     const peer = {
       peerId: crypto.randomUUID().slice(0, 8),
       userId,
       name: userName.slice(0, 40),
       role,
-      muted: false,
+      // الجميع يدخل صامتًا، و الميكروفون يُفتح بطلب صريح من صاحبه (و هنا يُفرض سقف المتحدثين).
+      muted: true,
       hand: false,
       joinedAt: Date.now(),
     };
@@ -144,6 +158,18 @@ export class RoomDO {
       }
 
       case 'mic': {
+        const wantsUnmuted = !msg.muted;
+        if (wantsUnmuted && peer.muted) {
+          const speakers = this.members().filter((m) => m.peerId !== peer.peerId && !m.muted).length;
+          if (speakers >= MAX_SPEAKERS) {
+            safeSend(ws, {
+              t: 'error',
+              code: 'mic_limit',
+              message: 'الحد 4 متحدثين في الغرفة. يمكنك الاستماع والكتابة.',
+            });
+            return;
+          }
+        }
         peer.muted = !!msg.muted;
         ws.serializeAttachment(peer);
         return this.broadcastPresence();

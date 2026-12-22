@@ -120,7 +120,7 @@ export class RoomClient extends EventTarget {
     });
     ws.addEventListener('close', (event) => {
       this.stopPing();
-      if (this.intentional || event.code === 4001) {
+      if (this.intentional || event.code === 4001 || event.code === 4003) {
         this.closed = true;
         this.teardown();
         this.emit('closed', { code: event.code, reason: event.reason });
@@ -264,6 +264,13 @@ export class RoomClient extends EventTarget {
         this.emit('kicked', { reason: msg.reason });
         break;
       case 'error':
+        this.lastError = { code: msg.code, message: msg.message };
+        if (msg.code === 'mic_limit') {
+          this.muted = true;
+          if (this.stream) for (const track of this.stream.getAudioTracks()) track.enabled = false;
+          this.emit('mic', { muted: true });
+          this.emit('mic-limit', { message: msg.message });
+        }
         this.emit('server-error', { code: msg.code, message: msg.message });
         break;
       default:
