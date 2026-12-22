@@ -63,7 +63,7 @@ async function handleRoomSocket(request, env, ctx, url) {
     .first();
   if (!user) return fail(401, 'unauthorized', 'الحساب غير موجود.');
 
-  const room = await env.DB.prepare('SELECT code, title, closed_at FROM rooms WHERE code = ?').bind(code).first();
+  const room = await env.DB.prepare('SELECT code, title, closed_at, host_id FROM rooms WHERE code = ?').bind(code).first();
   if (!room) return fail(404, 'not_found', 'الغرفة غير موجودة.');
   if (room.closed_at) return fail(410, 'room_closed', 'الغرفة مغلقة.');
 
@@ -78,6 +78,7 @@ async function handleRoomSocket(request, env, ctx, url) {
   headers.set('x-user-id', user.id);
   headers.set('x-user-name', encodeURIComponent(user.display_name));
   headers.set('x-room-code', code);
+  if (room.host_id) headers.set('x-room-host', room.host_id);
   headers.set('x-room-title', encodeURIComponent(room.title));
   return stub.fetch(new Request('https://room.internal/', { headers }));
 }

@@ -1760,6 +1760,96 @@ async function adminRoomQuality(request, env) {
   });
 }
 
+// ===== SFU: صوت الغرف الكبيرة عبر Cloudflare Realtime =====
+// App Secret يبقى على السيرفر فقط. المتصفح يشوف SDP و معرّفات جلسات، مش الأسرار.
+const SFU_BASE = 'https://rtc.live.cloudflare.com/v1';
+
+async function sfuCall(env, path, method, body) {
+  const appId = env.SFU_APP_ID;
+  const secret = env.SFU_APP_SECRET;
+  if (!appId || !secret) throw new HttpError(503, 'sfu_off', 'خدمة الصوت الوسيطة غير مضبوطة.');
+  const res = await fetch(`${SFU_BASE}/apps/${appId}${path}`, {
+    method: method || 'POST',
+    headers: { authorization: `Bearer ${secret}`, 'content-type': 'application/json' },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const text = await res.text();
+  let data = null;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    data = null;
+  }
+  if (!res.ok) {
+    console.error('sfu_error', path, res.status, text.slice(0, 400));
+    throw new HttpError(502, 'sfu_error', `تعذّر الاتصال بخدمة الصوت: ${text.slice(0, 200)}`);
+  }
+  return data || {};
+}
+
+async function sfuSession(request, env) {
+  const user = await requireUser(request, env);
+  await requireRate(env, `sfu:${user.id}`, 240, 3600000, 'طلبات كثيرة. جرّب بعد قليل.');
+  const data = await sfuCall(env, '/sessions/new', 'POST');
+  const sessionId = data.sessionId || data?.result?.sessionId || '';
+  if (!sessionId) throw new HttpError(502, 'sfu_error', 'تعذّر إنشاء جلسة صوت.');
+  return json({ sessionId });
+}
+
+function sfuTracksPayload(body, location) {
+  const list = Array.isArray(body.tracks)
+    ? body.tracks
+    : location === 'local'
+      ? [{ trackName: body.trackName || 'mic', mid: body.mid }]
+      : [];
+  return list.slice(0, 24).map((item) => ({
+    location,
+    trackName: String(item.trackName || 'mic').slice(0, 64),
+    ...(item.mid ? { mid: String(item.mid).slice(0, 32) } : {}),
+    ...(location === 'remote' ? { sessionId: String(item.sessionId || '') } : {}),
+  }));
+}
+
+async function sfuTracks(request, env, location) {
+  const user = await requireUser(request, env);
+  await requireRate(env, `sfu:${user.id}`, 240, 3600000, 'طلبات كثيرة. جرّب بعد قليل.');
+  const body = await readJson(request);
+  const sessionId = String(body.sessionId || '');
+  if (!sessionId) throw new HttpError(400, 'bad_session', 'جلسة غير صالحة.');
+  const tracks = sfuTracksPayload(body, location);
+  if (!tracks.length) throw new HttpError(400, 'bad_tracks', 'لا توجد مسارات.');
+  const payload = { tracks };
+  if (body.sdp) payload.sessionDescription = { type: 'offer', sdp: String(body.sdp) };
+  const data = await sfuCall(env, `/sessions/${encodeURIComponent(sessionId)}/tracks/new`, 'POST', payload);
+  return json({
+    sdp: data?.sessionDescription?.sdp || null,
+    type: data?.sessionDescription?.type || null,
+    requiresRenegotiation: !!data?.requiresImmediateRenegotiation,
+    tracks: (Array.isArray(data?.tracks) ? data.tracks : []).map((track) => ({
+      trackName: track.trackName || null,
+      mid: track.mid || null,
+      error: track.error || null,
+    })),
+  });
+}
+
+async function sfuClose(request, env) {
+  const user = await requireUser(request, env);
+  const body = await readJson(request);
+  const sessionId = String(body.sessionId || '');
+  if (!sessionId) return json({ ok: true });
+  const tracks = sfuTracksPayload(body, 'remote').map((track) => ({
+    sessionId: track.sessionId || sessionId,
+    trackName: track.trackName,
+  }));
+  try {
+    await sfuCall(env, `/sessions/${encodeURIComponent(sessionId)}/tracks/close`, 'PUT', { tracks });
+  } catch {
+    /* الجلسة قد تكون انتهت بالفعل */
+  }
+  return json({ ok: true });
+}
+
 async function submitContact(request, env) {
   const user = await requireUser(request, env);
   const body = await readJson(request);
@@ -2871,6 +2961,10 @@ export async function handleApi(request, env, ctx, url) {
     if (path === '/api/admin/insights' && method === 'GET') return await adminInsights(request, env);
     if (path === '/api/admin/tags/backfill' && method === 'POST') return await adminBackfillTags(request, env);
     if (path === '/api/rooms/ice' && method === 'GET') return await roomIce(request, env);
+    if (path === '/api/rooms/sfu/session' && method === 'POST') return await sfuSession(request, env);
+    if (path === '/api/rooms/sfu/publish' && method === 'POST') return await sfuTracks(request, env, 'local');
+    if (path === '/api/rooms/sfu/pull' && method === 'POST') return await sfuTracks(request, env, 'remote');
+    if (path === '/api/rooms/sfu/close' && method === 'POST') return await sfuClose(request, env);
     if (path === '/api/rooms/stat' && method === 'POST') return await roomStat(request, env);
     if (path === '/api/admin/rooms/quality' && method === 'GET') return await adminRoomQuality(request, env);
     if (path === '/api/contact' && method === 'POST') return await submitContact(request, env);

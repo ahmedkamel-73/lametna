@@ -4,8 +4,9 @@
 
 const MAX_TEXT = 800;
 // سقف الغرفة: ٦ أشخاص، منهم ٤ متحدثين بحد أقصى. مفروض هنا على السيرفر، مش في الواجهة.
-const MAX_MEMBERS = 6;
-const MAX_SPEAKERS = 4;
+const MAX_MEMBERS = 10;
+const MAX_SPEAKERS = 6;
+const MAX_SPEAKERS_CEILING = 10;
 const HISTORY = 100;
 const ROLE_HOST = 'host';
 const ROLE_COHOST = 'cohost';
@@ -83,6 +84,7 @@ export class RoomDO {
     const userId = request.headers.get('x-user-id');
     const userName = decodeHeader(request.headers.get('x-user-name')) || 'ضيف';
     const code = request.headers.get('x-room-code') || '';
+    const roomHostId = request.headers.get('x-room-host') || '';
     const title = decodeHeader(request.headers.get('x-room-title')) || '';
 
     if (!userId) return new Response('unauthorized', { status: 401 });
@@ -106,7 +108,9 @@ export class RoomDO {
       }
       return new Response(null, { status: 101, webSocket: client });
     }
-    const role = existing.some((m) => m.role === ROLE_HOST) ? ROLE_LISTENER : ROLE_HOST;
+    // المضيف هو صاحب الغرفة لو موجود؛ لو مش موجود، أول واحد يدخل يبقى مضيف مؤقتًا.
+    const hostPresent = existing.some((m) => m.role === ROLE_HOST);
+    const role = roomHostId && userId === roomHostId && !hostPresent ? ROLE_HOST : hostPresent ? ROLE_LISTENER : ROLE_HOST;
     const peer = {
       peerId: crypto.randomUUID().slice(0, 8),
       userId,
@@ -115,6 +119,8 @@ export class RoomDO {
       // الجميع يدخل صامتًا، و الميكروفون يُفتح بطلب صريح من صاحبه (و هنا يُفرض سقف المتحدثين).
       muted: true,
       hand: false,
+      sfuSession: '',
+      sfuTrackName: '',
       joinedAt: Date.now(),
     };
     server.serializeAttachment(peer);
@@ -126,6 +132,8 @@ export class RoomDO {
       room: { code, title: this.roomTitle() },
       members: [...existing, peer],
       messages: this.history(),
+      speakerCap: this.speakerCap(),
+      maxMembers: MAX_MEMBERS,
     });
 
     this.broadcast({ t: 'peer-join', member: peer }, peer.peerId);
@@ -161,7 +169,7 @@ export class RoomDO {
         const wantsUnmuted = !msg.muted;
         if (wantsUnmuted && peer.muted) {
           const speakers = this.members().filter((m) => m.peerId !== peer.peerId && !m.muted).length;
-          if (speakers >= MAX_SPEAKERS) {
+          if (speakers >= this.speakerCap()) {
             safeSend(ws, {
               t: 'error',
               code: 'mic_limit',
@@ -179,6 +187,30 @@ export class RoomDO {
         peer.hand = !!msg.raised;
         ws.serializeAttachment(peer);
         return this.broadcastPresence();
+      }
+
+      case 'sfu': {
+        peer.sfuSession = String(msg.sessionId || '').slice(0, 64);
+        peer.sfuTrackName = String(msg.trackName || 'mic').slice(0, 64);
+        ws.serializeAttachment(peer);
+        this.broadcast(
+          { t: 'sfu', from: peer.peerId, sessionId: peer.sfuSession, trackName: peer.sfuTrackName },
+          peer.peerId
+        );
+        return;
+      }
+
+      case 'speaker-cap': {
+        if (peer.role !== ROLE_HOST) {
+          return safeSend(ws, { t: 'error', code: 'host_only', message: 'المضيف وحده يحدد عدد المتحدثين.' });
+        }
+        const value = Math.max(1, Math.min(MAX_SPEAKERS_CEILING, Number(msg.value) || MAX_SPEAKERS));
+        this.sql.exec(
+          "INSERT INTO room_meta (key, value) VALUES ('speaker_cap', ?) ON CONFLICT(key) DO UPDATE SET value = ?",
+          String(value),
+          String(value)
+        );
+        return this.broadcast({ t: 'speaker-cap', value });
       }
 
       case 'chat': {
@@ -256,12 +288,20 @@ export class RoomDO {
     const peer = ws.deserializeAttachment();
     if (!peer) return;
     this.broadcast({ t: 'peer-leave', peerId: peer.peerId }, peer.peerId);
+    this.broadcast({ t: 'sfu-leave', peerId: peer.peerId }, peer.peerId);
     if (peer.role === ROLE_HOST) this.transferHost(peer.peerId);
     this.broadcastPresence();
   }
 
   async webSocketError(ws) {
     return this.webSocketClose(ws);
+  }
+
+  speakerCap() {
+    const rows = this.sql.exec("SELECT value FROM room_meta WHERE key = 'speaker_cap'").toArray();
+    const value = rows.length ? Number(rows[0].value) : MAX_SPEAKERS;
+    if (!Number.isFinite(value)) return MAX_SPEAKERS;
+    return Math.max(1, Math.min(MAX_SPEAKERS_CEILING, value));
   }
 
   /* ---------------- مساعدات ---------------- */

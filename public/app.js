@@ -2464,6 +2464,14 @@ function openRoom(code) {
   client.addEventListener('peer-failed', () => {
     showRoomNotice('تعذّر الاتصال الصوتي بأحد المشاركين. جرّب الخروج ثم الدخول من جديد.');
   });
+  client.addEventListener('sfu', (event) => {
+    if (event.detail.mode === 'mesh') {
+      showRoomNotice('الصوت يعمل الآن بالطريقة الاحتياطية (اتصال مباشر) لأن الخدمة الوسيطة غير متاحة.');
+    }
+  });
+  client.addEventListener('speaker-cap', (event) => {
+    toast(`عدد المتحدثين في الغرفة: ${event.detail.value}`);
+  });
   client.addEventListener('mic-denied', (event) => {
     const reason = event.detail?.reason || 'denied';
     const messages = {
@@ -2507,14 +2515,15 @@ function renderMembers(members) {
   $('#member-count').textContent = String(members.length);
   for (const member of members) {
     const isMe = member.peerId === client?.self?.peerId;
-    const roleLabel =
-      member.role === 'host' ? 'مضيف' : member.role === 'cohost' ? 'مساعد' : member.hand ? 'رافع يد' : 'مستمع';
+    // الدور في مكانه، و حالة الصوت في مكانها: «متحدث» أو «مايك مغلق»، مش «مستمع» جنب «ميك مفتوح».
+    const roleLabel = member.role === 'host' ? 'مضيف' : member.role === 'cohost' ? 'مساعد' : '';
+    const stateLabel = member.muted ? 'مايك مغلق' : 'متحدث';
     const flags = `${member.muted ? '🔇' : '🎙️'}${member.hand ? ' ✋' : ''}`;
     const node = el(
       'div',
       { class: `member${isMe ? ' me' : ''}` },
       el('div', { class: 'member-name', text: isMe ? 'أنت' : member.name }),
-      el('div', { class: 'member-role', text: roleLabel }),
+      el('div', { class: 'member-role', text: roleLabel ? `${roleLabel} · ${stateLabel}` : stateLabel }),
       el('div', { class: 'member-flags', text: flags })
     );
     node.addEventListener('click', () => openMemberSheet(member, isMe));
@@ -2530,7 +2539,7 @@ function updateMicButton() {
   button.classList.toggle('off', muted);
   button.setAttribute('aria-pressed', String(!muted));
   $('.ctrl-icon', button).textContent = muted ? '🔇' : '🎙️';
-  $('.ctrl-label', button).textContent = muted ? 'ميك مغلق' : 'ميك مفتوح';
+  $('.ctrl-label', button).textContent = muted ? 'مايك مغلق' : 'متحدث';
 }
 
 $('#mic-toggle').addEventListener('click', () => state.room?.toggleMic());

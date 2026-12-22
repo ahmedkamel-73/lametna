@@ -53,6 +53,7 @@ export class RoomClient extends EventTarget {
     this.pingTimer = null;
     this.lastPong = 0;
     this.reported = false;
+    this.sfu = { mode: 'mesh', publishSession: '', pubPc: null, subs: new Map(), speakerCap: 6, maxMembers: 10 };
   }
 
   emit(type, detail = {}) {
@@ -218,20 +219,56 @@ export class RoomClient extends EventTarget {
         this.self = msg.self;
         this.members = msg.members || [];
         this.room = msg.room || null;
-        this.emit('welcome', { self: this.self, members: this.members, room: this.room, messages: msg.messages || [] });
-        // الوافد الجديد هو اللي بيبدأ العرض لكل الموجودون
-        for (const member of this.members) {
-          if (member.peerId === this.self.peerId) continue;
-          this.createOffer(member.peerId);
-        }
+        this.sfu.speakerCap = Number(msg.speakerCap) || 6;
+        this.sfu.maxMembers = Number(msg.maxMembers) || 10;
+        this.emit('welcome', {
+          self: this.self,
+          members: this.members,
+          room: this.room,
+          messages: msg.messages || [],
+          speakerCap: this.sfu.speakerCap,
+          maxMembers: this.sfu.maxMembers,
+        });
         this.send({ t: 'mic', muted: this.muted });
+        // نحاول الصوت الوسيط (SFU) الأول؛ لو فشل نرجع لطريقة mesh العادية.
+        this.startSfu().then((ok) => {
+          if (!ok) this.meshEveryone();
+        });
         break;
       }
       case 'peer-join':
         this.emit('peer-join', { member: msg.member });
+        // مهلة قصيرة: العضو الجديد بيعلن SFU بعد لحظة من دخوله، فما ننزلش mesh على طول.
+        if (!msg.member?.sfuSession) {
+          const peerId = msg.member?.peerId;
+          clearTimeout(this.meshGraceTimer);
+          this.meshGraceTimer = setTimeout(() => {
+            if (this.members.some((m) => m.peerId === peerId && !m.sfuSession)) this.downgradeToMesh();
+          }, 3500);
+        }
         break;
       case 'peer-leave':
         this.dropPeer(msg.peerId);
+        this.dropSub(msg.peerId);
+        break;
+      case 'sfu':
+        clearTimeout(this.meshGraceTimer);
+        if (msg.from) {
+          const peer = this.members.find((m) => m.peerId === msg.from);
+          if (peer) {
+            peer.sfuSession = msg.sessionId;
+            peer.sfuTrackName = msg.trackName || 'mic';
+          }
+        }
+        if (this.sfu.mode === 'mesh') break;
+        if (msg.from && msg.sessionId) this.subscribe(msg.from, msg.sessionId, msg.trackName || 'mic');
+        break;
+      case 'sfu-leave':
+        this.dropSub(msg.peerId);
+        break;
+      case 'speaker-cap':
+        this.sfu.speakerCap = Number(msg.value) || this.sfu.speakerCap;
+        this.emit('speaker-cap', { value: this.sfu.speakerCap });
         break;
       case 'presence':
         this.members = msg.members || [];
@@ -276,6 +313,172 @@ export class RoomClient extends EventTarget {
       default:
         break;
     }
+  }
+
+  /* ---------------- الصوت الوسيط (SFU) ---------------- */
+
+  async postJson(url, payload) {
+    const res = await fetch(url, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'content-type': 'application/json', accept: 'application/json' },
+      body: JSON.stringify(payload || {}),
+    });
+    if (!res.ok) throw new Error(`${url} ${res.status}`);
+    return res.json();
+  }
+
+  waitIce(pc, ms = 1500) {
+    return new Promise((resolve) => {
+      if (pc.iceGatheringState === 'complete') return resolve();
+      const onChange = () => {
+        if (pc.iceGatheringState === 'complete') done();
+      };
+      const done = () => {
+        pc.removeEventListener('icegatheringstatechange', onChange);
+        resolve();
+      };
+      pc.addEventListener('icegatheringstatechange', onChange);
+      setTimeout(done, ms);
+    });
+  }
+
+  meshEveryone() {
+    for (const member of this.members) {
+      if (member.peerId === this.self?.peerId) continue;
+      this.createOffer(member.peerId);
+    }
+  }
+
+  async startSfu() {
+    try {
+      const pub = await this.postJson('/api/rooms/sfu/session', {});
+      if (!pub.sessionId) throw new Error('no_session');
+      const pc = new RTCPeerConnection(this.ice);
+      this.sfu.pubPc = pc;
+      if (this.stream) {
+        for (const track of this.stream.getAudioTracks()) pc.addTrack(track, this.stream);
+      } else {
+        try {
+          pc.addTransceiver('audio', { direction: 'recvonly' });
+        } catch {
+          /* ignore */
+        }
+      }
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      await this.waitIce(pc);
+      const mid = pc.getTransceivers()[0]?.mid || '0';
+      const res = await this.postJson('/api/rooms/sfu/publish', {
+        sessionId: pub.sessionId,
+        sdp: pc.localDescription.sdp,
+        trackName: 'mic',
+        mid,
+      });
+      if (!res.sdp) throw new Error('no_answer');
+      await pc.setRemoteDescription({ type: 'answer', sdp: res.sdp });
+      this.sfu.publishSession = pub.sessionId;
+      this.sfu.mode = 'sfu';
+      this.send({ t: 'sfu', sessionId: pub.sessionId, trackName: 'mic' });
+      this.emit('sfu', { mode: 'sfu' });
+      // قاعدة التوافق: لو فيه أي عضو في الغرفة على mesh، الغرفة كلها تتحول mesh.
+      if (this.hasMeshPeer()) {
+        this.downgradeToMesh();
+        return false;
+      }
+      for (const member of this.members) {
+        if (member.peerId === this.self?.peerId) continue;
+        if (member.sfuSession) this.subscribe(member.peerId, member.sfuSession, member.sfuTrackName || 'mic');
+      }
+      return true;
+    } catch (error) {
+      console.warn('sfu_unavailable', error?.message || error);
+      this.sfu.mode = 'mesh';
+      this.emit('sfu', { mode: 'mesh' });
+      return false;
+    }
+  }
+
+  hasMeshPeer() {
+    return this.members.some((member) => member.peerId !== this.self?.peerId && !member.sfuSession);
+  }
+
+  // تحويل الغرفة كلها إلى mesh: نقفل جلسات SFU و نعمل اتصال مباشر مع الجميع.
+  downgradeToMesh() {
+    if (this.sfu.mode === 'mesh') return;
+    this.sfu.mode = 'mesh';
+    for (const peerId of [...this.sfu.subs.keys()]) this.dropSub(peerId);
+    try {
+      this.sfu.pubPc?.close();
+    } catch {
+      /* ignore */
+    }
+    if (this.sfu.publishSession) {
+      this.postJson('/api/rooms/sfu/close', { sessionId: this.sfu.publishSession, tracks: [] }).catch(() => {});
+      this.sfu.publishSession = '';
+    }
+    this.emit('sfu', { mode: 'mesh' });
+    this.meshEveryone();
+  }
+
+  async subscribe(peerId, sessionId, trackName) {
+    if (this.sfu.subs.has(peerId)) return;
+    const entry = { pc: null, audio: null, sessionId: '' };
+    this.sfu.subs.set(peerId, entry);
+    try {
+      const sess = await this.postJson('/api/rooms/sfu/session', {});
+      if (!sess.sessionId) throw new Error('no_session');
+      entry.sessionId = sess.sessionId;
+      const pc = new RTCPeerConnection(this.ice);
+      entry.pc = pc;
+      const audio = document.createElement('audio');
+      audio.autoplay = true;
+      audio.playsInline = true;
+      entry.audio = audio;
+      pc.addEventListener('track', (event) => {
+        audio.srcObject = event.streams[0];
+        document.getElementById('audio-sink')?.append(audio);
+        audio.play().catch(() => {});
+      });
+      const transceiver = pc.addTransceiver('audio', { direction: 'recvonly' });
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      await this.waitIce(pc);
+      const res = await this.postJson('/api/rooms/sfu/pull', {
+        sessionId: sess.sessionId,
+        sdp: pc.localDescription.sdp,
+        tracks: [{ sessionId, trackName, mid: transceiver.mid || '0' }],
+      });
+      if (!res.sdp) throw new Error('no_answer');
+      await pc.setRemoteDescription({ type: 'answer', sdp: res.sdp });
+      this.emit('path', { peerId, relay: true });
+    } catch (error) {
+      console.warn('sfu_subscribe_failed', peerId, error?.message || error);
+      this.dropSub(peerId);
+      if (this.sfu.mode === 'mesh') this.createOffer(peerId);
+    }
+  }
+
+  dropSub(peerId) {
+    const entry = this.sfu.subs.get(peerId);
+    if (!entry) return;
+    try {
+      entry.pc?.close();
+    } catch {
+      /* ignore */
+    }
+    entry.audio?.remove();
+    this.sfu.subs.delete(peerId);
+    if (entry.sessionId) {
+      this.postJson('/api/rooms/sfu/close', { sessionId: entry.sessionId, tracks: [] }).catch(() => {});
+    }
+  }
+
+  setSpeakerCap(value) {
+    const num = Math.max(1, Math.min(10, Number(value) || 6));
+    this.send({ t: 'speaker-cap', value: num });
+    this.sfu.speakerCap = num;
+    this.emit('speaker-cap', { value: num });
   }
 
   /* ---------------- WebRTC ---------------- */
@@ -497,6 +700,15 @@ export class RoomClient extends EventTarget {
     clearTimeout(this.reconnectTimer);
     this.stopPing();
     this.reportStats();
+    for (const peerId of [...this.sfu.subs.keys()]) this.dropSub(peerId);
+    try {
+      this.sfu.pubPc?.close();
+    } catch {
+      /* ignore */
+    }
+    if (this.sfu.publishSession) {
+      this.postJson('/api/rooms/sfu/close', { sessionId: this.sfu.publishSession, tracks: [] }).catch(() => {});
+    }
     try {
       this.ws?.close(1000, 'left');
     } catch {
