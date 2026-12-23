@@ -8,6 +8,15 @@ function ensureWasm() {
   return wasmReady;
 }
 
+const SITE_NAME = 'لمتنا';
+
+// سطر المؤلف: اسم الموقع مرة واحدة بس، حتى لو الكاتب هو حساب الموقع
+function authorLine(author) {
+  const name = String(author || '').trim();
+  if (!name || name === SITE_NAME) return SITE_NAME;
+  return `${name} · ${SITE_NAME}`;
+}
+
 const W = 1200;
 const H = 630;
 
@@ -61,7 +70,7 @@ function buildCoverSvg({ title, series, author, cover }) {
     <image href="${cover}" x="60" y="${(H - coverH) / 2}" width="${coverW}" height="${coverH}" preserveAspectRatio="xMidYMid meet" filter="url(#soft)"/>
     <text x="${textRight}" y="150" text-anchor="end" font-family="Cairo" font-weight="700" font-size="42" fill="#f59e0b">${escapeXml(series)}</text>
     ${titleSvg}
-    <text x="${textRight}" y="520" text-anchor="end" font-family="Cairo" font-weight="400" font-size="28" fill="#9a9a9a">${escapeXml(author)} · لمتنا</text>
+    <text x="${textRight}" y="520" text-anchor="end" font-family="Cairo" font-weight="400" font-size="28" fill="#9a9a9a">${escapeXml(authorLine(author))}</text>
   </svg>`;
 }
 
@@ -80,13 +89,12 @@ function buildSvg({ title, series, author }) {
   const seriesSvg = series
     ? `<text x="${textRight}" y="150" text-anchor="end" font-family="Cairo" font-weight="700" font-size="42" fill="#b45309">${escapeXml(series)}</text>`
     : '';
-  const authorLine = author ? `${author} · لمتنا` : 'لمتنا';
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
     <rect width="${W}" height="${H}" fill="#fef7ec"/>
     <rect width="${W}" height="16" fill="#f59e0b"/>
     ${seriesSvg}
     ${titleSvg}
-    <text x="${textRight}" y="520" text-anchor="end" font-family="Cairo" font-weight="400" font-size="28" fill="#7a6a56">${escapeXml(authorLine)}</text>
+    <text x="${textRight}" y="520" text-anchor="end" font-family="Cairo" font-weight="400" font-size="28" fill="#7a6a56">${escapeXml(authorLine(author))}</text>
   </svg>`;
 }
 
@@ -104,7 +112,7 @@ async function loadFonts(env) {
 
 /** بيرسم كارت السلسلة و يخزنه في R2 عشان ما يترسمش كل مرة */
 export async function seriesCardPng(env, key, data) {
-  const cacheKey = `cards/v6-${key}.png`;
+  const cacheKey = `cards/v7-${key}.png`;
   const cached = await env.MEDIA.get(cacheKey);
   if (cached) return new Uint8Array(await cached.arrayBuffer());
 

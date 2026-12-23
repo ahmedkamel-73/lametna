@@ -240,7 +240,7 @@ function readerShell({ origin, url, title, ogTitle, imageAlt, description, image
     .wrap { width:min(680px,100%); margin:0 auto; padding:1.4rem 1.15rem 3rem; }
     @media (min-width:760px) { .wrap { width:min(560px,100%); } }
     .top { display:flex; align-items:center; justify-content:space-between; gap:.6rem; margin-bottom:1rem; }
-    .brand { font-weight:700; color:var(--brand-dark); text-decoration:none; font-size:1.05rem; }
+    .brand { font-weight:700; color:var(--brand-dark); text-decoration:none; font-size:1.05rem; display:inline-flex; align-items:center; justify-content:center; min-width:44px; min-height:44px; padding:.5rem .4rem; margin:-.5rem -.4rem; }
     .join { display:inline-flex; align-items:center; gap:.45rem; min-height:44px; font-size:.9375rem; color:var(--brand-dark); text-decoration:none;
       border:1px solid var(--line-strong,#e6d5bb); border-radius:999px; padding:.5rem 1rem; background:var(--card); }
     h1 { font-size:1.5rem; line-height:1.5; margin:.4rem 0 .2rem; }
@@ -411,9 +411,11 @@ async function renderReaderPage(request, env, code) {
   const pageImageAlt = chapterPost
     ? (seriesTitle ? `${seriesTitle} — ${chapterName || `الفصل ${chapterIndex + 1}`}` : heading)
     : imageAlt;
+  const isSiteAccount = (first.display_name || '').trim() === 'لمتنا';
+  const byline = isSiteAccount ? '' : `${first.display_name} · `;
   const sub = seriesTitle
-    ? `${first.display_name} · الفصل 1 من «${seriesTitle}»${totalReplies ? ` · ${repliesText(totalReplies)}` : ''}`
-    : `${first.display_name} · ${posts.length > 1 ? chaptersText(posts.length) : 'منشور على لمتنا'}${totalReplies ? ` · ${repliesText(totalReplies)}` : ''}${posts.length > 1 ? ' · تنقّل بين الفصول من أسفل كل فصل' : ''}`;
+    ? `${byline}الفصل 1 من «${seriesTitle}»${totalReplies ? ` · ${repliesText(totalReplies)}` : ''}`
+    : `${byline}${posts.length > 1 ? chaptersText(posts.length) : 'منشور على لمتنا'}${totalReplies ? ` · ${repliesText(totalReplies)}` : ''}${posts.length > 1 ? ' · تنقّل بين الفصول من أسفل كل فصل' : ''}`;
   const cta = 'للرد أو المتابعة، أنشئ حساباً.';
   posts.forEach((item, index) => {
     const chapterName = (item.chapter_title || '').trim();

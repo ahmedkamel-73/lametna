@@ -784,6 +784,13 @@ function wrapCardText(text, maxChars, maxLines) {
   return lines.slice(0, maxLines);
 }
 
+// نفس قاعدة السيرفر: اسم الموقع مرة واحدة
+function cardAuthorLine(name) {
+  const value = String(name || '').trim();
+  if (!value || value === 'لمتنا') return 'لمتنا';
+  return `${value} · لمتنا`;
+}
+
 function cardText(text) {
   return String(text || '').replace(/\s+([:،.؛!؟])/g, '$1');
 }
@@ -815,7 +822,7 @@ function renderCardPreview() {
         style: `font-size:${size}px;top:${Math.round(startY + i * lineHeight - size * 0.72)}px`,
       }));
     });
-    canvas.append(el('div', { class: 'card-author', text: `${author} · لمتنا` }));
+    canvas.append(el('div', { class: 'card-author', text: cardAuthorLine(author) }));
   } else {
     // بدون غلاف: نفس شبكة الكارت، بخلفية كريمي و ألوان غامقة
     canvas.style.background = '#fef7ec';
@@ -834,7 +841,7 @@ function renderCardPreview() {
         style: `font-size:${size}px;top:${Math.round(startY + i * lineHeight - size * 0.72)}px`,
       }));
     });
-    canvas.append(el('div', { class: 'card-author cream', text: `${author} · لمتنا` }));
+    canvas.append(el('div', { class: 'card-author cream', text: cardAuthorLine(author) }));
   }
   scaleCardPreview();
 }

@@ -336,7 +336,7 @@ textarea { resize: vertical; min-height: 72px; }
 .post-time { color: var(--muted); font-size: .875rem; }
 .post-text { white-space: pre-wrap; overflow-wrap: anywhere; margin: .6rem 0 .5rem; }
 /* عنوان الفصل داخل كارت المنشور */
-.post-chapter { margin: .55rem 0 0; font-size: .875rem; font-weight: 600; color: var(--brand, #b45309); }
+.post-chapter { margin: .55rem 0 0; font-size: .875rem; font-weight: 600; color: var(--brand-dark, #b45309); }
 /* صف مشاركة تحت المنشور: الرابط فقط */
 .post-share { display: flex; flex-wrap: wrap; gap: .4rem; margin: .1rem 0 .2rem; }
 .share-chip { display: inline-flex; align-items: center; gap: .35rem; min-height: 44px; padding: .45rem .8rem; border: 1px solid var(--line); border-radius: 999px; background: var(--card); color: var(--ink); font-size: .875rem; font-weight: 600; text-decoration: none; cursor: pointer; }
