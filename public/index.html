@@ -22,11 +22,12 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="لمتنا">
   <link rel="manifest" href="/manifest.json">
+  <link rel="preload" as="image" href="/icons/icon-192.png?v=3.37" fetchpriority="high">
   <link rel="icon" href="/icons/icon-192.png">
   <link rel="apple-touch-icon" href="/icons/icon-192.png">
   <style>html{background:#fef7ec}html[data-theme="dark"]{background:#141210}</style>
   <script src="/theme.js?v=3.28"></script>
-  <link rel="stylesheet" href="/styles.css?v=3.73">
+  <link rel="stylesheet" href="/styles.css?v=3.75">
 </head>
 <body>
   <div id="push-ask" class="push-ask" hidden>
@@ -50,7 +51,7 @@
   <main id="screen-login" class="login-screen" hidden>
     <div class="login-card">
       <h1 class="brand">لمتنا</h1>
-      <p class="tagline">لمتنا - مساحتك الحرة</p>
+      <p class="tagline">سجّل الدخول للمتابعة</p>
       <form id="login-form" autocomplete="on">
         <label class="field">
           <span>اسم المستخدم</span>
@@ -715,6 +716,6 @@
       <button id="user-card-close" class="btn ghost" type="button">إغلاق</button>
     </div>
   </div>
-  <script type="module" src="/app.js?v=6.9"></script>
+  <script type="module" src="/app.js?v=7.0"></script>
 </body>
 </html>
