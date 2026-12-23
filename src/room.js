@@ -159,6 +159,7 @@ export class RoomDO {
       members: [...existing, peer],
       messages: this.history(),
       speakerCap: this.speakerCap(),
+      quality: this.quality || 'voice',
       maxMembers: MAX_MEMBERS,
       recording: this.recordingState(),
     });
@@ -234,6 +235,29 @@ export class RoomDO {
           peer.peerId
         );
         return;
+      }
+
+      case 'quality': {
+        // وضع الجودة العالية (عزف/غناء): للمنظّم فقط، و بيقفل باقي المايكات
+        if (peer.role !== ROLE_HOST && peer.role !== ROLE_COHOST) {
+          return safeSend(ws, { t: 'error', code: 'forbidden', message: 'وضع الجودة العالية للمنظّم فقط.' });
+        }
+        const on = !!msg.on;
+        this.quality = on ? 'performance' : 'voice';
+        if (on) {
+          for (const target of this.ctx.getWebSockets()) {
+            const targetPeer = target.deserializeAttachment();
+            if (!targetPeer || targetPeer.peerId === peer.peerId) continue;
+            if (targetPeer.muted) continue;
+            targetPeer.muted = true;
+            targetPeer.mutedBy = 'quality';
+            targetPeer.micRequest = false;
+            target.serializeAttachment(targetPeer);
+            safeSend(target, { t: 'force-mute', muted: true, by: peer.name });
+          }
+        }
+        this.broadcast({ t: 'quality', mode: this.quality, by: peer.name });
+        return this.broadcastPresence();
       }
 
       case 'speaker-cap': {

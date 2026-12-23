@@ -42,7 +42,11 @@ const SPEAK_SAMPLE_MS = 2500;   // مدة أخذ عيّنة من متكلم بر
 const SPEAK_ROTATE_MS = 8000;   // كل قد إيه ناخد عيّنة من واحد بره التوب
 
 const OPUS_PARAMS = 'maxaveragebitrate=32000;stereo=0;sprop-stereo=0;usedtx=1';
-function tuneOpus(sdp) {
+function opusParams(kbps) {
+  return `maxaveragebitrate=${kbps};stereo=0;sprop-stereo=0;usedtx=1`;
+}
+function tuneOpus(sdp, kbps) {
+  const params = opusParams(kbps || 32000);
   if (!sdp) return sdp;
   const m = /a=rtpmap:(\d+) opus\/48000\/(\d)/i.exec(sdp);
   if (!m) return sdp;
@@ -51,10 +55,10 @@ function tuneOpus(sdp) {
   if (re.test(sdp)) {
     return sdp.replace(re, (full, params) => {
       const cleaned = params.replace(/;?(maxaveragebitrate|stereo|sprop-stereo|usedtx)=\d+/g, '');
-      return 'a=fmtp:' + pt + ' ' + cleaned + ';' + OPUS_PARAMS;
+      return 'a=fmtp:' + pt + ' ' + cleaned + ';' + params;
     });
   }
-  return sdp.replace('a=rtpmap:' + pt + ' opus/48000/2', 'a=rtpmap:' + pt + ' opus/48000/2\r\na=fmtp:' + pt + ' ' + OPUS_PARAMS);
+  return sdp.replace('a=rtpmap:' + pt + ' opus/48000/2', 'a=rtpmap:' + pt + ' opus/48000/2\r\na=fmtp:' + pt + ' ' + params);
 }
 
 class RoomClient extends EventTarget {
@@ -316,6 +320,27 @@ class RoomClient extends EventTarget {
       case 'sfu-leave':
         this.dropSub(msg.peerId);
         break;
+      case 'quality': {
+        this.quality = msg.mode === 'performance' ? 'performance' : 'voice';
+        this.emit('quality', { mode: this.quality, by: msg.by || '' });
+        if (this.quality === 'performance') {
+          // وضع العزف: نسمع المنظّم بس، و الباقي يقفل اشتراكه
+          const hostId = this.room && this.room.hostId;
+          const hostPeer = (this.members || []).find((m) => m.userId === hostId);
+          for (const peerId of [...this.sfu.subs.keys()]) {
+            if (!hostPeer || peerId !== hostPeer.peerId) this.dropSub(peerId);
+          }
+          if (this.isHost()) this.republish(64000).catch(() => {});
+        } else {
+          // رجوع للوضع العادي: نعيد الاشتراك في المتكلمين المفتوحين
+          for (const member of this.members || []) {
+            if (member.sfuSession && !member.muted) this.subscribe(member.peerId, member.sfuSession, member.sfuTrackName || 'mic');
+          }
+          if (this.isHost()) this.republish(32000).catch(() => {});
+        }
+        break;
+      }
+
       case 'speaker-cap':
         this.sfu.speakerCap = Number(msg.value) || this.sfu.speakerCap;
         this.emit('speaker-cap', { value: this.sfu.speakerCap });
@@ -478,7 +503,7 @@ class RoomClient extends EventTarget {
         }
       }
       const offer = await pc.createOffer();
-      offer.sdp = tuneOpus(offer.sdp);
+      offer.sdp = tuneOpus(offer.sdp, this.quality === 'performance' ? 64000 : 32000);
       await pc.setLocalDescription(offer);
       await this.waitIce(pc);
       const mid = pc.getTransceivers()[0]?.mid || '0';
@@ -811,6 +836,28 @@ class RoomClient extends EventTarget {
   }
 
   // تخفيف الجودة عند الحاجة: نحدّ سقف ما نبعته (الاستقبال بيتحدد من عدد المشتركين)
+  // إعادة نشر الصوت بجودة مختلفة (وضع العزف 64 كيلو)
+  async republish(kbps) {
+    if (this.sfu.mode !== 'sfu') return;
+    this.sfu.bitrate = kbps;
+    if (this.sfu.publishSession) {
+      this.postJson('/api/rooms/sfu/close', { sessionId: this.sfu.publishSession, tracks: [] }).catch(() => {});
+      this.sfu.publishSession = '';
+    }
+    try {
+      this.sfu.pubPc?.close();
+    } catch {
+      /* ignore */
+    }
+    this.sfu.pubPc = null;
+    this.sfu.mode = 'mesh';
+    await this.startSfu();
+  }
+
+  setQuality(on) {
+    this.send({ t: 'quality', on: !!on });
+  }
+
   async setUplinkBitrate(kbps) {
     const pcs = [];
     if (this.sfu && this.sfu.pubPc) pcs.push(this.sfu.pubPc);

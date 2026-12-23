@@ -4471,6 +4471,31 @@ function openRoom(code) {
   // على بيئة الفحص بس: مرجع للتشخيص من الكونسول. ما بيشتغلش على الإنتاج.
   if (location.hostname.includes('staging')) window.__room = client;
 
+  // وضع الجودة العالية (عزف/غناء): زرار للمنظّم بس
+  const qualityBtn = $('#quality-toggle');
+  if (qualityBtn) {
+    qualityBtn.hidden = !client.isHost();
+    qualityBtn.setAttribute('aria-pressed', 'false');
+    qualityBtn.querySelector('.ctrl-label').textContent = 'جودة عالية';
+    qualityBtn.onclick = () => {
+      const on = qualityBtn.getAttribute('aria-pressed') !== 'true';
+      qualityBtn.setAttribute('aria-pressed', String(on));
+      qualityBtn.querySelector('.ctrl-label').textContent = on ? 'جودة عالية: مفتوحة' : 'جودة عالية';
+      client.setQuality(on);
+    };
+  }
+  client.on('quality', ({ mode, by }) => {
+    const on = mode === 'performance';
+    if (qualityBtn) {
+      qualityBtn.setAttribute('aria-pressed', String(on));
+      qualityBtn.querySelector('.ctrl-label').textContent = on ? 'جودة عالية: مفتوحة' : 'جودة عالية';
+    }
+    if (on && !client.isHost()) {
+      showRoomNotice('المنظّم في وضع العزف، المايكات مقفولة مؤقتًا.');
+    } else if (on) {
+      showRoomNotice('وضع العزف مفتوح: صوتك بجودة 64 كيلوبت و المايكات الأخرى مقفولة.');
+    }
+  });
   $('#room').hidden = false;
   $('#room-name').textContent = 'غرفة ' + code.toUpperCase();
   $('#room-code').textContent = code.toUpperCase();
