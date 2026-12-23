@@ -5216,17 +5216,17 @@ async function dmMediaPick(file) {
       preview.replaceChildren();
       const shrunk = await shrinkVideo(file);
       dmMedia.kind = 'video';
-      dmMedia.blob = shrunk;
-      dmMedia.mime = shrunk.type || 'video/webm';
+      dmMedia.blob = shrunk.blob;
+      dmMedia.mime = shrunk.blob.type || 'video/webm';
       dmMedia.width = meta.width || 0;
       dmMedia.height = meta.height || 0;
-      dmMedia.durationMs = Math.round(meta.duration);
-      dmMedia.url = URL.createObjectURL(shrunk);
+      dmMedia.durationMs = shrunk.durationMs || Math.round(meta.duration);
+      dmMedia.url = URL.createObjectURL(shrunk.blob);
       title.textContent = 'إرسال فيديو';
       preview.replaceChildren(
         el('video', { class: 'dm-media-thumb', src: dmMedia.url, controls: '', playsinline: '' })
       );
-      note.textContent = `${fmtClock(dmMedia.durationMs)} · ${Math.max(1, Math.round(shrunk.size / 1024))} كيلوبايت`;
+      note.textContent = `${fmtClock(dmMedia.durationMs)} · ${Math.max(1, Math.round(shrunk.blob.size / 1024))} كيلوبايت`;
     }
     dmMedia.file = file;
     sheet.hidden = false;
