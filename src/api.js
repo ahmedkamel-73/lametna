@@ -9,6 +9,7 @@ import {
   newId,
   normalizeHandle,
   cleanText,
+  cleanTextOptional,
   validName,
   validCode,
   validUsername,
@@ -658,7 +659,8 @@ async function createPost(request, env) {
   const user = await requireActiveUser(request, env);
   await rate(user, env, `post:${user.id}`, 12, 10 * 60 * 1000, 'نشر كثير في وقت قصير.');
   const body = await readJson(request);
-  const text = cleanText(body.text, POST_MAX);
+  // المنشور ممكن يكون صورة أو فيديو بدون نص، فالنص هنا اختياري
+  const text = cleanTextOptional(body.text, POST_MAX);
 
   let parentId = null;
   if (body.parent_id) {
@@ -924,13 +926,18 @@ async function editPost(request, env, postId) {
   const user = await requireActiveUser(request, env);
   await rate(user, env, `edit:${user.id}`, 20, 10 * 60 * 1000, 'تعديل كثير في وقت قصير.');
   const body = await readJson(request);
-  const text = cleanText(body.text, POST_MAX);
   const post = await env.DB.prepare(
-    'SELECT id, user_id, text, repost_of FROM posts WHERE id = ? AND deleted_at IS NULL'
+    `SELECT p.id, p.user_id, p.text, p.repost_of,
+            (SELECT count(*) FROM post_images pi WHERE pi.post_id = p.id) AS images,
+            (SELECT count(*) FROM post_videos pv WHERE pv.post_id = p.id) AS videos
+     FROM posts p WHERE p.id = ? AND p.deleted_at IS NULL`
   )
     .bind(postId)
     .first();
   if (!post) throw new HttpError(404, 'not_found', 'المنشور غير موجود.');
+  // منشور فيه صورة أو فيديو يقدر يبقى بلا نص؛ منشور نصي ما ينفعش يتفضّى
+  const hasMedia = (post.images || 0) > 0 || (post.videos || 0) > 0;
+  const text = hasMedia ? cleanTextOptional(body.text, POST_MAX) : cleanText(body.text, POST_MAX);
   if (post.user_id !== user.id) throw new HttpError(403, 'forbidden', 'لا يمكنك تعديل منشور ليس لك.');
   if (post.repost_of) throw new HttpError(400, 'cannot_edit', 'إعادة النشر لا تُعدَّل. احذفها و أعد النشر.');
   if (post.text === text) return json({ post: await fetchPost(env, postId, user.id), unchanged: true });

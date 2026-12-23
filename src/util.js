@@ -112,6 +112,24 @@ export function cleanText(value, max) {
   return text;
 }
 
+/** نص اختياري: نفس تنظيف cleanText لكن بيسمح بالنص الفاضي (منشور بصورة أو فيديو بس). */
+export function cleanTextOptional(value, max) {
+  if (value == null) return '';
+  if (typeof value !== 'string') {
+    throw new HttpError(400, 'bad_text', 'النص غير مفهوم.');
+  }
+  const text = value
+    .normalize('NFC')
+    .replace(/\r\n?/g, '\n')
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '')
+    .replace(/\n{4,}/g, '\n\n\n')
+    .trim();
+  if (text.length > max) {
+    throw new HttpError(400, 'text_too_long', `أقصى طول ${max} حرف.`);
+  }
+  return text;
+}
+
 export function validName(value) {
   const name = cleanText(value, 40).replace(/\s+/g, ' ');
   if (name.length < 2) throw new HttpError(400, 'bad_name', 'الاسم قصير جدًا.');

@@ -567,34 +567,60 @@ $('#post-submit').addEventListener('click', async () => {
   const texts = composerBoxes()
     .map((box) => box.value.trim())
     .filter(Boolean);
-  if (!texts.length) return;
+  const hasMedia = !!(state.pendingVideo || state.pendingImage);
+  if (!texts.length && !hasMedia) {
+    toast('اكتب نصًا أو أضف صورة أو فيديو قبل النشر.', true);
+    return;
+  }
   button.disabled = true;
+  // منشور بصورة أو فيديو بس: بننشر بلا نص
+  const lines = texts.length ? texts : [''];
+  let created = null;
   try {
     let parentId = state.threadParent?.id || null;
     let last = null;
-    for (const text of texts) {
+    for (const text of lines) {
       const body = { text };
       if (parentId) body.parent_id = parentId;
       if (state.quoteOf && !parentId) body.quoted_id = state.quoteOf.id;
       const data = await api('/api/posts', { method: 'POST', body });
       last = data.post;
+      created = created || data.post;
       maybeAskPush();
       parentId = parentId || data.post.id;   // باقي السلسلة تتربط بالأول
     }
     if (state.pendingImage && last) {
-      await api(`/api/posts/${last.id}/image`, { method: 'PUT', body: { data: state.pendingImage } });
+      try {
+        await api(`/api/posts/${last.id}/image`, { method: 'PUT', body: { data: state.pendingImage } });
+      } catch (error) {
+        throw new Error(`لم تُحفظ الصورة: ${error.message}`);
+      }
     }
     if (state.pendingVideo && last) {
       setVideoProgress(0, 'جارٍ رفع الفيديو…');
-      await uploadVideo(last.id, state.pendingVideo, (percent) =>
-        setVideoProgress(percent, `جارٍ رفع الفيديو… ${Math.round(percent)}٪`)
-      );
-      setVideoProgress(null);
+      try {
+        await uploadVideo(last.id, state.pendingVideo, (percent) =>
+          setVideoProgress(percent, `جارٍ رفع الفيديو… ${Math.round(percent)}٪`)
+        );
+      } catch (error) {
+        throw new Error(`لم يُرفع الفيديو: ${error.message}`);
+      } finally {
+        setVideoProgress(null);
+      }
     }
     resetComposer();
     await loadWall(true);
-    toast(texts.length > 1 ? 'تم نشر السلسلة' : 'تم النشر');
+    toast(lines.length > 1 ? 'تم نشر السلسلة' : 'تم النشر');
   } catch (error) {
+    // لو المنشور اتعمل و الوسيط فشل، بنشيل المنشور الفاضي و نقول السبب
+    if (created && lines.length === 1) {
+      try {
+        await api(`/api/posts/${created.id}`, { method: 'DELETE' });
+      } catch {
+        /* نسيب المنشور لو الحذف فشل */
+      }
+      await loadWall(true);
+    }
     toast(error.message, true);
   } finally {
     button.disabled = false;
@@ -1187,8 +1213,9 @@ function renderPost(post, { compact = false, chain = null } = {}) {
     )
   );
 
-  const text = el('p', { class: 'post-text' }, ...textNodes(post.text));
-  const parts = [head, text];
+  const parts = [head];
+  // منشور بصورة أو فيديو بس: ما بنحطش سطر نص فاضي
+  if (post.text && post.text.trim()) parts.push(el('p', { class: 'post-text' }, ...textNodes(post.text)));
   if (post.video) {
     const video = el('video', {
       class: 'post-video',
@@ -1811,8 +1838,8 @@ $('#edit-save').addEventListener('click', async () => {
   const post = editingPost;
   if (!post) return;
   const text = $('#edit-text').value.trim();
-  if (!text) {
-    $('#edit-error').textContent = 'لا يمكن حفظ منشور بلا نص.';
+  if (!text && !post.image && !post.video) {
+    $('#edit-error').textContent = 'لا يمكن حفظ منشور بلا نص. أضف صورة أو فيديو أولًا.';
     $('#edit-error').hidden = false;
     return;
   }
