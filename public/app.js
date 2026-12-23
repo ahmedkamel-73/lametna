@@ -570,7 +570,7 @@ $('#post-submit').addEventListener('click', async () => {
 
 /* ---------------- الخط الزمني ---------------- */
 
-const WALL_CACHE_KEY = 'lametna_wall_v1';
+const WALL_CACHE_KEY = 'lametna_wall_v2';
 const WALL_CACHE_TTL = 10 * 60 * 1000;
 
 function readWallCache() {
@@ -719,6 +719,23 @@ async function openUserCard(userId) {
   }
 }
 
+/** بلاغ عن حساب (مش عن منشور): السبب بس، و السيرفر بيرفض التكرار و بلاغ النفس. */
+async function reportUser(author) {
+  if (!author || !author.id) return;
+  if (state.me && author.id === state.me.id) {
+    toast('مش ممكن تبلّغ عن حسابك', true);
+    return;
+  }
+  const reason = prompt(`سبب البلاغ عن ${author.name}؟ (مثال: إساءة، سبام، حساب مزيف)`, 'إساءة');
+  if (!reason) return;
+  try {
+    await api(`/api/users/${author.id}/report`, { method: 'POST', body: { reason } });
+    toast('البلاغ وصل للإدارة');
+  } catch (error) {
+    toast(error.message, true);
+  }
+}
+
 function renderUserCard(data) {
   const box = $('#user-card-body');
   const { user } = data;
@@ -768,6 +785,14 @@ function renderUserCard(data) {
     user.bio ? el('p', { class: 'hint', text: user.bio }) : null,
     el('div', { class: 'uc-counts' }, followersBtn, followingBtn),
       data.is_me ? el('p', { class: 'hint', text: 'هذا حسابك.' }) : followButton,
+      data.is_me || user.owner
+        ? null
+        : el('button', {
+            class: 'btn ghost small',
+            type: 'button',
+            text: 'الإبلاغ عن الحساب',
+            onclick: () => reportUser({ id: user.id, name: user.name }),
+          }),
     ].filter(Boolean)
   );
 }
@@ -1779,6 +1804,8 @@ function openPostSheet(post) {
   del.hidden = !(post.mine || isAdmin());
   const edit = $('[data-post-act="edit"]');
   edit.hidden = !(post.mine && post.kind !== 'repost');
+  const reportUserBtn = $('[data-post-act="report-user"]');
+  reportUserBtn.hidden = !!post.mine || !!post.author.owner;
   $('#post-sheet').hidden = false;
 }
 
@@ -1796,6 +1823,10 @@ $('#post-sheet').addEventListener('click', async (event) => {
 
   if (act === 'edit') {
     openEditSheet(post);
+    return;
+  }
+  if (act === 'report-user') {
+    reportUser(post.author);
     return;
   }
   if (act === 'copy') {
@@ -2532,19 +2563,42 @@ async function renderAdminReports(body) {
   body.replaceChildren();
   if (!data.reports.length) return body.append(el('p', { class: 'hint', text: 'لا توجد بلاغات مفتوحة' }));
   for (const report of data.reports) {
+    const isUser = !!report.is_user_report;
+    const target = report.target_name || 'حساب محذوف';
+    const targetHandle = report.target_username ? ` (@${report.target_username})` : '';
+    const openCount = report.target_open_reports || 0;
+    const totalCount = report.target_total_reports || openCount;
+    const reporter = `${report.reporter_name}${report.reporter_username ? ` (@${report.reporter_username})` : ''}`;
     body.append(
       el(
         'div',
         { class: 'admin-row column' },
         el('div', { class: 'admin-row-main' },
-          el('div', { class: 'admin-row-title', text: `${report.reason} · ${report.target_name || '—'}` }),
-          el('div', { class: 'admin-text', text: report.post_text || '—' }),
-          el('div', { class: 'hint', text: `بلّغ: ${report.reporter_name} · ${timeAgo(report.created_at)}` })
+          el('div', {
+            class: 'admin-row-title',
+            text: `${isUser ? 'بلاغ عن حساب' : 'بلاغ عن منشور'} · ${target}${targetHandle}`,
+          }),
+          el('div', {
+            class: 'admin-text',
+            text: isUser
+              ? `السبب: ${report.reason}${report.note ? ` — ${report.note}` : ''}`
+              : `${report.reason}: ${report.post_text || '—'}`,
+          }),
+          el('div', {
+            class: 'hint',
+            text: `عدد البلاغات على نفس الحساب: ${openCount} مفتوح من ${totalCount}`,
+          }),
+          el('div', { class: 'hint', text: `بلّغ: ${reporter} · ${timeAgo(report.created_at)}` })
         ),
         el('div', { class: 'admin-actions' },
           el('button', { class: 'btn small', type: 'button', text: 'تجاهل', onclick: () => resolveReport(report.id, 'dismiss') }),
-          el('button', { class: 'btn small', type: 'button', text: 'احذف المنشور', onclick: () => resolveReport(report.id, 'remove_post') }),
-          el('button', { class: 'btn small danger', type: 'button', text: 'احظر صاحب المنشور', onclick: () => resolveReport(report.id, 'ban_user') })
+          isUser ? null : el('button', { class: 'btn small', type: 'button', text: 'احذف المنشور', onclick: () => resolveReport(report.id, 'remove_post') }),
+          el('button', {
+            class: 'btn small danger',
+            type: 'button',
+            text: isUser ? 'احظر الحساب' : 'احظر صاحب المنشور',
+            onclick: () => resolveReport(report.id, 'ban_user'),
+          })
         )
       )
     );

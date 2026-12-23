@@ -357,7 +357,7 @@ async function getAvatar(env, userId, request) {
 const POST_COLUMNS = `
   p.id, p.text, p.created_at, p.edited_at, p.user_id, p.parent_id, p.quoted_id, p.repost_of,
   p.pinned, p.hidden, p.short_code,
-  u.display_name AS author_name, u.handle AS author_handle, u.username AS author_username,
+  u.display_name AS author_name, u.handle AS author_handle, u.username AS author_username, u.is_owner AS author_owner,
   ((u.is_owner = 1 OR u.verified = 1 OR EXISTS(SELECT 1 FROM verifications v WHERE v.user_id = u.id AND v.status = 'active' AND v.period_end > (strftime('%s','now') * 1000)))) AS author_verified,
   (SELECT count(*) FROM likes l JOIN users lu ON lu.id = l.user_id
      WHERE l.post_id = p.id AND lu.is_owner = 0) AS likes,
@@ -390,6 +390,7 @@ function shapePost(row, viewerId, extra = {}) {
       handle: row.author_handle,
       username: row.author_username || null,
       verified: !!row.author_verified,
+      owner: !!row.author_owner,
       avatar: row.avatar_url || null,
     },
     likes: row.likes,
@@ -1078,6 +1079,37 @@ async function createReport(request, env, postId) {
   return json({ ok: true }, 201);
 }
 
+/* بلاغ عن حساب (مش عن منشور): نفس جدول البلاغات، بس من غير post_id. */
+async function createUserReport(request, env, targetId) {
+  const user = await requireUser(request, env);
+  await rate(user, env, `report:${user.id}`, 20, 60 * 60 * 1000, 'بلاغات كثيرة.');
+  const body = await readJson(request);
+  const reason = cleanText(body.reason || 'أخرى', 80);
+  const note = body.note ? cleanText(body.note, 300) : null;
+
+  const target = await env.DB.prepare('SELECT id, is_owner, deleted_at FROM users WHERE id = ?')
+    .bind(targetId)
+    .first();
+  if (!target || target.deleted_at) throw new HttpError(404, 'not_found', 'هذا الحساب غير موجود.');
+  if (target.id === user.id) throw new HttpError(400, 'self_report', 'مش ممكن تبلّغ عن حسابك.');
+  if (target.is_owner) throw new HttpError(403, 'owner_protected', 'لا يمكنك الإبلاغ عن صاحب الموقع.');
+
+  const existing = await env.DB.prepare(
+    "SELECT id FROM reports WHERE post_id IS NULL AND target_user_id = ? AND reporter_id = ? AND status = 'open'"
+  )
+    .bind(targetId, user.id)
+    .first();
+  if (existing) throw new HttpError(409, 'already_reported', 'لقد أبلغت عن هذا الحساب من قبل.');
+
+  await env.DB.prepare(
+    `INSERT INTO reports (id, post_id, target_user_id, reporter_id, reason, note, created_at)
+     VALUES (?, NULL, ?, ?, ?, ?, ?)`
+  )
+    .bind(newId(), targetId, user.id, reason, note, now())
+    .run();
+  return json({ ok: true }, 201);
+}
+
 async function deleteAccount(request, env) {
   const user = await requireUser(request, env);
   if (user.is_owner) {
@@ -1621,7 +1653,7 @@ async function followCounts(env, userId, viewerId) {
 async function getUserCard(request, env, targetId) {
   const user = await requireUser(request, env);
   const row = await env.DB.prepare(
-    `SELECT u.id, u.display_name, u.handle, u.username, u.bio, u.created_at,
+    `SELECT u.id, u.display_name, u.handle, u.username, u.bio, u.created_at, u.is_owner,
             ((u.is_owner = 1 OR u.verified = 1 OR EXISTS(SELECT 1 FROM verifications v WHERE v.user_id = u.id AND v.status = 'active' AND v.period_end > (strftime('%s','now') * 1000)))) AS verified,
             (SELECT count(*) FROM posts p WHERE p.user_id = u.id AND p.deleted_at IS NULL AND p.hidden = 0) AS posts,
             (SELECT '/api/avatar/' || u.id || '?v=' || a.updated_at FROM avatars a WHERE a.user_id = u.id) AS avatar_url
@@ -1639,6 +1671,7 @@ async function getUserCard(request, env, targetId) {
       handle: row.handle,
       bio: row.bio || '',
       verified: !!row.verified,
+      owner: !!row.is_owner,
       avatar_url: row.avatar_url || null,
       posts: row.posts || 0,
       created_at: row.created_at,
@@ -2401,8 +2434,11 @@ async function adminReports(request, env, url) {
   const status = url.searchParams.get('status') || 'open';
   const { results } = await env.DB.prepare(
     `SELECT r.id, r.post_id, r.target_user_id, r.reason, r.note, r.status, r.created_at,
-            rp.text AS post_text, ru.display_name AS target_name,
-            cu.display_name AS reporter_name
+            rp.text AS post_text, ru.display_name AS target_name, ru.username AS target_username,
+            cu.display_name AS reporter_name, cu.username AS reporter_username,
+            (r.post_id IS NULL) AS is_user_report,
+            (SELECT count(*) FROM reports r2 WHERE r2.target_user_id = r.target_user_id AND r2.status = 'open') AS target_open_reports,
+            (SELECT count(*) FROM reports r2 WHERE r2.target_user_id = r.target_user_id) AS target_total_reports
      FROM reports r
      LEFT JOIN posts rp ON rp.id = r.post_id
      LEFT JOIN users ru ON ru.id = r.target_user_id
@@ -3238,6 +3274,9 @@ export async function handleApi(request, env, ctx, url) {
 
     const reportMatch = /^\/api\/posts\/([\w-]{8,64})\/report$/.exec(path);
     if (reportMatch && method === 'POST') return await createReport(request, env, reportMatch[1]);
+
+    const userReportMatch = /^\/api\/users\/([\w-]{8,64})\/report$/.exec(path);
+    if (userReportMatch && method === 'POST') return await createUserReport(request, env, userReportMatch[1]);
 
     const videoMatch = /^\/api\/posts\/([\w-]{8,64})\/video$/.exec(path);
     if (videoMatch && method === 'PUT') return await putPostVideo(request, env, videoMatch[1], url);
