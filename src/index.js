@@ -133,6 +133,50 @@ function paragraphsHtml(text) {
   return blocks.map((chunk) => `<p>${escapeHtml(chunk).replace(/\n/g, '<br>')}</p>`).join('\n      ');
 }
 
+
+const REPLY_PREVIEW = 4;
+
+function timeAgoText(ts) {
+  const diff = Date.now() - Number(ts || 0);
+  const min = Math.floor(diff / 60000);
+  if (min < 1) return 'الآن';
+  if (min < 60) return `قبل ${min} دقيقة`;
+  const hr = Math.floor(min / 60);
+  if (hr < 24) return `قبل ${hr} ساعة`;
+  const day = Math.floor(hr / 24);
+  if (day < 30) return `قبل ${day} يوم`;
+  const month = Math.floor(day / 30);
+  return month < 12 ? `قبل ${month} شهر` : `قبل ${Math.floor(month / 12)} سنة`;
+}
+
+function replyItemHtml(reply) {
+  return `<li class="reply">
+        <div class="reply-head"><span class="reply-name">${escapeHtml(reply.display_name || 'عضو')}</span><span class="reply-time">${timeAgoText(reply.created_at)}</span></div>
+        <div class="reply-text">${escapeHtml(reply.text).replace(/\n/g, '<br>')}</div>
+      </li>`;
+}
+
+function repliesHtml(post) {
+  const replies = post.replies || [];
+  const total = post.reply_count || replies.length;
+  const shown = replies.slice(0, REPLY_PREVIEW);
+  const rest = replies.slice(REPLY_PREVIEW);
+  const counter = total > 0 ? `<span class="replies-count">${total} رد</span>` : '';
+  const list = shown.length ? `<ul class="reply-list">${shown.map(replyItemHtml).join('')}</ul>` : '';
+  const more = rest.length
+    ? `<details class="replies-more"><summary>شوف كل الردود (${total})</summary><ul class="reply-list">${rest.map(replyItemHtml).join('')}</ul></details>`
+    : '';
+  return `<section class="replies">
+        <div class="replies-head">${counter}</div>
+        ${list}
+        ${more}
+        <form class="reply-box" data-post="${post.short_code || ''}">
+          <textarea rows="2" maxlength="1000" placeholder="اكتب ردك…" aria-label="اكتب ردك"></textarea>
+          <button type="submit">أرسل الرد</button>
+        </form>
+      </section>`;
+}
+
 function readerShell({ origin, url, title, description, image, heading, sub, author, posts, cta }) {
   const body = posts
     .map((post, index) => {
@@ -147,6 +191,7 @@ function readerShell({ origin, url, title, description, image, heading, sub, aut
       ${paragraphsHtml(post.text)}
       ${post.image_at ? `<img class="chapter-img" src="${origin}/api/post-image/${post.id}?v=${post.image_at}" alt="">` : ''}
       ${nav}
+      ${repliesHtml(post)}
     </article>`;
     })
     .join('\n    ');
@@ -175,15 +220,24 @@ function readerShell({ origin, url, title, description, image, heading, sub, aut
   <meta name="theme-color" content="#f59e0b">
   <link rel="icon" href="/icons/icon-192.png">
   <style>
-    :root { --bg:#fef7ec; --card:#fff; --ink:#241c12; --muted:#7a6a56; --brand:#f59e0b; --brand-dark:#b45309; --line:#f0e2cd; }
+    :root { --bg:#fef7ec; --card:#fff; --ink:#241c12; --muted:#7a6a56; --brand:#f59e0b; --brand-dark:#b45309; --line:#f0e2cd; color-scheme:light dark; }
+    @media (prefers-color-scheme: dark) {
+      :root { --bg:#141210; --card:#1e1a16; --ink:#f3e9db; --muted:#b8a894; --brand:#f59e0b; --brand-dark:#f7b955; --line:#332b24; }
+      body { background:radial-gradient(1200px 600px at 50% -10%, #1c1712 0%, var(--bg) 55%); }
+      .join { border-color:#3d342b; }
+      .reply-box textarea { background:#241f1a; border-color:#3d342b; }
+      .chain-nav a { background:#241f1a; border-color:#3d342b; }
+    }
+    html[data-theme="dark"] { --bg:#141210; --card:#1e1a16; --ink:#f3e9db; --muted:#b8a894; --brand-dark:#f7b955; --line:#332b24; }
     * { box-sizing:border-box; }
     body { margin:0; background:radial-gradient(1200px 600px at 50% -10%, #fff3dc 0%, var(--bg) 55%); color:var(--ink);
       font-family:"Segoe UI",Tahoma,"Noto Naskh Arabic",Arial,sans-serif; font-size:17px; line-height:2; }
     .wrap { width:min(680px,100%); margin:0 auto; padding:1.4rem 1.15rem 3rem; }
+    @media (min-width:760px) { .wrap { width:min(560px,100%); } }
     .top { display:flex; align-items:center; justify-content:space-between; gap:.6rem; margin-bottom:1rem; }
     .brand { font-weight:700; color:var(--brand-dark); text-decoration:none; font-size:1.05rem; }
-    .join { font-size:.9375rem; color:var(--brand-dark); text-decoration:none; border:1px solid var(--line-strong,#e6d5bb);
-      border-radius:999px; padding:.35rem .9rem; background:var(--card); }
+    .join { display:inline-flex; align-items:center; min-height:44px; font-size:.9375rem; color:var(--brand-dark); text-decoration:none;
+      border:1px solid var(--line-strong,#e6d5bb); border-radius:999px; padding:.5rem 1rem; background:var(--card); }
     h1 { font-size:1.5rem; line-height:1.5; margin:.4rem 0 .2rem; }
     .sub { color:var(--muted); font-size:.9375rem; margin:0 0 1.2rem; }
     .chapter { background:var(--card); border:1px solid var(--line); border-radius:18px; padding:1.15rem 1.1rem; margin:0 0 1rem; }
@@ -199,6 +253,19 @@ function readerShell({ origin, url, title, description, image, heading, sub, aut
     .cta { margin-top:1.4rem; text-align:center; color:var(--muted); font-size:.9375rem; }
     .cta a { display:inline-block; margin-top:.6rem; background:var(--brand); color:#241c12; font-weight:700;
       text-decoration:none; border-radius:999px; padding:.6rem 1.3rem; }
+    .replies { margin-top:1.2rem; padding-top:1rem; border-top:1px solid var(--line); }
+    .replies-count { color:var(--brand-dark); font-size:.9375rem; font-weight:700; }
+    .reply-list { list-style:none; margin:.6rem 0 0; padding:0; }
+    .reply { padding:.55rem 0; border-bottom:1px dashed var(--line); }
+    .reply:last-child { border-bottom:0; }
+    .reply-head { display:flex; gap:.5rem; align-items:baseline; }
+    .reply-name { font-weight:700; font-size:.9375rem; }
+    .reply-time { color:var(--muted); font-size:.875rem; }
+    .reply-text { font-size:1rem; line-height:1.9; color:var(--ink); }
+    .replies-more summary { cursor:pointer; color:var(--brand-dark); font-size:.9375rem; margin-top:.5rem; }
+    .reply-box { margin-top:.9rem; display:flex; flex-direction:column; gap:.5rem; }
+    .reply-box textarea { font-family:inherit; font-size:1rem; line-height:1.8; padding:.6rem .7rem; border:1px solid var(--line); border-radius:12px; background:var(--card); color:var(--ink); resize:vertical; }
+    .reply-box button { align-self:flex-start; min-height:44px; padding:.55rem 1.2rem; border:0; border-radius:999px; background:var(--brand); color:#241c12; font-family:inherit; font-size:.9375rem; font-weight:700; cursor:pointer; }
     footer { margin-top:2rem; color:var(--muted); font-size:.875rem; text-align:center; }
     footer a { color:var(--muted); }
   </style>
@@ -216,6 +283,17 @@ function readerShell({ origin, url, title, description, image, heading, sub, aut
     <div class="cta">${escapeHtml(cta)}<br><a href="${origin}/">اعمل حساب</a></div>
     <footer>لمتنا - مساحتك الحرة · <a href="${origin}/about.html">من نحن</a> · <a href="${origin}/rules.html">القواعد</a> · <a href="${origin}/privacy.html">الخصوصية</a></footer>
   </div>
+  <script>
+    // الزائر بيكتب رده، و لما يبعت بنحفظ اللي كتبه و نوديه التسجيل — الكلام ما يضيعش
+    document.querySelectorAll('.reply-box').forEach(function (form) {
+      form.addEventListener('submit', function (event) {
+        event.preventDefault();
+        var box = form.querySelector('textarea');
+        try { localStorage.setItem('lametna_pending_reply', box.value); } catch (e) {}
+        location.href = '/?reply=1';
+      });
+    });
+  </script>
 </body>
 </html>`;
 }
@@ -262,6 +340,30 @@ async function renderReaderPage(request, env, code) {
   const posts = (chain.results || []).filter((item) => item.text && item.text.trim());
   if (!posts.length) return null;
 
+  // الردود: بتتجهّز على السيرفر عشان الزائر يشوفها من غير حساب و تتحسب في البحث
+  const ids = posts.map((item) => item.id);
+  if (ids.length) {
+    const placeholders = ids.map(() => '?').join(',');
+    const { results: replyRows } = await env.DB.prepare(
+      `SELECT r.post_id, r.text, r.created_at, u.display_name
+       FROM replies r JOIN users u ON u.id = r.user_id
+       WHERE r.post_id IN (${placeholders}) AND r.deleted_at IS NULL AND u.private_account = 0
+       ORDER BY r.created_at ASC`
+    )
+      .bind(...ids)
+      .all();
+    const byPost = new Map();
+    for (const row of replyRows || []) {
+      if (!byPost.has(row.post_id)) byPost.set(row.post_id, []);
+      byPost.get(row.post_id).push(row);
+    }
+    for (const item of posts) {
+      const list = byPost.get(item.id) || [];
+      item.replies = list;
+      item.reply_count = list.length;
+    }
+  }
+
   const isSeries = posts.length > 1;
   const rootCode = root.short_code || code;
   const url = isSeries ? `${origin}/s/${rootCode}` : `${origin}/p/${code}`;
@@ -275,7 +377,8 @@ async function renderReaderPage(request, env, code) {
   const image = withImage
     ? `${origin}/api/post-image/${withImage.id}?v=${withImage.image_at}`
     : `${origin}/api/series/card?c=${rootCode}`;
-  const sub = `${first.display_name} · ${posts.length > 1 ? `${posts.length} فصلًا` : 'منشور'} على لمتنا`;
+  const totalReplies = posts.reduce((sum, item) => sum + (item.reply_count || 0), 0);
+  const sub = `${first.display_name} · ${posts.length > 1 ? `${posts.length} فصلًا` : 'منشور'} على لمتنا${totalReplies ? ` · ${totalReplies} رد` : ''}`;
   const cta = 'عايز ترد أو تتابع؟ اعمل حساب.';
 
   return new Response(
