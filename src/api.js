@@ -4484,10 +4484,6 @@ export async function handleApi(request, env, ctx, url) {
         headers: { location: `/api/news/img?u=${encodeURIComponent(image)}`, 'cache-control': 'public, max-age=86400' },
       });
     }
-    if (path === '/api/news/arabic-trends' && method === 'GET') {
-      await requireUser(request, env);
-      return json(await arabicTrends(env));
-    }
     if (path === '/api/news/trends' && method === 'GET') {
       await requireUser(request, env);
       return json(await getTrends(env, (p) => ctx.waitUntil(p)));
