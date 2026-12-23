@@ -27,7 +27,7 @@
   <link rel="apple-touch-icon" href="/icons/icon-192.png">
   <style>html{background:#fef7ec}html[data-theme="dark"]{background:#141210}</style>
   <script src="/theme.js?v=3.28"></script>
-  <link rel="stylesheet" href="/styles.css?v=3.127">
+  <link rel="stylesheet" href="/styles.css?v=3.128">
 </head>
 <body>
   <div id="push-ask" class="push-ask" hidden>
@@ -621,8 +621,13 @@
       <div id="room-recs-list" class="mini-list"></div>
     </section>
     <div class="room-body">
-      <section class="members-panel">
-        <h3 class="panel-title">الموجودون <span id="member-count">0</span>
+      <section class="members-panel" id="members-panel">
+        <h3 class="panel-title">
+          <button id="members-toggle" class="members-toggle" type="button" aria-expanded="false" aria-controls="members">
+            <span>الموجودون</span>
+            <span id="member-count">0</span>
+            <svg class="members-chevron" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
           <button id="mute-all" class="btn ghost small" type="button" hidden>كتم الجميع</button>
           <button id="unmute-all" class="btn ghost small" type="button" hidden>إلغاء كتم الجميع</button>
         </h3>
@@ -834,6 +839,6 @@
       <button id="user-card-close" class="btn ghost" type="button">إغلاق</button>
     </div>
   </div>
-  <script type="module" src="/app.js?v=7.62"></script>
+  <script type="module" src="/app.js?v=7.64"></script>
 </body>
 </html>

@@ -5611,6 +5611,19 @@ function openRoom(code) {
       showRoomNotice('وضع العزف مفتوح: صوتك بجودة 64 كيلوبت و المايكات الأخرى مقفولة.');
     }
   });
+  // شريط الموجودين على الموبايل: مطوي في سطر رفيع، و يفتح بالدوس
+  const membersPanel = document.getElementById('members-panel');
+  if (membersPanel) membersPanel.classList.remove('expanded');
+  const membersToggle = document.getElementById('members-toggle');
+  if (membersToggle && !membersToggle.dataset.wired) {
+    membersToggle.dataset.wired = '1';
+    membersToggle.setAttribute('aria-expanded', 'false');
+    membersToggle.addEventListener('click', () => {
+      const open = !membersPanel.classList.contains('expanded');
+      membersPanel.classList.toggle('expanded', open);
+      membersToggle.setAttribute('aria-expanded', String(open));
+    });
+  }
   $('#room').hidden = false;
   $('#room-name').textContent = 'غرفة ' + code.toUpperCase();
   $('#room-code').textContent = code.toUpperCase();
@@ -5820,8 +5833,7 @@ function renderMembers(members) {
   state.roomMembers = list;
   $('#member-count').textContent = String(list.length);
   // على الموبايل: أول 6 بس + شريحة «+N» تفتح القايمة كاملة (الشاشة ما تتمددش أفقيًا)
-  const compact = window.innerWidth < 760;
-  const visible = compact && !state.membersExpanded && list.length > 6 ? list.slice(0, 6) : list;
+  const visible = list;
   for (const member of visible) {
     const isMe = member.peerId === client?.self?.peerId;
     // الدور في مكانه، و حالة الصوت في مكانها: «متحدث» أو «الميكروفون مغلق»، لا «مستمع» بجانب «ميك مفتوح».
@@ -5851,15 +5863,7 @@ function renderMembers(members) {
     node.addEventListener('click', () => openMemberSheet(member, isMe));
     box.append(node);
   }
-  if (compact && !state.membersExpanded && list.length > 6) {
-    const more = el('button', { class: 'member-more', type: 'button', text: `+${list.length - 6}` });
-    more.setAttribute('aria-label', `عرض باقي الأعضاء (${list.length - 6})`);
-    more.addEventListener('click', () => {
-      state.membersExpanded = true;
-      renderMembers(state.roomMembers || []);
-    });
-    box.append(more);
-  }
+  // على الموبايل: القايمة مطوية في سطر رفيع، و العدّاد في الهيدر بيقول العدد كامل.
   renderDmTargets(members);
   syncRoomControls();
   updateRoomMini();

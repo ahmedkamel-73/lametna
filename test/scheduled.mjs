@@ -115,6 +115,15 @@ async function main() {
   await visitor.login(`sched-visitor-${stamp}`, '123456');
   check('دخول حسابين', !!owner.user?.id && !!visitor.user?.id);
 
+  // بيئة الفحص: لو الحساب مالك، امنحه شارة الكاتب عشان بلوك السلاسل يقدر يشتغل
+  if (owner.user?.role === 'admin' && !owner.user?.can_series) {
+    const granted = await owner.req(`/api/admin/users/${owner.user.id}/series`, {
+      method: 'POST',
+      body: { enabled: true },
+    });
+    if (granted.status === 200) owner.user.can_series = 1;
+  }
+
   const marker = `منشور مجدول ${Date.now()}`;
 
   // 1) وقت فات: رسالة خطأ واضحة

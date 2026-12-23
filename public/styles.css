@@ -541,12 +541,19 @@ input[type=checkbox], input[type=radio] { accent-color: #c8791f; }
 }
 
 /* ---------- شاشة الغرفة: موبايل ---------- */
-.member-more { min-width: 92px; border: 1px dashed var(--line); background: var(--soft); border-radius: 14px; padding: .5rem; font-size: .875rem; font-weight: 700; color: var(--brand-dark); cursor: pointer; }
 @media (max-width: 480px) {
   .room-head { flex-wrap: wrap; row-gap: 6px; height: auto; padding-bottom: 8px; }
   .room-title-wrap { order: -1; flex: 1 1 100%; min-width: 0; }
   #room-name { flex: 1 1 auto; width: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* الستة يوسعوا في صف واحد على 360 من غير تمرير — العرض يقل، ارتفاع اللمس يفضل 44 */
+  /* شريط الموجودين مطوي في سطر رفيع: العدّاد + سهم، و القايمة تفتح بالدوس */
+  .members-panel { padding: .3rem .6rem; }
+  .members-panel .panel-title { margin: 0; flex-wrap: wrap; row-gap: .35rem; }
+  .members-toggle { display: flex; align-items: center; gap: .4rem; width: 100%; min-height: 44px; background: none; border: 0; padding: 0; font: inherit; font-weight: 600; color: var(--muted); cursor: pointer; }
+  .members-chevron { margin-inline-start: auto; transition: transform .15s ease; }
+  .members-panel.expanded .members-chevron { transform: rotate(180deg); }
+  .members-panel:not(.expanded) #members { display: none; }
+  .members-panel:not(.expanded) .panel-title .btn { display: none; }
   .room-controls { flex-wrap: nowrap; gap: 4px; padding: .5rem 6px; overflow: visible; }
   .room-controls .ctrl { flex: 1 1 0; min-width: 0; min-height: 44px; padding: 6px 2px; border-radius: 12px; justify-content: center; }
   .room-controls .ctrl-icon { font-size: 1rem; }
