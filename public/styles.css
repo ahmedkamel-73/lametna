@@ -1549,7 +1549,7 @@ body:not(.view-timeline) #app { padding-bottom: calc(64px + env(safe-area-inset-
 .share-actions { display: flex; flex-direction: column; gap: .5rem; margin: .6rem 0 .4rem; }
 .share-item { justify-content: flex-start; gap: .55rem; text-decoration: none; }
 .share-link { word-break: break-all; font-size: .875rem; }
-.code-warn { color: var(--muted); font-size: .82rem; }
+.code-warn { color: var(--muted); font-size: .875rem; line-height: 1.7; }
 
 /* نافذة تأكيد بتصميم التطبيق */
 .confirm-card { max-width: 420px; }
@@ -1620,6 +1620,10 @@ body:not(.view-timeline) #app { padding-bottom: calc(64px + env(safe-area-inset-
   text-decoration: none;
   cursor: pointer;
   font-family: inherit;
+  /* هدف لمس 44px بالحشو مش بارتفاع ثابت، فالنص الطويل يلف مش يتقص */
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
 }
 .tag-chip:hover { border-color: var(--brand); color: var(--brand-dark); }
 

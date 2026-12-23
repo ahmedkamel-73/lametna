@@ -13,7 +13,9 @@
     "test:live": "node test/e2e.mjs --base https://lametna.us.ci",
     "check:msa": "node scripts/check-msa.mjs",
     "strings": "node scripts/ui-strings.mjs --out docs/ui-strings.txt",
-    "check:exports": "node scripts/check-exports.mjs"
+    "check:exports": "node scripts/check-exports.mjs",
+    "test:delete": "node test/delete-post.mjs --base http://127.0.0.1:8787 --d1 lametna --local",
+    "test:delete:staging": "node test/delete-post.mjs --base https://lametna-staging.ahmed73.workers.dev --d1 lametna-staging --remote"
   },
   "devDependencies": {
     "wrangler": "^4.0.0"
