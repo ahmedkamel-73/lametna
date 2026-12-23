@@ -1,0 +1,1342 @@
+public/about.html:6	من نحن — لمتنا
+public/about.html:16	العودة إلى الموقع
+public/about.html:17	من نحن
+public/about.html:19	«لمتنا» موقع للحديث بين العائلة والأصدقاء، بعيدًا عن زحام الشبكات الكبيرة.
+public/about.html:21	ما تجده هنا
+public/about.html:23	خط زمني تنشر فيه ما تشاء، مع الصور والروابط والوسوم.
+public/about.html:24	غرف صوتية تُفتح وتُغلق متى شئت.
+public/about.html:25	رسائل خاصة بينك وبين من تعرفه.
+public/about.html:26	قصص قصيرة تبقى يومًا واحدًا ثم تختفي.
+public/about.html:29	لمن هذا الموقع
+public/about.html:30	لمن يريد مكانًا هادئًا للحديث مع من يعرفه. الحساب شخصي، والدخول باسم مستخدم ورمز تكتبهما أنت.
+public/about.html:32	كيف يعمل
+public/about.html:33	موقع صغير، يديره صاحبه، بلا شركة ولا فريق ولا مكاتب. لا توجد إعلانات، ولا نبيع شيئًا من بياناتك، ولا نحتفظ بما لا نحتاجه.
+public/about.html:35	أسئلة أو ملاحظات
+public/about.html:36	اكتب لنا من صفحة
+public/about.html:36	اتصل بنا
+public/about.html:36	. نقرأ كل رسالة.
+public/about.html:39	شروط الاستخدام
+public/about.html:40	قواعد النشر
+public/about.html:41	من نحن
+public/about.html:42	اتصل بنا
+public/about.html:43	الخصوصية
+public/about.html:44	لمتنا - مساحتك الحرة
+public/about.html:7	عن موقع لمتنا: مساحة للحديث بين العائلة والأصدقاء.
+public/app.js:52	موثّق
+public/app.js:52	حساب رسمي
+public/app.js:52	إدارة
+public/app.js:52	مؤسس
+public/app.js:79	الآن
+public/app.js:80	قبل ${minutes} دقيقة
+public/app.js:82	قبل ${hours} ساعة
+public/app.js:84	أمس
+public/app.js:85	قبل ${days} يوم
+public/app.js:103	حدث خطأ
+public/app.js:214	جارٍ المحاولة…
+public/app.js:238	أهلًا بك في لمتنا
+public/app.js:238	أهلًا بك مرة أخرى
+public/app.js:244	دخول
+public/app.js:312	اختر صورة.
+public/app.js:314	لم أتمكن من قراءة الصورة.
+public/app.js:317	الصورة غير صالحة.
+public/app.js:370	الفيديو غير مقروء. اختر فيديو آخر.
+public/app.js:379	أقصى مدة للفيديو 60 ثانية. اقتطعه ثم أعد المحاولة.
+public/app.js:382	هذا المتصفح لا يستطيع تجهيز الفيديو.
+public/app.js:447	لم أتمكن من تجهيز الفيديو. اختر فيديو آخر.
+public/app.js:473	التسجيل جاهز (${fmtClock(clip.durationMs)})
+public/app.js:496	جارٍ تجهيز الفيديو…
+public/app.js:498	جارٍ تجهيز الفيديو… ${Math.round(percent)}٪
+public/app.js:503	الفيديو جاهز (${mb} ميجابايت)
+public/app.js:530	فشل الرفع.
+public/app.js:537	فشل الرفع. أعد المحاولة.
+public/app.js:596	النص أطول من الحد المسموح (${limit} حرفًا).
+public/app.js:607	أكمل التسلسل…
+public/app.js:626	ما الذي يحدث؟
+public/app.js:653	اقتباس من ${post.author.name}
+public/app.js:658	إلغاء الاقتباس
+public/app.js:674	اكتب نصًا أو أضف صورة أو فيديو أو تسجيلًا صوتيًا قبل النشر.
+public/app.js:698	لم تُحفظ الصورة: ${error.message}
+public/app.js:702	جارٍ رفع التسجيل…
+public/app.js:705	جارٍ رفع التسجيل… ${Math.round(percent)}٪
+public/app.js:711	لم يُرفع التسجيل: ${error.message}
+public/app.js:718	جارٍ رفع الفيديو…
+public/app.js:721	جارٍ رفع الفيديو… ${Math.round(percent)}٪
+public/app.js:724	لم يُرفع الفيديو: ${error.message}
+public/app.js:731	تم نشر السلسلة
+public/app.js:731	تم النشر
+public/app.js:838	انتهت الجلسة، سجّل الدخول مرة أخرى.
+public/app.js:864	يتابع
+public/app.js:868	متابعون
+public/app.js:872	منشوراتي
+public/app.js:872	منشورات
+public/app.js:907	ردًا على: ${(reply.post_text || '').slice(0, 80)}
+public/app.js:913	جارٍ التحميل…
+public/app.js:919	لا توجد ردود بعد.
+public/app.js:925	لا يوجد شيء هنا بعد.
+public/app.js:979	لا يمكنك الإبلاغ عن حسابك
+public/app.js:982	سبب البلاغ عن ${author.name}؟ (مثال: إساءة، سبام، حساب مزيف)
+public/app.js:982	إساءة
+public/app.js:986	وصل البلاغ إلى الإدارة
+public/app.js:998	إلغاء المتابعة
+public/app.js:998	متابعة
+public/app.js:1018	متابعون
+public/app.js:1022	يتابع
+public/app.js:1040	هذا حسابك.
+public/app.js:1046	الإبلاغ عن الحساب
+public/app.js:1055	جارٍ التحميل…
+public/app.js:1060	لا يوجد متابعون بعد.
+public/app.js:1060	لا يتابع أحدًا بعد.
+public/app.js:1067	عرض
+public/app.js:1071	المتابعون
+public/app.js:1071	يتابع
+public/app.js:1080	أعجب بمنشورك
+public/app.js:1081	رد عليك
+public/app.js:1082	ذكرك
+public/app.js:1083	اقتبس منشورك
+public/app.js:1084	أعاد نشر منشورك
+public/app.js:1085	أرسل إليك رسالة
+public/app.js:1086	بدأ متابعتك
+public/app.js:1087	فتح غرفة صوتية
+public/app.js:1164	جارٍ التحميل…
+public/app.js:1168	لا توجد تنبيهات بعد.
+public/app.js:1214	اكتب حرفين على الأقل.
+public/app.js:1217	جارٍ البحث…
+public/app.js:1222	ناس
+public/app.js:1226	منشورات
+public/app.js:1229	لا توجد نتائج.
+public/app.js:1240	اكتب حرفين على الأقل.
+public/app.js:1276	توجد منشورات جديدة
+public/app.js:1276	الخط الزمني محدّث
+public/app.js:1278	فشل التحديث
+public/app.js:1322	المظهر الداكن
+public/app.js:1322	المظهر الفاتح
+public/app.js:1322	المظهر حسب النظام
+public/app.js:1350	لا توجد منشورات. ابدأ النشر.
+public/app.js:1370	الملف الشخصي: ${user.name || ''}
+public/app.js:1385	منشور مثبت
+public/app.js:1390	${post.author.name} أعاد النشر
+public/app.js:1395	المنشور الأصلي غير متاح.
+public/app.js:1420	· عُدّل ${editStamp(post.edited_at)}
+public/app.js:1421	آخر تعديل: ${notifStamp(post.edited_at)}
+public/app.js:1453	صورة مع المنشور
+public/app.js:1495	اعرض التسلسل كاملًا
+public/app.js:1522	رسم بياني
+public/app.js:1565	ظهور في الخط الزمني
+public/app.js:1566	فتحوا المنشور
+public/app.js:1567	تفاعلوا
+public/app.js:1571	إعجابات ${stats.likes}
+public/app.js:1572	ردود ${stats.replies}
+public/app.js:1573	إعادة نشر ${stats.reposts}
+public/app.js:1574	اقتباس ${stats.quotes}
+public/app.js:1575	محفوظات ${stats.saves}
+public/app.js:1577	الظهور في الخط الزمني يدل على أن المنشور عُرض في خط زمني، و ليس مشاهدة مؤكدة.
+public/app.js:1581	آخر 30 يومًا
+public/app.js:1589	ظهور و فتح المنشور يوميًا
+public/app.js:1618	يوتيوب
+public/app.js:1625	يوتيوب
+public/app.js:1629	فيميو
+public/app.js:1633	ديلي موشن
+public/app.js:1637	تيك توك
+public/app.js:1642	فيسبوك
+public/app.js:1679	جارٍ التحميل…
+public/app.js:1689	#${data.tag} · ${data.total} منشور
+public/app.js:1699	لا توجد منشورات بهذا الوسم.
+public/app.js:1711	تحميل المزيد
+public/app.js:1735	جارٍ تحميل المنشور…
+public/app.js:1748	فيديو من ${video.site}
+public/app.js:1796	المنشور غير متاح.
+public/app.js:1823	رد
+public/app.js:1824	إلغاء إعادة النشر
+public/app.js:1824	إعادة نشر
+public/app.js:1828	إلغاء الإعجاب
+public/app.js:1828	إعجاب
+public/app.js:1830	اقتباس
+public/app.js:1831	إزالة من المحفوظات
+public/app.js:1831	حفظ
+public/app.js:1833	مشاركة المنشور
+public/app.js:1834	المزيد
+public/app.js:1837	إحصائيات المنشور
+public/app.js:1870	لمتنا
+public/app.js:1881	تم نسخ نص المنشور ورابطه
+public/app.js:1881	تم نسخ الرابط
+public/app.js:1915	أُلغيت إعادة النشر
+public/app.js:1918	تمت إعادة النشر
+public/app.js:1932	تم الحفظ
+public/app.js:1932	أُزيل من المحفوظات
+public/app.js:1961	جارٍ تحميل الردود…
+public/app.js:1967	لا توجد ردود بعد
+public/app.js:1997	اكتب رداً
+public/app.js:1998	رد
+public/app.js:2005	النص أطول من الحد المسموح (${REPLY_LIMIT} حرفًا).
+public/app.js:2010	تعليق صوتي
+public/app.js:2011	تعليق صوتي
+public/app.js:2026	إزالة
+public/app.js:2052	لم يُرفع التعليق الصوتي: ${error.message}
+public/app.js:2185	إيقاف و إرسال
+public/app.js:2185	إيقاف و إرفاق
+public/app.js:2186	ابدأ التسجيل
+public/app.js:2195	إرسال التسجيل المحفوظ
+public/app.js:2195	استخدام التسجيل المحفوظ
+public/app.js:2211	تعليق صوتي
+public/app.js:2211	رسالة صوتية
+public/app.js:2211	تسجيل صوتي
+public/app.js:2214	أقصى مدة 3 دقائق. عند الإيقاف تُرسل الرسالة مباشرة.
+public/app.js:2216	أقصى مدة 3 دقائق. عند الإيقاف يُرفق التسجيل بالتعليق.
+public/app.js:2217	أقصى مدة 3 دقائق. عند الإيقاف يُرفق التسجيل بالمنشور.
+public/app.js:2228	استعدنا تسجيلًا محفوظًا (${fmtClock(audioRec.durationMs)})
+public/app.js:2248	المتصفح لا يدعم التسجيل.
+public/app.js:2253	هذا المتصفح لا يدعم تسجيل الصوت.
+public/app.js:2265	الميكروفون مرفوض. اسمح للمتصفح باستخدام الميكروفون من إعدادات الموقع، ثم أعد المحاولة.
+public/app.js:2266	تعذّر الوصول إلى الميكروفون. تأكد أنه متصل و غير مستخدم في تطبيق آخر.
+public/app.js:2283	تعذّر إكمال التسجيل. أعد المحاولة.
+public/app.js:2289	تعذّر بدء التسجيل. تأكد من الميكروفون و جرّب مرة أخرى.
+public/app.js:2331	بلغت الحد الأقصى 3 دقائق، فأُوقف التسجيل.
+public/app.js:2381	لم يُسجَّل أي صوت. تأكد من الميكروفون و جرّب مرة أخرى.
+public/app.js:2447	فشل رفع التسجيل.
+public/app.js:2456	فشل رفع التسجيل. أعد المحاولة.
+public/app.js:2470	تشغيل التسجيل
+public/app.js:2483	تعذّر تشغيل التسجيل.
+public/app.js:2556	النص أطول من الحد المسموح (${POST_LIMIT} حرفًا).
+public/app.js:2585	لا يمكن حفظ منشور بلا نص. أضف صورة أو فيديو أولًا.
+public/app.js:2591	جارٍ الحفظ…
+public/app.js:2600	لا يوجد تغيير
+public/app.js:2600	تم تعديل المنشور
+public/app.js:2606	حفظ التعديل
+public/app.js:2612	منشورك
+public/app.js:2612	منشور ${post.author.name}
+public/app.js:2650	تم نسخ الرابط
+public/app.js:2658	نُشر في قصتك
+public/app.js:2666	سبب البلاغ؟ (مثال: إساءة، سبام)
+public/app.js:2666	إساءة
+public/app.js:2670	وصل البلاغ إلى الإدارة
+public/app.js:2676	هل تريد حذف المنشور؟
+public/app.js:2681	تم الحذف
+public/app.js:2693	جارٍ التحميل…
+public/app.js:2732	غرفة
+public/app.js:2733	${room.host_name} · ${room.members || 1} داخل
+public/app.js:2735	دخول
+public/app.js:2752	لا توجد غرف لك الآن. أنشئ غرفة أو ادخل برمز.
+public/app.js:2764	${room.mine ? 'أنشأتها' : 'دخلتها'} · ${timeAgo(room.last_active_at)}
+public/app.js:2770	دخول
+public/app.js:2776	انتهت الجلسة، سجّل الدخول مرة أخرى.
+public/app.js:2788	غرفة بدون اسم
+public/app.js:2791	رمز الغرفة: ${data.room.code}
+public/app.js:2811	${value} بايت
+public/app.js:2812	${(value / 1024).toFixed(0)} كيلو
+public/app.js:2813	${(value / (1024 * 1024)).toFixed(1)} ميجا
+public/app.js:2818	غرفة ${rec.room_code}
+public/app.js:2821	استماع
+public/app.js:2832	جارٍ التحميل…
+public/app.js:2835	تعذّر جلب التسجيل
+public/app.js:2851	تنزيل
+public/app.js:2856	حذف
+public/app.js:2865	التسجيل لا يزال جاريًا في الغرفة
+public/app.js:2889	هل تريد حذف التسجيل نهائيًا؟
+public/app.js:2892	تم حذف التسجيل
+public/app.js:2906	لا توجد تسجيلات حتى الآن. إن كنت مضيفًا لغرفة، فزر «تسجيل» موجود داخل الغرفة.
+public/app.js:2944	سيبدأ التسجيل، وسيرى كل من في الغرفة أن التسجيل جارٍ. هل نبدأ؟
+public/app.js:2956	بدأ التسجيل
+public/app.js:2989	لا توجد نبذة بعد.
+public/app.js:3013	انتهت الجلسة، سجّل الدخول مرة أخرى.
+public/app.js:3035	لم أتمكن من قراءة الصورة.
+public/app.js:3042	الصورة غير مقروءة.
+public/app.js:3063	جارٍ تجهيز الغلاف…
+public/app.js:3072	تم تغيير الغلاف
+public/app.js:3090	جارٍ تحميل الأخبار…
+public/app.js:3108	قسم الأخبار متوقف حاليًا.
+public/app.js:3112	قسم السياسة متوقف حاليًا.
+public/app.js:3117	جارٍ تجهيز الأخبار…
+public/app.js:3119	لا توجد أخبار الآن. جرّب التحديث بعد قليل.
+public/app.js:3123	الأخبار مجمّعة من مصادر متعددة و تعبّر عن أصحابها. لا تتبنى المنصة أي وجهة نظر.
+public/app.js:3155	ع
+public/app.js:3155	مصدر بالإنجليزية
+public/app.js:3155	مصدر عربي
+public/app.js:3179	تريند
+public/app.js:3209	قسم تريند متوقف حاليًا.
+public/app.js:3214	الرائج عندنا
+public/app.js:3219	لم يكتب أحد هاشتاجًا بعد. ستظهر هنا عندما يكتب المستخدمون هاشتاجات مشتركة.
+public/app.js:3225	${item.users} مستخدم · ${item.posts} منشور
+public/app.js:3230	معروضة هاشتاجات آخر 7 أيام لعدم كفاية هاشتاجات اليوم.
+public/app.js:3233	تعذّر تحميل الرائج عندنا.
+public/app.js:3237	الأكثر قراءة عندنا
+public/app.js:3243	لمتنا
+public/app.js:3245	${row.reads} قراءة
+public/app.js:3268	؟
+public/app.js:3316	مفعّل
+public/app.js:3316	متوقف
+public/app.js:3321	تم الحفظ
+public/app.js:3332	قسم الأخبار كله
+public/app.js:3333	قسم السياسة
+public/app.js:3334	قسم تريند
+public/app.js:3335	كل مصدر له مفتاح مستقل. إيقاف مصدر يخفيه من التحديث القادم بدون حذف الأخبار الحالية.
+public/app.js:3341	مفعّل
+public/app.js:3341	متوقف
+public/app.js:3346	تم الحفظ
+public/app.js:3358	ع
+public/app.js:3374	جارٍ التحميل…
+public/app.js:3382	لا توجد نبذة.
+public/app.js:3412	متابَع
+public/app.js:3412	متابعة
+public/app.js:3470	عرض المنضمين (${data.count})
+public/app.js:3507	لم يُحدَّد السعر بعد
+public/app.js:3508	${plan.price_egp} جنيه
+public/app.js:3549	حساب صاحب الموقع — موثّق دائمًا، لا يحتاج طلبًا ولا تجديدًا، ولا يُحتسب في أي رقم أو قائمة للمستخدمين.
+public/app.js:3554	ينتهي التوثيق بعد ${verification.days_left} يوم (${fmtDate(verification.period_end)}). جدّده كي لا تختفي الشارة.
+public/app.js:3556	التوثيق سارٍ — يتبقى ${verification.days_left} يوم (ينتهي في ${fmtDate(verification.period_end)}).
+public/app.js:3558	طلبك في انتظار موافقة الإدارة.
+public/app.js:3560	التوثيق انتهى في ${fmtDate(verification.period_end)} و الشارة اختفت. جدّده و ستعود الشارة.
+public/app.js:3562	تم رفض الطلب. يمكنك تقديمه مرة أخرى إذا تغيّرت الأسباب.
+public/app.js:3564	تم إيقاف التوثيق. يمكنك تقديم طلب جديد.
+public/app.js:3566	التوثيق غير مفعّل. اطلبه وتراجعه الإدارة.
+public/app.js:3569	لم أتمكن من جلب حالة التوثيق.
+public/app.js:3578	وصل طلبك للإدارة
+public/app.js:3597	لا توجد منشورات
+public/app.js:3598	لا توجد محفوظات
+public/app.js:3610	إلغاء الحجب
+public/app.js:3618	لا يوجد محجوبون
+public/app.js:3629	إعادة نشر
+public/app.js:3647	لا توجد نتائج
+public/app.js:3666	حجب
+public/app.js:3668	هل تحجب ${person.name}؟ لن ترى منشوراته.
+public/app.js:3671	تم الحجب
+public/app.js:3692	تم نسخ رابط الدعوة
+public/app.js:3695	انسخ الرابط من الحقل
+public/app.js:3704	لمتنا
+public/app.js:3704	انضم إلى لمتنا
+public/app.js:3733	تم الحفظ
+public/app.js:3752	تم تغيير الصورة
+public/app.js:3763	اختر صورة.
+public/app.js:3765	لم أتمكن من قراءة الصورة.
+public/app.js:3768	الصورة غير صالحة. اختر صورة أخرى.
+public/app.js:3785	اكتب رمزك للتأكيد. سيُحذف الحساب نهائيًا.
+public/app.js:3787	هل أنت متأكد؟ لا رجعة في ذلك.
+public/app.js:3791	تم حذف حسابك.
+public/app.js:3815	المستخدمون
+public/app.js:3816	منشورات
+public/app.js:3817	غرف
+public/app.js:3818	بلاغات مفتوحة
+public/app.js:3836	جارٍ التحميل…
+public/app.js:3852	بدون شارة
+public/app.js:3853	موثّق (أزرق)
+public/app.js:3854	رسمي (ذهبي)
+public/app.js:3855	إدارة (أحمر)
+public/app.js:3856	مؤسس (أخضر)
+public/app.js:3869	بحث بالاسم أو اسم المستخدم
+public/app.js:3870	بحث عن مستخدم
+public/app.js:3882	تصفية حسب الشارة
+public/app.js:3883	كل الشارات
+public/app.js:3896	لا يوجد مستخدمون مطابقون لهذا البحث.
+public/app.js:3900	موقوف نهائيًا
+public/app.js:3900	موقوف مؤقتًا
+public/app.js:3900	نشط
+public/app.js:3907	شارة ${user.display_name}
+public/app.js:3908	حساب المنصة الرسمي، شارتة مقفولة.
+public/app.js:3908	اختر شارة الحساب
+public/app.js:3938	مشرف
+public/app.js:3940	${statusLabel} · ${user.posts} منشور · ${timeAgo(user.created_at)}
+public/app.js:3945	حساب المنصة الرسمي: الشارة مقفولة و لا يمكن إيقافه أو حذفه.
+public/app.js:3951	هذا حسابك: لا يمكن إيقافه أو حظره من هنا.
+public/app.js:3955	إلغاء الإيقاف
+public/app.js:3955	إيقاف مؤقت
+public/app.js:3963	فك الحظر
+public/app.js:3963	حظر
+public/app.js:3971	إزالة الإدارة
+public/app.js:3971	اجعله مشرفًا
+public/app.js:3984	بدون شارة
+public/app.js:3985	بدون شارة
+public/app.js:3988	${entry.actor_name} غيّر شارة ${entry.target_name}: ${from} ← ${to}
+public/app.js:3993	إرجاع الشارة السابقة
+public/app.js:4002	آخر تغييرات الشارات
+public/app.js:4013	تم حفظ الشارة
+public/app.js:4023	تم الحفظ
+public/app.js:4033	لا توجد منشورات
+public/app.js:4040	مثبت
+public/app.js:4040	مخفي
+public/app.js:4045	إلغاء التثبيت
+public/app.js:4045	تثبيت
+public/app.js:4046	إظهار
+public/app.js:4046	إخفاء
+public/app.js:4047	حذف
+public/app.js:4057	تم التنفيذ
+public/app.js:4075	أرقام الموقع
+public/app.js:4077	حسابات
+public/app.js:4078	منشورات
+public/app.js:4079	ردود
+public/app.js:4080	إعجابات
+public/app.js:4081	رسائل خاصة
+public/app.js:4082	رسائل «اتصل بنا»
+public/app.js:4083	رسائل لم تُقرأ
+public/app.js:4084	غرف مفتوحة الآن
+public/app.js:4089	حسابات جديدة آخر 30 يومًا
+public/app.js:4090	حسابات جديدة يوميًا
+public/app.js:4093	منشورات آخر 30 يومًا
+public/app.js:4094	منشورات يوميًا
+public/app.js:4097	ردود وإعجابات آخر 30 يومًا
+public/app.js:4102	ردود وإعجابات يوميًا
+public/app.js:4103	العمود الفاتح: ردود. الجزء الغامق داخله: إعجابات. المحور من اليمين (الأقدم) إلى اليسار (الأحدث).
+public/app.js:4106	أسبوعيًا: آخر 8 أسابيع
+public/app.js:4108	هذا
+public/app.js:4111	حسابات ومنشورات أسبوعيًا
+public/app.js:4112	العمود الفاتح: حسابات جديدة. الجزء الغامق داخله: منشورات. المحور من اليمين (الأقدم) إلى اليسار (الأحدث)، والأرقام أسفل الأعمدة عدد الأسابيع إلى الوراء و«هذا» هو الأسبوع الحالي.
+public/app.js:4115	النشِطون
+public/app.js:4117	نشِطوا آخر 7 أيام
+public/app.js:4118	نشِطوا آخر 30 يومًا
+public/app.js:4120	النشيط من نشر أو ردّ أو أعجَب في المدة.
+public/app.js:4123	أكثر المنشورات تفاعلًا
+public/app.js:4133	لا منشورات بعد
+public/app.js:4134	التفاعل هنا: إعجابات + ردود + إعادة نشر.
+public/app.js:4137	الغرف
+public/app.js:4139	فُتحت آخر 30 يومًا
+public/app.js:4140	استُخدمت فعلًا
+public/app.js:4147	آخر نشاط ${timeAgo(room.last_active_at)}
+public/app.js:4151	لا غرف بعد
+public/app.js:4152	الغرفة «استُخدمت» إذا تجاوز نشاطها دقيقة بعد فتحها.
+public/app.js:4155	تعبئة وسوم المنشورات القديمة
+public/app.js:4156	يعيد قراءة كل المنشورات الحيّة ويسجّل وسومها. آمن أن يعمل أكثر من مرة.
+public/app.js:4158	شغّل التعبئة
+public/app.js:4163	قُرئ ${res.scanned} منشورًا، وأُضيف ${res.inserted} وسمًا
+public/app.js:4179	لا توجد رسائل
+public/app.js:4190	${timeAgo(message.created_at)}${message.read_at ? ' · مقروءة' : ' · جديدة'}
+public/app.js:4196	علّمها مقروءة
+public/app.js:4197	احذف
+public/app.js:4207	تم الحفظ
+public/app.js:4217	لا توجد بلاغات مفتوحة
+public/app.js:4220	حساب محذوف
+public/app.js:4232	${isUser ? 'بلاغ عن حساب' : 'بلاغ عن منشور'} · ${target}${targetHandle}
+public/app.js:4237	السبب: ${report.reason}${report.note ?
+public/app.js:4242	عدد البلاغات على نفس الحساب: ${openCount} مفتوح من ${totalCount}
+public/app.js:4244	بلّغ: ${reporter} · ${timeAgo(report.created_at)}
+public/app.js:4247	تجاهل
+public/app.js:4248	احذف المنشور
+public/app.js:4252	احظر الحساب
+public/app.js:4252	احظر صاحب المنشور
+public/app.js:4264	تم الحفظ
+public/app.js:4273	مدد التوثيق و أسعارها
+public/app.js:4283	السعر بالجنيه
+public/app.js:4284	سعر ${plan.label}
+public/app.js:4295	حفظ
+public/app.js:4302	تم الحفظ
+public/app.js:4319	جارٍ التحميل…
+public/app.js:4324	لا توجد طلبات توثيق.
+public/app.js:4330	طلب جديد
+public/app.js:4332	سارٍ — يتبقى ${item.days_left} يومًا (${item.months} شهر)
+public/app.js:4334	منتهي
+public/app.js:4336	مرفوض
+public/app.js:4337	متوقف
+public/app.js:4344	موافقة (شهر)
+public/app.js:4350	رفض
+public/app.js:4359	تجديد شهر
+public/app.js:4365	إيقاف
+public/app.js:4390	تم
+public/app.js:4400	لا توجد غرف
+public/app.js:4408	${room.host_name} · ${room.live} موجود · ${timeAgo(room.last_active_at)}
+public/app.js:4411	إغلاق الغرفة
+public/app.js:4419	هل تريد إغلاق الغرفة ${code}؟
+public/app.js:4422	الغرفة مغلقة
+public/app.js:4447	غرفة
+public/app.js:4449	جارٍ الاتصال…
+public/app.js:4457	متصل
+public/app.js:4457	جارٍ الاتصال…
+public/app.js:4459	عاد الاتصال بالغرفة.
+public/app.js:4465	أنت المضيف
+public/app.js:4465	متصل
+public/app.js:4470	الميكروفون مغلق. يمكنك السماع والكتابة، وبعد السماح بالميكروفون من إعدادات الموقع ستتمكن من التحدث.
+public/app.js:4477	تسجيل
+public/app.js:4482	جارٍ تسجيل الغرفة الآن — الجميع يرى أن التسجيل جارٍ
+public/app.js:4483	الغرفة تُسجَّل الآن
+public/app.js:4494	جارٍ تسجيل الغرفة الآن — الجميع يرى أن التسجيل جارٍ
+public/app.js:4495	الغرفة تُسجَّل الآن
+public/app.js:4500	إيقاف التسجيل
+public/app.js:4500	تسجيل
+public/app.js:4502	لم يُحفظ أي صوت، فلا يوجد تسجيل. تأكد من فتح الميكروفون ثم أعد المحاولة.
+public/app.js:4505	تم حفظ التسجيل
+public/app.js:4513	${event.detail.name || 'مشارك'} يطلب الميكروفون
+public/app.js:4518	وصل طلبك للمضيف
+public/app.js:4522	رفض المضيف طلب الميكروفون
+public/app.js:4526	وافق المضيف على فتح ميكروفونك
+public/app.js:4532	جارٍ الحفظ… المتبقي ${event.detail.pending}
+public/app.js:4540	وصلت رسالة خاصة
+public/app.js:4544	مضيف
+public/app.js:4544	مضيف شريك
+public/app.js:4544	مستمع
+public/app.js:4545	جاء دورك: ${label}
+public/app.js:4550	تم كتم صوتك بواسطة ${event.detail.by || 'المضيف'}.
+public/app.js:4555	انتهت هذه الغرفة.
+public/app.js:4559	تم طردك من الغرفة.
+public/app.js:4573	غير متصل
+public/app.js:4574	الغرفة ممتلئة. الحد 6 أشخاص.
+public/app.js:4578	جارٍ إعادة الاتصال…
+public/app.js:4579	انقطع الاتصال بالغرفة. جارٍ إعادة المحاولة…
+public/app.js:4583	جارٍ إعادة الاتصال…
+public/app.js:4584	انقطع الاتصال بالغرفة. جارٍ إعادة المحاولة (${event.detail.attempt})…
+public/app.js:4587	غير متصل
+public/app.js:4589	تعذّر إعادة الاتصال بالغرفة. اخرج ثم أعد الدخول بالرمز نفسه.
+public/app.js:4592	تعذّر الاتصال الصوتي بأحد المشاركين. جارٍ إعادة المحاولة…
+public/app.js:4595	تعذّر الاتصال الصوتي بأحد المشاركين. اخرج ثم ادخل مرة أخرى.
+public/app.js:4599	جودة الصوت قد تكون أقل على الشبكات المقيّدة.
+public/app.js:4603	عدد المتحدثين في الغرفة: ${event.detail.value}
+public/app.js:4608	لم تسمح للمتصفح باستخدام الميكروفون. يمكنك السماع والكتابة، وللسماح اضغط رمز القفل في شريط العنوان ثم أعد الدخول.
+public/app.js:4609	لم نجد ميكروفونًا متصلًا بهذا الجهاز. يمكنك السماع والكتابة.
+public/app.js:4610	الميكروفون مستخدم من تطبيق آخر. أغلق التطبيق الذي يستخدمه ثم أعد الدخول.
+public/app.js:4611	متصفحك لا يدعم المكالمات الصوتية. استخدم أحدث إصدار من متصفحك.
+public/app.js:4612	تعذّر تشغيل الميكروفون. يمكنك السماع والكتابة.
+public/app.js:4655	مضيف
+public/app.js:4655	مضيف شريك
+public/app.js:4658	مكتوم بواسطة المضيف
+public/app.js:4659	الميكروفون مغلق
+public/app.js:4660	متحدث
+public/app.js:4665	أنت
+public/app.js:4701	كتم ميكروفون كل المتحدثين
+public/app.js:4701	لا يوجد متحدث آخر مفتوح الآن
+public/app.js:4706	فك الكتم عن كل المكتومين
+public/app.js:4706	لا يوجد مكتوم الآن
+public/app.js:4723	موافقة
+public/app.js:4729	${first.name} يطلب الميكروفون (و ${pending.length - 1} آخر).
+public/app.js:4730	${first.name} يطلب الميكروفون.
+public/app.js:4740	طلبك للميكروفون معلق عند المضيف.
+public/app.js:4746	كتمك المضيف. تقدر تطلب منه فك الكتم.
+public/app.js:4747	الميكروفون مغلق. تقدر تطلب الميكروفون من المضيف.
+public/app.js:4748	طلب الميكروفون
+public/app.js:4761	قلب
+public/app.js:4762	تصفيق
+public/app.js:4763	ضحك
+public/app.js:4764	إعجاب
+public/app.js:4765	شكرًا
+public/app.js:4807	${row ? row.querySelector('.member-name')?.textContent || '' : ''} أرسل ${meta.label}
+public/app.js:4828	سيُكتم ميكروفون كل المتحدثين في الغرفة. هل نكمل؟
+public/app.js:4840	مكتوم بواسطة المضيف
+public/app.js:4840	الميكروفون مغلق
+public/app.js:4840	متحدث
+public/app.js:4860	لا أحد يتحدث
+public/app.js:4860	متحدث واحد
+public/app.js:4860	متحدثان
+public/app.js:4860	متحدثين
+public/app.js:4860	متحدثًا
+public/app.js:4864	لا أحد
+public/app.js:4864	حاضر واحد
+public/app.js:4864	حاضران
+public/app.js:4864	حاضرين
+public/app.js:4864	حاضرًا
+public/app.js:4872	غرفة
+public/app.js:4877	جارٍ الاتصال…
+public/app.js:4883	الميكروفون مغلق
+public/app.js:4883	متحدث
+public/app.js:4940	تم النسخ
+public/app.js:4942	رمز الغرفة:
+public/app.js:4949	إنهاء الغرفة؟ لن يستطيع أحد الدخول بعدها.
+public/app.js:4953	انتهت هذه الغرفة.
+public/app.js:4988	رسالة خاصة…
+public/app.js:4988	رسالة عامة...
+public/app.js:5019	${message.from?.name || '؟'} · ${timeAgo(message.created_at)}
+public/app.js:5034	اختر شخصًا للمحادثة الخاصة.
+public/app.js:5062	فك الكتم
+public/app.js:5062	كتم الميكروفون
+public/app.js:5083	${member.name} سيخرج من الغرفة
+public/app.js:5106	أنشئ قصة جديدة
+public/app.js:5109	قصتك
+public/app.js:5118	قصة ${group.mine ? 'قصتك' : group.user.name}
+public/app.js:5122	أنت
+public/app.js:5174	اختر صورة.
+public/app.js:5176	لم أتمكن من قراءة الصورة.
+public/app.js:5179	الصورة غير صالحة.
+public/app.js:5199	اكتب شيئًا أو اختر صورة
+public/app.js:5207	تم نشر القصة
+public/app.js:5240	قصتك
+public/app.js:5277	${story.views} مشاهدة للقصة
+public/app.js:5278	حذف
+public/app.js:5284	تم حذف القصة
+public/app.js:5367	لا توجد محادثات بعد. اضغط «محادثة جديدة» وأرسل إلى أحدهم.
+public/app.js:5377	🎙️ رسالة صوتية
+public/app.js:5397	جارٍ التحميل…
+public/app.js:5428	جارٍ الإرسال
+public/app.js:5431	تعذّر الإرسال، اضغط لإعادة المحاولة
+public/app.js:5440	قُرئت
+public/app.js:5440	أُرسلت
+public/app.js:5457	صورة في المحادثة
+public/app.js:5479	حُذفت الرسالة
+public/app.js:5493	حذف الرسالة
+public/app.js:5494	حذف الرسالة
+public/app.js:5499	حذف الرسالة؟
+public/app.js:5508	حُذفت الرسالة
+public/app.js:5533	لا توجد رسائل. ابدأ أنت.
+public/app.js:5625	لم تُرسل الرسالة الصوتية: ${error.message}
+public/app.js:5655	إرسال
+public/app.js:5656	حذف
+public/app.js:5661	تسجيل محفوظ لم يُرسل
+public/app.js:5698	اختر صورة.
+public/app.js:5700	لم أتمكن من قراءة الصورة.
+public/app.js:5703	الصورة غير صالحة.
+public/app.js:5722	تعذّر تجهيز الصورة.
+public/app.js:5737	اختر صورة أو فيديو.
+public/app.js:5754	إرسال صورة
+public/app.js:5755	معاينة الصورة
+public/app.js:5756	${Math.max(1, Math.round(out.blob.size / 1024))} كيلوبايت
+public/app.js:5760	أقصى مدة للفيديو 60 ثانية. اقتطعه ثم أعد المحاولة.
+public/app.js:5763	جارٍ تجهيز الفيديو…
+public/app.js:5775	إرسال فيديو
+public/app.js:5779	${fmtClock(dmMedia.durationMs)} · ${Math.max(1, Math.round(shrunk.blob.size / 1024))} كيلوبايت
+public/app.js:5784	تعذّر تجهيز المرفق.
+public/app.js:5811	فشل رفع المرفق.
+public/app.js:5820	فشل رفع المرفق. أعد المحاولة.
+public/app.js:5864	لم يُرسل المرفق: ${error.message}
+public/app.js:5945	لا يوجد أحد بهذا الاسم.
+public/app.js:5999	@${data.username} متاح
+public/app.js:6002	اسم المستخدم غير صالح.
+public/app.js:6005	@${data.username} مستخدم بالفعل — إن كان هذا حسابك فاكتب رمزك، أو اختر اسمًا آخر.
+public/app.js:6083	وصلت مشاركة — جاهزة للنشر
+public/app.js:6130	الإشعارات موقوفة من المتصفح لهذا الموقع. افتحها من أيقونة القفل بجانب العنوان ← الأذونات ← الإشعارات ← سماح، أو من إعدادات Chrome ← إعدادات المواقع ← الإشعارات ← لمتنا ← سماح، ثم اضغط «إعادة المحاولة».
+public/app.js:6137	إعادة المحاولة
+public/app.js:6141	الإشعارات موقوفة من المتصفح — افتحها من إعدادات الموقع.
+public/app.js:6145	تعذّر تشغيل الإشعارات: ${reason}
+public/app.js:6159	المتصفح لا يدعم الإشعارات.
+public/app.js:6168	لم يُعِد الخادم مفتاح الإشعارات (${error?.message || 'خطأ في الشبكة'}).
+public/app.js:6172	مفتاح الإشعارات (VAPID) غير مضبوط على الخادم.
+public/app.js:6181	الاشتراك فشل في المتصفح (${error?.name || 'خطأ'}: ${error?.message || ''}).
+public/app.js:6192	رفض الخادم حفظ الاشتراك (${error?.message || 'خطأ غير معروف'}).
+public/app.js:6198	تم تشغيل الإشعارات
+public/app.js:6201	${error?.name || 'خطأ'}: ${error?.message || ''}
+public/app.js:6215	تم إيقاف الإشعارات
+public/app.js:6217	تعذّر إيقاف الإشعارات.
+public/app.js:6228	غير مدعوم
+public/app.js:6229	هذا المتصفح لا يدعم الإشعارات. جرّب متصفحًا أحدث أو أضف التطبيق إلى الشاشة الرئيسية.
+public/app.js:6234	إعادة المحاولة
+public/app.js:6243	إيقاف
+public/app.js:6243	تشغيل
+public/app.js:6247	الإشعارات مفعّلة على هذا الجهاز. تصلك الردود والمتابعات والرسائل والغرف.
+public/app.js:6248	تصلك تنبيهات الردود و المتابعات و الرسائل حتى لو التطبيق مقفول.
+public/app.js:6309	المنشور غير موجود.
+public/app.js:6336	المتصفح لا يدعم الإشعارات.
+public/app.js:6353	لم يتم اختيار السماح بالإشعارات.
+public/app.js:6355	${error?.name || 'خطأ'}: ${error?.message || ''}
+public/app.js:6358	المتصفح لا يدعم الإشعارات.
+public/app.js:6366	لم يتم اختيار السماح بالإشعارات.
+public/app.js:6368	${error?.name || 'خطأ'}: ${error?.message || ''}
+public/contact.html:6	اتصل بنا — لمتنا
+public/contact.html:16	العودة إلى الموقع
+public/contact.html:17	اتصل بنا
+public/contact.html:19	اكتب لنا ما تريد. نقرأ كل رسالة.
+public/contact.html:20	نحتفظ بنص رسالتك فقط، ولا نحتفظ باسمك ولا ببريدك ولا بعنوانك. إن أردت أن نرد عليك فاكتب وسيلة تواصل داخل الرسالة نفسها.
+public/contact.html:23	رسالتك
+public/contact.html:27	إرسال الرسالة
+public/contact.html:30	الإرسال يحتاج أن تكون مسجّلًا للدخول.
+public/contact.html:30	ادخل من هنا
+public/contact.html:30	ثم عُد إلى هذه الصفحة.
+public/contact.html:33	شروط الاستخدام
+public/contact.html:34	قواعد النشر
+public/contact.html:35	من نحن
+public/contact.html:36	اتصل بنا
+public/contact.html:37	الخصوصية
+public/contact.html:38	لمتنا - مساحتك الحرة
+public/contact.html:7	اكتب رسالة إلى إدارة لمتنا.
+public/contact.html:25	اكتب رسالتك هنا…
+public/contact.js:34	الرسالة قصيرة جدًا. اكتب 10 أحرف على الأقل.
+public/contact.js:35	الرسالة أطول من الحد المسموح (2000 حرف).
+public/contact.js:37	جارٍ الإرسال…
+public/contact.js:47	تعذّر الإرسال. أعد المحاولة بعد قليل.
+public/contact.js:52	وصلت رسالتك. شكرًا لك.
+public/contact.js:55	تعذّر الإرسال. تأكد من الاتصال ثم أعد المحاولة.
+public/index.html:6	لمتنا - مساحتك الحرة
+public/index.html:33	هل تريد أن تصلك التنبيهات على هذا الجهاز؟
+public/index.html:35	تشغيل الإشعارات
+public/index.html:36	لاحقًا
+public/index.html:45	لمتنا - مساحتك الحرة
+public/index.html:52	لمتنا
+public/index.html:53	لمتنا - مساحتك الحرة
+public/index.html:56	اسم المستخدم
+public/index.html:62	اسمك الظاهر (إن كانت أول مرة)
+public/index.html:67	رمزك
+public/index.html:71	أول مرة تدخل؟ اختر اسم مستخدم فريدًا واسمك الظاهر ورمزًا. اسم المستخدم والرمز هما حسابك، فاحفظهما.
+public/index.html:72	دخول
+public/index.html:120	التنبيهات
+public/index.html:126	لك
+public/index.html:127	متابَعون
+public/index.html:132	ارسله في رسالة خاصة
+public/index.html:133	مسح
+public/index.html:147	صورة
+public/index.html:148	فيديو
+public/index.html:149	تسجيل صوتي
+public/index.html:150	+ سلسلة
+public/index.html:153	نشر
+public/index.html:159	جارٍ تجهيز الفيديو…
+public/index.html:163	إزالة الفيديو
+public/index.html:169	إزالة التسجيل
+public/index.html:173	إزالة الصورة
+public/index.html:177	الأقدم أولًا
+public/index.html:183	الأخبار
+public/index.html:184	تحديث
+public/index.html:192	الغرف الصوتية
+public/index.html:193	أنشئ غرفة، وأرسل رمزها إلى من تريد، ثم تحدثوا.
+public/index.html:197	خاصة
+public/index.html:198	عامة
+public/index.html:200	+ إنشاء غرفة
+public/index.html:202	الخاصة: يدخلها من معه الرمز فقط. العامة: تظهر لمتابعي منشئها في الخط الزمني.
+public/index.html:205	انضمام
+public/index.html:209	غرفي
+public/index.html:210	الغرف التي أنشأتها أو دخلتها و ما زالت مفتوحة. لا توجد قائمة عامة — الدخول بالرمز فقط.
+public/index.html:217	→ رجوع
+public/index.html:226	الرسائل
+public/index.html:227	محادثة جديدة
+public/index.html:233	→ رجوع
+public/index.html:247	إرسال
+public/index.html:258	تغيير الغلاف
+public/index.html:264	تعديل الملف الشخصي
+public/index.html:273	المنشورات
+public/index.html:274	الردود
+public/index.html:275	الوسائط
+public/index.html:276	الإعجابات
+public/index.html:283	تعديل الملف الشخصي
+public/index.html:284	إغلاق
+public/index.html:288	الاسم
+public/index.html:292	اسم المستخدم
+public/index.html:296	نبذة
+public/index.html:299	حفظ
+public/index.html:304	الإعدادات
+public/index.html:307	المظهر
+public/index.html:310	حسب النظام
+public/index.html:311	فاتح
+public/index.html:312	داكن
+public/index.html:314	يُحفظ اختيارك في هذا الجهاز وحده.
+public/index.html:318	التوثيق
+public/index.html:319	موثّق
+public/index.html:321	جارٍ التحميل…
+public/index.html:323	المدة
+public/index.html:327	اطلب التوثيق
+public/index.html:328	جدّد
+public/index.html:334	منشوراتي
+public/index.html:335	عرض
+public/index.html:342	المحفوظات
+public/index.html:343	عرض
+public/index.html:350	المحجوبون
+public/index.html:351	عرض
+public/index.html:358	تسجيلاتي
+public/index.html:361	تسجيلات الغرف التي سجّلتها. يمكنك سماعها في أي وقت دون فتح الغرفة.
+public/index.html:367	رابط الدعوة
+public/index.html:370	كل من يسجّل من هذا الرابط يُحتسب أنه جاء عن طريقك.
+public/index.html:373	نسخ
+public/index.html:374	مشاركة
+public/index.html:376	عرض المنضمين
+public/index.html:382	إشعارات على الهاتف
+public/index.html:383	تشغيل
+public/index.html:385	تصلك تنبيهات الردود والمتابعات والرسائل حتى لو كان التطبيق مغلقًا.
+public/index.html:389	الناس
+public/index.html:395	حذف الحساب
+public/index.html:396	هذا يحذف حسابك ومنشوراتك نهائيًا. لا رجعة بعد التأكيد.
+public/index.html:397	حذف حسابي
+public/index.html:400	خروج
+public/index.html:406	رجوع
+public/index.html:414	متابعة
+public/index.html:415	رسالة
+public/index.html:425	المنشورات
+public/index.html:426	الردود
+public/index.html:427	الوسائط
+public/index.html:428	الإعجابات
+public/index.html:438	المستخدمون
+public/index.html:439	الإحصاءات
+public/index.html:440	المنشورات
+public/index.html:441	البلاغات
+public/index.html:442	الغرف
+public/index.html:443	التوثيق
+public/index.html:444	الرسائل
+public/index.html:445	الأخبار
+public/index.html:460	الأخبار
+public/index.html:464	الغرف
+public/index.html:468	الرسائل
+public/index.html:472	ملفي
+public/index.html:476	الإدارة
+public/index.html:483	غرفة
+public/index.html:489	متحدث
+public/index.html:491	خروج
+public/index.html:497	من نحن
+public/index.html:498	شروط الاستخدام
+public/index.html:499	قواعد النشر
+public/index.html:500	الخصوصية
+public/index.html:501	اتصل بنا
+public/index.html:504	لمتنا - مساحتك الحرة
+public/index.html:511	مغادرة
+public/index.html:512	إنهاء الغرفة
+public/index.html:517	غرفة
+public/index.html:520	جارٍ الاتصال…
+public/index.html:525	الغرفة تُسجَّل الآن
+public/index.html:529	موافقة
+public/index.html:530	رفض
+public/index.html:533	تسجيلات الغرفة
+public/index.html:538	الموجودون
+public/index.html:539	كتم الجميع
+public/index.html:540	إلغاء كتم الجميع
+public/index.html:546	عام
+public/index.html:547	خاص
+public/index.html:553	إرسال
+public/index.html:559	الميكروفون مفتوح
+public/index.html:562	رفع يد
+public/index.html:565	تسجيل
+public/index.html:568	رأيكشن
+public/index.html:571	الشات
+public/index.html:585	خيارات
+public/index.html:586	تعيين مضيف شريك
+public/index.html:587	إرجاع إلى مستمع
+public/index.html:588	كتم الميكروفون
+public/index.html:589	طرد
+public/index.html:590	إلغاء
+public/index.html:599	قصة جديدة
+public/index.html:610	صورة من الجهاز
+public/index.html:614	نشر القصة
+public/index.html:615	إلغاء
+public/index.html:637	محادثة جديدة
+public/index.html:640	إلغاء
+public/index.html:647	خيارات المنشور
+public/index.html:648	نسخ الرابط
+public/index.html:649	انشرها في قصتك
+public/index.html:650	حفظ
+public/index.html:651	بلاغ
+public/index.html:652	بلاغ عن الحساب
+public/index.html:653	تعديل المنشور
+public/index.html:654	حذف
+public/index.html:655	إلغاء
+public/index.html:661	تعديل المنشور
+public/index.html:667	حفظ التعديل
+public/index.html:668	إلغاء
+public/index.html:674	تسجيل صوتي
+public/index.html:675	أقصى مدة 3 دقائق. يُحفظ التسجيل على جهازك حتى ترسله.
+public/index.html:679	ابدأ التسجيل
+public/index.html:686	إعادة التسجيل
+public/index.html:687	استخدام التسجيل
+public/index.html:688	إلغاء
+public/index.html:695	إرفاق
+public/index.html:700	جارٍ الرفع…
+public/index.html:702	إرسال
+public/index.html:703	إلغاء
+public/index.html:715	إغلاق
+public/index.html:7	لمتنا - مساحتك الحرة
+public/index.html:9	لمتنا - مساحتك الحرة
+public/index.html:10	لمتنا - مساحتك الحرة
+public/index.html:11	لمتنا - مساحتك الحرة
+public/index.html:18	لمتنا - مساحتك الحرة
+public/index.html:19	لمتنا - مساحتك الحرة
+public/index.html:23	لمتنا
+public/index.html:58	@اسمك_المميز
+public/index.html:64	اكتب اسمك
+public/index.html:69	6 حروف أو أرقام على الأقل
+public/index.html:83	بحث
+public/index.html:83	بحث
+public/index.html:86	التنبيهات
+public/index.html:86	التنبيهات
+public/index.html:96	تحديث الخط الزمني
+public/index.html:96	تحديث
+public/index.html:99	العودة إلى أعلى الخط الزمني
+public/index.html:99	إلى الأعلى
+public/index.html:114	ابحث عن منشور أو شخص…
+public/index.html:125	الخط الزمني
+public/index.html:136	القصة
+public/index.html:137	غرف مباشرة
+public/index.html:142	ما الذي يحدث؟
+public/index.html:147	صورة من الجهاز
+public/index.html:148	فيديو حتى 60 ثانية
+public/index.html:149	تسجيل صوتي حتى 3 دقائق
+public/index.html:150	أضف منشور للتسلسل
+public/index.html:186	أقسام الأخبار
+public/index.html:195	اسم الغرفة (اختياري)
+public/index.html:196	نوع الغرفة
+public/index.html:204	رمز الغرفة
+public/index.html:239	إرفاق صورة أو فيديو
+public/index.html:239	إرفاق صورة أو فيديو
+public/index.html:243	رسالة صوتية
+public/index.html:243	رسالة صوتية
+public/index.html:246	اكتب رسالة…
+public/index.html:257	غلاف الملف الشخصي
+public/index.html:262	تغيير الصورة
+public/index.html:297	أضف نبذة
+public/index.html:372	جارٍ التحميل…
+public/index.html:390	ابحث عن شخص
+public/index.html:452	التنقل
+public/index.html:453	الخط الزمني
+public/index.html:480	الرجوع إلى الغرفة
+public/index.html:496	روابط الموقع
+public/index.html:502	إلى الأعلى
+public/index.html:502	إلى الأعلى
+public/index.html:513	تصغير الغرفة إلى شريط
+public/index.html:513	تصغير الغرفة
+public/index.html:518	نسخ رمز الغرفة
+public/index.html:552	رسالة عامة…
+public/index.html:574	الرأيكشنات
+public/index.html:575	قلب
+public/index.html:576	تصفيق
+public/index.html:577	ضحك
+public/index.html:578	إعجاب
+public/index.html:579	شكرًا
+public/index.html:601	لون الخلفية
+public/index.html:602	خلفية كهرماني
+public/index.html:603	خلفية أزرق
+public/index.html:604	خلفية أخضر
+public/index.html:605	خلفية وردية
+public/index.html:606	خلفية غامق
+public/index.html:608	اكتب شيئًا…
+public/index.html:625	إغلاق
+public/index.html:629	القصة السابقة
+public/index.html:630	القصة التالية
+public/index.html:638	ابحث باسم شخص
+public/index.html:662	نص المنشور
+public/index.html:708	إغلاق الصورة
+public/index.html:709	صورة مكبرة
+public/ios-notice.js:59	على الآيفون لا تعمل الإشعارات من داخل سفاري. أضف لمتنا إلى الشاشة الرئيسية: اضغط زر المشاركة، ثم «إضافة إلى الشاشة الرئيسية»، وافتحها من الأيقونة، وفعّل الإشعارات من الداخل.
+public/ios-notice.js:66	حسنًا
+public/manifest.json:0	لمتنا - مساحتك الحرة
+public/manifest.json:0	لمتنا
+public/manifest.json:0	لمتنا - مساحتك الحرة
+public/privacy.html:6	الخصوصية — لمتنا
+public/privacy.html:24	العودة إلى الموقع
+public/privacy.html:25	الخصوصية في لمتنا
+public/privacy.html:26	توضّح هذه الصفحة، بعبارة واضحة، ما نحتفظ به عنك وما لا نحتفظ به إطلاقًا.
+public/privacy.html:28	ما نحتفظ به
+public/privacy.html:30	حسابك:
+public/privacy.html:30	اسم المستخدم، والاسم الظاهر، ورمز الدخول الخاص بك محفوظًا بصيغة مشفّرة لا كنص صريح.
+public/privacy.html:31	ما تكتبه:
+public/privacy.html:31	المنشورات، والردود، والرسائل الخاصة، والقصص، والصور ومقاطع الفيديو التي ترفعها.
+public/privacy.html:32	تفاعلك:
+public/privacy.html:32	إعجاباتك، والمحفوظات، ومتابعاتك، والبلاغات التي ترسلها، والتنبيهات التي تصلك.
+public/privacy.html:33	التوقيت:
+public/privacy.html:33	وقت كل عنصر من هذه العناصر، مثل وقت نشر المنشور، لضبط الترتيب.
+public/privacy.html:36	ما لا نحتفظ به إطلاقًا
+public/privacy.html:38	عنوان الشبكة الخاص بك.
+public/privacy.html:39	نوع الجهاز أو المتصفح، أو أي بصمة تعريف للجهاز.
+public/privacy.html:40	موقعك الجغرافي أو أي بيانات مكانية.
+public/privacy.html:41	الموقع الذي جئت منه.
+public/privacy.html:42	أي أداة تحليل أو تتبّع، أو أي بكسل إعلاني.
+public/privacy.html:44	لا يُحمَّل أي سكربت أو خط أو صورة من خادم خارجي. كل شيء يأتي من لمتنا وحدها.
+public/privacy.html:46	الغرف الصوتية
+public/privacy.html:47	الصوت في الغرف يمرّ مباشرة بين المتصفحات عندما يسمح الطريق بينها، وقد يمرّ عبر خوادم كلاودفلير التي نستخدمها لخدمة الصوت (خدمة الصوت الوسيطة أو خدمة تجميع الصوت) عندما لا يعمل الاتصال المباشر. لا يُسجَّل الصوت تلقائيًا ولا في الخفاء.
+public/privacy.html:48	التسجيل اختياري، ويبدأه مضيف الغرفة وحده. عندما يكون التسجيل جاريًا يظهر شريط ظاهر لكل من في الغرفة، فلا يُسجَّل صوت أحد دون علمه. يُحفظ التسجيل في مخزن ملفات كلاودفلير، ولا يصل إليه إلا المضيف الذي سجّله، ويمكنه حذفه في أي وقت.
+public/privacy.html:49	الذي يُحفظ من الغرف بغير التسجيل هو ما تكتبه فقط: نص الرسائل، واسم الغرفة، ورمزها، ووقت آخر نشاط.
+public/privacy.html:51	ملفات تعريف الارتباط
+public/privacy.html:52	ملف واحد فقط: ملف الجلسة الذي يبقيك داخل حسابك. لا تُضاف إليه أي بيانات تتبّع، وينتهي عند تسجيل الخروج أو عند انتهاء مدة الجلسة.
+public/privacy.html:54	ملاحظة واحدة ينبغي معرفتها
+public/privacy.html:55	إذا احتوى منشورك على رابط فيديو من يوتيوب أو فيميو أو ديلي موشن أو تيك توك أو فيسبوك، فإن مشغّل الفيديو يظهر داخل المنشور، وعندها يعلم خادم تلك الخدمة أن أحدًا فتح هذه الصفحة. فإن لم ترغب في ذلك، فلا تُدرج روابط الفيديو هذه.
+public/privacy.html:57	أين تُحفظ البيانات
+public/privacy.html:58	تُحفظ البيانات لدى كلاودفلير، في قاعدة البيانات، ويُحفظ الفيديو في مخزن الملفات. والوصول إليها مقصور على الموقع نفسه، ولا تحصل أي جهة ثالثة على نسخة منها.
+public/privacy.html:60	حذف حسابك
+public/privacy.html:61	إذا رغبت في حذف حسابك وكل ما فيه، فاطلب ذلك من صاحب الموقع وهو يتولّى الحذف.
+public/privacy.html:62	لمتنا - مساحتك الحرة
+public/privacy.html:7	ما تحتفظ به لمتنا عنك، وما لا تحتفظ به.
+public/room-client.js:357	انتهت هذه الغرفة.
+public/room-client.js:859	التسجيل للمضيف وحده.
+public/room-client.js:861	هذا المتصفح لا يدعم تسجيل الصوت.
+public/room-client.js:864	هذا المتصفح لا يدعم تسجيل الصوت.
+public/room-client.js:879	التسجيل يحتاج ميكروفونًا. اسمح للمتصفح باستخدام الميكروفون من إعدادات الموقع، ثم أعد المحاولة.
+public/room-client.js:883	أنت مكتوم ولا يوجد مشارك آخر، فلا يوجد صوت للتسجيل. افتح الميكروفون أولًا.
+public/room-client.js:885	لا يوجد صوت في الغرفة الآن. افتح الميكروفون أو انتظر انضمام مشارك، ثم ابدأ التسجيل.
+public/room-client.js:901	لم يستطع المتصفح تشغيل الصوت. اضغط زر التسجيل مرة أخرى.
+public/room-client.js:911	تعذّر بدء التسجيل.
+public/room-client.js:940	تعذّر تشغيل المسجل في هذا المتصفح.
+public/room-client.js:959	تعذّر التسجيل، فأُوقف.
+public/room-client.js:969	لم يصل أي صوت من الميكروفون، فأُلغي التسجيل ولم يُحفظ شيء.
+public/room-client.js:1347	المتصفح غير مسموح له باستخدام الميكروفون.
+public/room-client.js:1352	كتمك المضيف. اطلب منه فك الكتم.
+public/rules.html:6	قواعد النشر — لمتنا
+public/rules.html:16	العودة إلى الموقع
+public/rules.html:17	قواعد النشر
+public/rules.html:19	قواعد بسيطة تحفظ المكان مريحًا للجميع. من خالفها قد يُزال ما نشره، وقد يُعلَّق حسابه.
+public/rules.html:21	ما هو مسموح
+public/rules.html:23	الكلام العادي: يومك، أفكارك، طرائفك، صورك، وأخبارك التي تخصك.
+public/rules.html:24	الرأي الشخصي في الأمور العامة، مكتوبًا بأدب.
+public/rules.html:25	السؤال والاستفسار، والنقاش الهادئ مع من يخالفك.
+public/rules.html:26	مشاركة روابط ومقاطع لا تخالف هذه القواعد.
+public/rules.html:29	ما يُزال
+public/rules.html:31	التحريض على العنف أو الدعوة إليه.
+public/rules.html:32	التهديد، والمضايقة، والإيذاء المتعمد لأي شخص.
+public/rules.html:33	انتحال شخصية شخص آخر أو انتساب كاذب إليه.
+public/rules.html:34	الرسائل المتكررة الدعائية أو المحتوى المكرر بقصد الإزعاج.
+public/rules.html:35	المحتوى المخالف للقانون.
+public/rules.html:36	نشر معلومات خاصة بشخص آخر دون إذنه: عنوانه، رقمه، صوره، أو ما يكشف مكانه.
+public/rules.html:37	المحتوى الجنسي الصريح.
+public/rules.html:38	خطاب الكراهية ضد أي جماعة.
+public/rules.html:41	كيف تُبلّغ
+public/rules.html:42	في كل منشور زر «بلاغ»، وفي كل حساب زر «بلاغ عن الحساب». اختر السبب وأرسله، وتصل البلاغات إلى إدارة الموقع للمراجعة. لا يعرف صاحب المنشور ولا صاحب الحساب من بلّغ عنه.
+public/rules.html:44	ما يحدث بعد البلاغ
+public/rules.html:45	تراجع الإدارة البلاغ. قد تُبقي المنشور، وقد تزيله، وقد تعلّق حساب صاحبه أو تغلقه إذا تكرر منه ما يخالف القواعد.
+public/rules.html:47	ملاحظة
+public/rules.html:48	هذه القواعد تُطبَّق على المنشورات والتعليقات والرسائل والغرف الصوتية وصور الحساب.
+public/rules.html:51	شروط الاستخدام
+public/rules.html:52	قواعد النشر
+public/rules.html:53	من نحن
+public/rules.html:54	اتصل بنا
+public/rules.html:55	الخصوصية
+public/rules.html:56	لمتنا - مساحتك الحرة
+public/rules.html:7	قواعد النشر في لمتنا: ما هو مسموح وما يُزال وكيف تُبلّغ.
+public/sw.js:99	لمتنا
+public/sw.js:100	لديك جديد في لمتنا
+public/terms.html:6	شروط الاستخدام — لمتنا
+public/terms.html:16	العودة إلى الموقع
+public/terms.html:17	شروط الاستخدام
+public/terms.html:19	هذه شروط استخدام «لمتنا». اقرأها مرة واحدة، فهي قصيرة وواضحة.
+public/terms.html:21	ما هذه الخدمة
+public/terms.html:22	«لمتنا» مساحة للحديث بين العائلة والأصدقاء: خط زمني تنشر فيه ما تشاء، وغرف صوتية، ورسائل خاصة. الخدمة مجانية، وتُقدَّم كما هي.
+public/terms.html:24	حسابك ورمزك
+public/terms.html:26	حسابك هو اسم المستخدم الذي تختاره والرمز الذي تكتبه. لا شيء غيرهما.
+public/terms.html:27	الرمز سري، ولا يمكن استعادته: لا نرسل رمزًا على بريد أو هاتف، ولا يوجد مسار لاستعادة الحساب أو إعادة تعيين الرمز.
+public/terms.html:28	من فقد رمزه فقد حسابه، وهذا مسؤوليته هو، لا مسؤوليتنا.
+public/terms.html:29	احفظ رمزك في مكان آمن، ولا تشاركه مع أحد.
+public/terms.html:32	الحساب شخصي
+public/terms.html:33	الحساب لك وحدك. كل ما يُنشر من حسابك يُنسب إليك، فاحفظ رمزك ولا تدع غيرك يستخدم حسابك.
+public/terms.html:35	ملكية ما تنشره
+public/terms.html:36	ما تنشره يبقى لك. بنشرك على «لمتنا» تمنحنا إذنًا بعرضه داخل الموقع وتوزيعه فيه، بالقدر اللازم لتشغيل الخدمة فقط: إظهاره في الخط الزمني، وفي صفحته، وفي البحث، وفي مشاركات الآخرين عنه داخل الموقع. هذا الإذن لا يمنحنا حق بيعه ولا نشره خارج الموقع.
+public/terms.html:37	إذا حذفت منشورك اختفى من الموقع. ونحتفظ بحق إزالة أي محتوى يخالف
+public/terms.html:37	قواعد النشر
+public/terms.html:39	ما لا يجوز
+public/terms.html:40	لا تنشر ما يخالف
+public/terms.html:40	قواعد النشر
+public/terms.html:40	: التحريض على العنف، والتهديد والمضايقة، وانتحال شخصية غيرك، والرسائل المتكررة الدعائية، والمحتوى المخالف للقانون، ونشر معلومات خاصة بشخص آخر.
+public/terms.html:42	إزالة المحتوى وتعليق الحساب
+public/terms.html:43	لإدارة الموقع أن تزيل منشورًا أو تعليقًا، وأن تعلّق حسابًا أو تغلقه، إذا خالف هذه الشروط أو قواعد النشر. قد يحدث ذلك دون إشعار مسبق، وليس للمخالف حق في استرجاع المحتوى أو الحساب.
+public/terms.html:45	تغيّر الخدمة
+public/terms.html:46	قد تتغير الخدمة أو بعض ملامحها، وقد تتوقف مؤقتًا أو نهائيًا. سنحاول أن يكون التغيير واضحًا، لكن لا نضمن استمرار أي ملمح بعينه.
+public/terms.html:48	بلا ضمانات
+public/terms.html:49	تُقدَّم الخدمة كما هي، دون ضمان أن تعمل بلا انقطاع أو بلا أخطاء. احتفظ بنسخة من أي شيء لا تريد فقدانه.
+public/terms.html:51	الخصوصية
+public/terms.html:52	ما نحتفظ به وما لا نحتفظ به موضّح في
+public/terms.html:52	صفحة الخصوصية
+public/terms.html:55	شروط الاستخدام
+public/terms.html:56	قواعد النشر
+public/terms.html:57	من نحن
+public/terms.html:58	اتصل بنا
+public/terms.html:59	الخصوصية
+public/terms.html:60	لمتنا - مساحتك الحرة
+public/terms.html:7	شروط استخدام موقع لمتنا: الحساب والرمز، وملكية ما تنشره، وإزالة المحتوى.
+src/api.js:83	يجب تسجيل الدخول أولًا.
+src/api.js:84	الحساب موقوف نهائيًا.
+src/api.js:91	الحساب موقوف مؤقتًا. لا يمكنك النشر الآن.
+src/api.js:98	هذا إجراء إداري.
+src/api.js:145	تعذّر إنشاء رابط دعوة الآن.
+src/api.js:194	محاولات دخول كثيرة. انتظر 10 دقائق.
+src/api.js:201	اكتب اسم المستخدم.
+src/api.js:220	محاولات كثيرة على هذا الحساب.
+src/api.js:221	تم حذف هذا الحساب.
+src/api.js:222	الحساب موقوف نهائيًا.
+src/api.js:224	اسم المستخدم أو الرمز غير صحيح.
+src/api.js:245	اسم المستخدم هذا مستخدم بالفعل. جرّب اسمًا آخر.
+src/api.js:359	هذا الاسم مستخدم بالفعل.
+src/api.js:368	اسم المستخدم هذا مستخدم بالفعل. جرّب اسمًا آخر.
+src/api.js:374	أقصى طول للنبذة ${BIO_MAX} حرف.
+src/api.js:378	لا يوجد ما يمكن تعديله.
+src/api.js:401	تغييرات صورة كثيرة.
+src/api.js:406	يجب أن تكون الصورة data URL بصيغة base64.
+src/api.js:408	الصيغ المسموحة: PNG أو JPEG أو WebP أو GIF.
+src/api.js:415	أقصى حجم للصورة 200 كيلوبايت.
+src/api.js:492	تغييرات غلاف كثيرة.
+src/api.js:497	يجب أن تكون الصورة data URL بصيغة base64.
+src/api.js:499	الصيغ المسموحة: JPEG أو PNG أو WebP.
+src/api.js:505	أقصى حجم لصورة الغلاف 500 كيلوبايت.
+src/api.js:521	لا يوجد غلاف.
+src/api.js:764	الوسم غير صالح.
+src/api.js:855	نشر كثير في وقت قصير.
+src/api.js:867	المنشور الأصلي غير موجود.
+src/api.js:875	أقصى طول للتسلسل ${THREAD_MAX} منشور.
+src/api.js:885	المنشور الذي تقتبسه غير موجود.
+src/api.js:909	إعادة نشر كثير في وقت قصير.
+src/api.js:915	المنشور غير موجود.
+src/api.js:916	لا يمكنك إعادة نشر منشور معاد نشره.
+src/api.js:917	هذا منشورك أصلًا.
+src/api.js:950	المنشور غير موجود.
+src/api.js:975	المنشور غير موجود.
+src/api.js:976	يمكنك إضافة صورة واحدة إلى منشورك فقط.
+src/api.js:981	الصورة غير مقروءة. استخدم JPG أو PNG.
+src/api.js:986	الصورة كبيرة. أقصى حجم ${mb} ميجابايت — جرّب صورة أصغر.
+src/api.js:1006	لا توجد صورة.
+src/api.js:1026	المنشور غير موجود.
+src/api.js:1027	يمكنك إضافة فيديو إلى منشورك فقط.
+src/api.js:1031	أقصى مدة للفيديو 60 ثانية. اقتطعه وجرّب مرة أخرى.
+src/api.js:1036	الفيديو غير مقروء. جرّب ملف MP4.
+src/api.js:1040	الفيديو فارغ.
+src/api.js:1043	حجم الفيديو أكبر من ${mb} ميجابايت. جرّب فيديو أقصر.
+src/api.js:1077	الرد غير موجود.
+src/api.js:1077	المنشور غير موجود.
+src/api.js:1079	يمكنك إضافة صوت إلى ما كتبته أنت فقط.
+src/api.js:1084	أقصى مدة للصوت 3 دقائق. جرّب تسجيلًا أقصر.
+src/api.js:1088	الصوت غير مقروء. جرّب التسجيل مرة أخرى.
+src/api.js:1091	التسجيل فارغ.
+src/api.js:1093	حجم التسجيل أكبر من المسموح. جرّب تسجيلًا أقصر.
+src/api.js:1135	الرسالة غير موجودة.
+src/api.js:1137	يمكنك إضافة صوت إلى رسائلك أنت فقط.
+src/api.js:1142	أقصى مدة للرسالة الصوتية 3 دقائق.
+src/api.js:1146	الصوت غير مقروء. جرّب التسجيل مرة أخرى.
+src/api.js:1149	التسجيل فارغ.
+src/api.js:1151	حجم التسجيل أكبر من المسموح.
+src/api.js:1189	الرسالة غير موجودة.
+src/api.js:1191	يمكنك إضافة مرفق إلى رسائلك أنت فقط.
+src/api.js:1194	نوع المرفق غير مدعوم.
+src/api.js:1198	الصيغة غير مدعومة. اختر صورة JPG أو PNG.
+src/api.js:1199	الصيغة غير مدعومة. اختر فيديو MP4.
+src/api.js:1202	الملف فارغ.
+src/api.js:1208	حجم الصورة أكبر من المسموح (6 ميجابايت).
+src/api.js:1208	حجم الفيديو أكبر من المسموح (25 ميجابايت).
+src/api.js:1215	أقصى مدة للفيديو 60 ثانية. اختر مقطعًا أقصر.
+src/api.js:1259	لا يوجد مرفق.
+src/api.js:1261	هذه المحادثة ليست لك.
+src/api.js:1265	لا يوجد مرفق.
+src/api.js:1289	الرسالة غير موجودة.
+src/api.js:1291	يمكنك حذف رسائلك أنت فقط.
+src/api.js:1319	لا توجد رسالة صوتية.
+src/api.js:1321	هذه المحادثة ليست لك.
+src/api.js:1325	لا توجد رسالة صوتية.
+src/api.js:1354	لا يوجد تسجيل.
+src/api.js:1358	لا يوجد تسجيل.
+src/api.js:1385	لا يوجد فيديو.
+src/api.js:1389	لا يوجد فيديو.
+src/api.js:1417	المنشور غير موجود.
+src/api.js:1418	لا يمكنك حذف منشور صاحب الموقع.
+src/api.js:1420	هذا ليس منشورك.
+src/api.js:1429	تعديل كثير في وقت قصير.
+src/api.js:1439	المنشور غير موجود.
+src/api.js:1443	لا يمكنك تعديل منشور ليس لك.
+src/api.js:1444	إعادة النشر لا تُعدَّل. احذفها و أعد النشر.
+src/api.js:1473	تفاعل كثير في وقت قصير.
+src/api.js:1477	المنشور غير موجود.
+src/api.js:1534	ردود كثيرة في وقت قصير.
+src/api.js:1541	المنشور غير موجود.
+src/api.js:1583	المنشور غير موجود.
+src/api.js:1624	لا يمكنك حجب نفسك.
+src/api.js:1628	المستخدم غير موجود.
+src/api.js:1629	لا يمكنك حجب صاحب الموقع.
+src/api.js:1665	بلاغات كثيرة.
+src/api.js:1667	أخرى
+src/api.js:1675	المنشور غير موجود.
+src/api.js:1676	لا يمكنك الإبلاغ عن منشور صاحب الموقع.
+src/api.js:1682	لقد أبلغت عن هذا المنشور من قبل.
+src/api.js:1696	بلاغات كثيرة.
+src/api.js:1698	أخرى
+src/api.js:1704	هذا الحساب غير موجود.
+src/api.js:1705	لا يمكنك الإبلاغ عن حسابك.
+src/api.js:1706	لا يمكنك الإبلاغ عن صاحب الموقع.
+src/api.js:1713	لقد أبلغت عن هذا الحساب من قبل.
+src/api.js:1727	لا يمكن حذف حساب صاحب الموقع من التطبيق.
+src/api.js:1730	هذا حساب المنصة الرسمي، لا يمكن حذفه.
+src/api.js:1736	الرمز غير صحيح. لم يُحذف الحساب.
+src/api.js:1744	حساب محذوف
+src/api.js:1753	رسالة من حساب محذوف
+src/api.js:1821	هذه المدة غير موجودة.
+src/api.js:1828	السعر ليس رقمًا.
+src/api.js:1884	هذه المدة غير متاحة.
+src/api.js:1894	التوثيق سارٍ لديك بالفعل.
+src/api.js:1894	طلبك في انتظار موافقة الإدارة.
+src/api.js:1929	الطلب غير موجود.
+src/api.js:1975	إجراء غير معروف.
+src/api.js:1984	المنشور غير موجود.
+src/api.js:2020	معاينات كثيرة في وقت قصير.
+src/api.js:2026	الرابط غير صالح.
+src/api.js:2029	الرابط غير صالح.
+src/api.js:2060	لمتنا
+src/api.js:2128	نوع الحدث غير معروف.
+src/api.js:2148	المنشور غير موجود.
+src/api.js:2150	هذه الإحصائيات لصاحب المنشور فقط.
+src/api.js:2217	فحوصات كثيرة. انتظر قليلًا.
+src/api.js:2233	لا يمكنك متابعة نفسك.
+src/api.js:2235	الحساب غير موجود.
+src/api.js:2238	محاولات كثيرة. أعد المحاولة بعد قليل.
+src/api.js:2280	الحساب غير موجود.
+src/api.js:2422	رمز الغرفة من 4 إلى 12 حرفًا إنجليزيًا أو رقمًا.
+src/api.js:2429	غرف كثيرة في وقت قصير.
+src/api.js:2431	غرفة بدون اسم
+src/api.js:2437	هذا الرمز مستخدم، جرّب رمزًا آخر.
+src/api.js:2482	انتهت هذه الغرفة.
+src/api.js:2521	الغرفة غير موجودة.
+src/api.js:2524	المضيف وحده يستطيع إنهاء الغرفة.
+src/api.js:2590	الغرفة غير موجودة.
+src/api.js:2591	التسجيل للمضيف وحده.
+src/api.js:2626	التسجيل غير موجود.
+src/api.js:2627	التسجيل للمضيف وحده.
+src/api.js:2639	الحدث مطلوب.
+src/api.js:2652	تسجيلات كثيرة في وقت قصير.
+src/api.js:2654	الغرفة مغلقة.
+src/api.js:2683	التسجيل غير موجود.
+src/api.js:2684	التسجيل للمضيف وحده.
+src/api.js:2685	انتهى التسجيل.
+src/api.js:2686	التسجيل وصل الحد الأقصى للحجم.
+src/api.js:2690	الجزء فارغ.
+src/api.js:2691	الجزء أكبر من المسموح.
+src/api.js:2725	التسجيل غير موجود.
+src/api.js:2726	التسجيل للمضيف وحده.
+src/api.js:2770	التسجيل غير موجود.
+src/api.js:2772	التسجيل فارغ.
+src/api.js:2773	التسجيل للمضيف وحده.
+src/api.js:2781	التسجيل فارغ.
+src/api.js:2832	التسجيل غير موجود.
+src/api.js:2833	التسجيل للمضيف وحده.
+src/api.js:2860	الغرفة غير موجودة.
+src/api.js:2908	طلبات كثيرة. جرّب بعد قليل.
+src/api.js:2949	طلبات كثيرة.
+src/api.js:2994	خدمة الصوت الوسيطة غير مضبوطة.
+src/api.js:3009	تعذّر الاتصال بخدمة الصوت: ${text.slice(0, 200)}
+src/api.js:3016	طلبات كثيرة. جرّب بعد قليل.
+src/api.js:3019	تعذّر إنشاء جلسة صوت.
+src/api.js:3039	طلبات كثيرة. جرّب بعد قليل.
+src/api.js:3042	جلسة غير صالحة.
+src/api.js:3044	لا توجد مسارات.
+src/api.js:3079	طلبات كثيرة. جرّب بعد قليل.
+src/api.js:3083	جلسة غير صالحة.
+src/api.js:3095	الرسالة قصيرة جدًا. اكتب 10 أحرف على الأقل.
+src/api.js:3098	الرسالة أطول من الحد المسموح (2000 حرف).
+src/api.js:3100	أرسلت رسائل كثيرة. جرّب بعد ساعة.
+src/api.js:3120	الرسالة غير موجودة.
+src/api.js:3126	إجراء غير معروف.
+src/api.js:3232	الظهور في الخط الزمني يدل على أن المنشور عُرض في خط زمني، و ليس مشاهدة مؤكدة.
+src/api.js:3233	حساب المالك خارج الأرقام والمنشورات.
+src/api.js:3335	المستخدم غير موجود.
+src/api.js:3363	حساب صاحب الموقع: يمكن تغيير الشارة فقط، أما الحالة و الدور فمحميان.
+src/api.js:3372	حالة غير معروفة.
+src/api.js:3375	لا يمكنك إيقاف حسابك أنت.
+src/api.js:3386	دور غير معروف.
+src/api.js:3388	لا يمكنك إزالة صفة الإدارة عن نفسك.
+src/api.js:3396	المستخدم غير موجود.
+src/api.js:3399	هذا حساب المنصة الرسمي، لا يمكن إيقافه أو تغيير دوره.
+src/api.js:3407	نوع الشارة غير معروف.
+src/api.js:3410	هذا حساب المنصة الرسمي، لا يمكن تغيير شارته.
+src/api.js:3419	لا يوجد ما يمكن تعديله.
+src/api.js:3470	المنشور غير موجود.
+src/api.js:3489	لا يوجد إجراء.
+src/api.js:3520	البلاغ غير موجود.
+src/api.js:3590	المحادثة غير موجودة.
+src/api.js:3592	هذه المحادثة ليست لك.
+src/api.js:3672	اختر شخصًا لإرسال الرسالة إليه.
+src/api.js:3673	لا يمكنك مراسلة نفسك.
+src/api.js:3679	المستخدم غير موجود.
+src/api.js:3681	لا يمكنك بدء محادثة مع هذا الشخص.
+src/api.js:3764	لا يمكنك المراسلة هذا الشخص.
+src/api.js:3766	رسائل كثيرة في وقت قصير. انتظر قليلًا.
+src/api.js:3788	مرفق
+src/api.js:3788	رسالة صوتية
+src/api.js:3847	${name} رد على منشورك
+src/api.js:3848	${name} أعجب بمنشورك
+src/api.js:3849	${name} أعاد نشر منشورك
+src/api.js:3850	${name} اقتبس منشورك
+src/api.js:3851	${name} بدأ متابعتك
+src/api.js:3852	${name} أرسل لك رسالة
+src/api.js:3853	${name} فتح غرفة صوتية
+src/api.js:3854	${name} أشار إليك
+src/api.js:3858	عدة أشخاص ردوا على منشورك
+src/api.js:3859	عدة أشخاص أعجبوا بمنشورك
+src/api.js:3860	عدة أشخاص أعادوا نشر منشورك
+src/api.js:3861	عدة أشخاص اقتبسوا منشورك
+src/api.js:3862	عدة أشخاص بدأوا متابعتك
+src/api.js:3863	لديك رسائل جديدة
+src/api.js:3864	غرف صوتية جديدة فُتحت
+src/api.js:3865	عدة أشخاص أشاروا إليك
+src/api.js:3873	أحد الأعضاء
+src/api.js:3886	لديك جديد على لمتنا
+src/api.js:3887	${n} — جديد على لمتنا
+src/api.js:3900	لمتنا
+src/api.js:3920	حدث غير صالح.
+src/api.js:3928	غير مسموح.
+src/api.js:3929	طلبات كثيرة.
+src/api.js:3955	اشتراك غير صالح.
+src/api.js:4044	عضو لم يعد موجودًا
+src/api.js:4220	قصص كثيرة في وقت قصير.
+src/api.js:4230	الصورة غير مقروءة.
+src/api.js:4234	الصورة كبيرة. جرّب صورة أصغر.
+src/api.js:4252	المنشور غير موجود.
+src/api.js:4279	القصة غير موجودة.
+src/api.js:4298	القصة غير موجودة.
+src/api.js:4312	القصة غير موجودة.
+src/api.js:4314	هذه قصة شخص آخر.
+src/api.js:4334	SESSION_SECRET غير مضبوط على الخادم.
+src/api.js:4507	الوسم غير صالح.
+src/api.js:4541	مصدر غير معروف.
+src/api.js:4687	المسار غير موجود.
+src/api.js:4691	حدث خطأ في الخادم.
+src/index.js:52	هذا المسار مخصص لـ WebSocket فقط.
+src/index.js:56	يجب تسجيل الدخول أولًا.
+src/index.js:59	رمز الغرفة غير صالح.
+src/index.js:64	الحساب غير موجود.
+src/index.js:67	الغرفة غير موجودة.
+src/index.js:68	انتهت هذه الغرفة.
+src/index.js:112	منشور على لمتنا
+src/index.js:138	منشور من ${row.display_name} على لمتنا
+src/index.js:145	<title>${escapeHtml(title)} — لمتنا</title>
+src/index.js:150	<meta property="og:site_name" content="لمتنا">
+src/news.js:7	رئيسية
+src/news.js:8	مصر
+src/news.js:9	عربية و عالمية
+src/news.js:10	سياسة
+src/news.js:11	اقتصاد
+src/news.js:12	رياضة
+src/news.js:13	تقنية
+src/news.js:14	فنون
+src/news.js:15	صحة
+src/news.js:21	BBC عربي
+src/news.js:22	الجزيرة
+src/news.js:23	DW عربية
+src/news.js:24	CNN عربية
+src/news.js:25	France 24 عربية
+src/news.js:26	المصري اليوم
+src/news.js:27	الحرة
+src/news.js:28	الشرق الأوسط
+src/news.js:29	سكاي نيوز عربية
+src/news.js:30	نون بوست
+src/news.js:31	رصيف 22
+src/news.js:32	المدن
+src/news.js:33	عربي بوست
+src/news.js:34	الأناضول
+src/news.js:35	RT عربي
+src/news.js:36	سبوتنيك عربي
+src/news.js:40	الشرق
+src/news.js:41	الشرق - عربي و دولي
+src/news.js:43	مدى مصر
+src/news.js:44	عربي 21
+src/news.js:45	القدس العربي
+src/news.js:46	عرب 48
+src/news.js:47	الشرق - سياسة
+src/news.js:48	DW ثقافة
+src/news.js:49	DW علوم
+src/news.js:280	من في على إلى ان أن إن هذا هذه ذلك التي الذي الذين ما لا لم لن قد كان كانت يكون هو هي هم نحن أنا انت مع عن بعد قبل بين لدى عند حتى إذا او أو ثم كما كل بعض غير سوى حول خلال دون ضد منذ نحو الا إلا لكن و يا ايضا أيضا فقد وقد وهو وهي وهم التى الذي وقال قالت قال اكد أكد اعلن أعلن كشف اعلنت أعلنت نشرت نشر اوضح أوضح
+src/news.js:287	ا
+src/news.js:288	ي
+src/news.js:289	ه
+src/room.js:73	المضيف أنهى الغرفة
+src/room.js:95	ضيف
+src/room.js:126	الغرفة ممتلئة. الحد 6 أشخاص.
+src/room.js:181	رسالة غير مفهومة.
+src/room.js:201	كتمك المضيف. اطلب منه فك الكتم.
+src/room.js:210	الحد 4 متحدثين في الغرفة. يمكنك الاستماع والكتابة.
+src/room.js:241	المضيف وحده يحدد عدد المتحدثين.
+src/room.js:255	التسجيل للمضيف وحده.
+src/room.js:269	كتم الجميع للمضيف والمضيف الشريك فقط.
+src/room.js:287	تم كتم جميع المتحدثين.
+src/room.js:287	لا يوجد متحدثون مفتوحون الآن.
+src/room.js:308	الموافقة على الميكروفون للمضيف والمضيف الشريك فقط.
+src/room.js:321	الحد الأقصى للمتحدثين مكتمل. اكتم أحد المتحدثين أولًا.
+src/room.js:359	هذا الشخص ليس في الغرفة.
+src/room.js:375	الكتم للمضيف والمضيف الشريك فقط.
+src/room.js:381	لا يمكنك كتم المضيف.
+src/room.js:384	المضيف وحده يكتم المضيف الشريك.
+src/room.js:396	فك الكتم للمضيف والمضيف الشريك فقط.
+src/room.js:403	المضيف وحده يفك كتم المضيف الشريك.
+src/room.js:406	ميكروفون هذا العضو مفتوح بالفعل.
+src/room.js:413	الحد الأقصى للمتحدثين مكتمل. اكتم أحد المتحدثين أولًا.
+src/room.js:426	فك الكتم للمضيف والمضيف الشريك فقط.
+src/room.js:448	لا يوجد مكتومون الآن.
+src/room.js:449	تم فك الكتم عن ${opened} ${opened === 1 ? 'عضو' : 'أعضاء'}.
+src/room.js:450	و ${skipped} ما زالوا مكتومين لأن الحد الأقصى للمتحدثين مكتمل.
+src/room.js:457	الطرد للمضيف والمضيف الشريك فقط.
+src/room.js:463	لا يمكنك طرد المضيف.
+src/room.js:466	المضيف وحده يستطيع طرد المضيف الشريك.
+src/room.js:468	تم طردك بواسطة ${peer.name}
+src/room.js:478	نوع الرسالة غير معروف.
+src/room.js:483	انتهت هذه الغرفة
+src/room.js:523	انتهت الغرفة لعدم وجود أحد فيها
+src/room.js:619	المضيف وحده يغيّر الأدوار.
+src/room.js:625	لا يمكنك تغيير دور المضيف.
+src/room.js:643	${peer.name} أصبح مضيف الغرفة.
+src/util.js:22	يجب أن يكون الطلب JSON.
+src/util.js:26	الطلب أكبر من المسموح.
+src/util.js:35	صيغة JSON غير صحيحة.
+src/util.js:86	اسم المستخدم من 3 إلى 20 حرفًا.
+src/util.js:89	اسم المستخدم بحروف وأرقام و _ فقط.
+src/util.js:92	يجب أن يحتوي اسم المستخدم على حرف.
+src/util.js:100	النص مطلوب.
+src/util.js:108	النص فارغ.
+src/util.js:110	النص أطول من الحد المسموح. أقصى طول ${max} حرفًا، و النص الحالي ${text.length} حرفًا.
+src/util.js:119	النص غير مفهوم.
+src/util.js:128	النص أطول من الحد المسموح. أقصى طول ${max} حرفًا، و النص الحالي ${text.length} حرفًا.
+src/util.js:135	الاسم قصير جدًا.
+src/util.js:136	الاسم أطول من 24 حرف.
+src/util.js:137	يجب أن يحتوي الاسم على حروف.
+src/util.js:143	الرمز 6 حروف أو أرقام على الأقل.
+src/util.js:144	الرمز أطول من المسموح.
+src/util.js:177	محاولات كثيرة، جرّب بعد قليل.
