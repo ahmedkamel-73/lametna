@@ -116,8 +116,11 @@ function titleFromText(text, max = 70) {
 }
 
 function descriptionFromText(text, max = 180) {
-  const flat = String(text || '').replace(/\s+/g, ' ').trim();
-  return flat.length <= max ? flat : `${flat.slice(0, max).trim()}…`;
+  const flat = String(text || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+  if (flat.length <= max) return flat;
+  const cut = flat.slice(0, max);
+  const space = cut.lastIndexOf(' ');
+  return `${(space > 40 ? cut.slice(0, space) : cut).trim()}…`;
 }
 
 
@@ -263,8 +266,11 @@ async function renderReaderPage(request, env, code) {
   const rootCode = root.short_code || code;
   const url = isSeries ? `${origin}/s/${rootCode}` : `${origin}/p/${code}`;
   const first = posts[0];
-  const heading = isSeries ? titleFromText(first.text, 90) : titleFromText(first.text, 120);
-  const description = descriptionFromText(first.text, 180);
+  // العنوان = أول سطر من الفصل، الوصف = النص اللي بعده (عشان ما يبقاش عنوان مكرر مرتين في الكارت)
+  const firstLine = (first.text.split('\n').find((line) => line.trim()) || '').trim();
+  const heading = titleFromText(firstLine, isSeries ? 90 : 120);
+  const bodyText = first.text.slice(first.text.indexOf(firstLine) + firstLine.length).trim();
+  const description = descriptionFromText(bodyText, 150) || `فصل من ${first.display_name} — لمتنا`;
   const withImage = posts.find((item) => item.image_at);
   const image = withImage
     ? `${origin}/api/post-image/${withImage.id}?v=${withImage.image_at}`
