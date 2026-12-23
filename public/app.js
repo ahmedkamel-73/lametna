@@ -27,6 +27,9 @@ function askConfirm(message, { okText = 'تأكيد', danger = true } = {}) {
   });
 }
 
+// السكرول يبدأ من أول الصفحة أو من آخر رسالة، مش من مكان الزيارة القديمة
+if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+
 function el(tag, props = {}, ...kids) {
   const node = document.createElement(tag);
   for (const [key, value] of Object.entries(props)) {
@@ -161,8 +164,10 @@ function fillAvatar(target, user, size = '') {
   if (size) target.classList.add(size);
   target.replaceChildren();
   const version = avatarVersions.get(user.id);
-  if (user.avatar) {
-    const base = user.avatar.includes('?') ? user.avatar : version ? `${user.avatar}?v=${version}` : user.avatar;
+  // الـAPI بيرجّع avatar_url، و بعض النداءات بتبعت avatar — نقبل الاتنين
+  const avatarUrl = user.avatar || user.avatar_url || '';
+  if (avatarUrl) {
+    const base = avatarUrl.includes('?') ? avatarUrl : version ? `${avatarUrl}?v=${version}` : avatarUrl;
     const img = el('img', { alt: '', src: base });
     img.addEventListener('error', () => {
       img.remove();
@@ -5642,12 +5647,15 @@ async function openDm(thread) {
   dmState.other = thread.other;
   dmRenderSig = '';
   $('#dm-list-wrap').hidden = true;
+  $('#dm-list-wrap').scrollTop = 0;
   $('#dm-conversation').hidden = false;
   const title = $('#dm-title');
   title.replaceChildren(el('span', { text: thread.other.name }));
   const titleBadge = badgeEl(thread.other, 'tiny'); if (titleBadge) title.append(titleBadge);
   $('#dm-messages').replaceChildren(el('p', { class: 'hint', text: 'جارٍ التحميل…' }));
   await loadDmMessages();
+  const dmBox = $('#dm-messages');
+  if (dmBox) dmBox.scrollTop = dmBox.scrollHeight;
   renderDmVoiceDraft();
   if (state.dmPrefill) {
     $('#dm-input').value = state.dmPrefill;
@@ -5779,12 +5787,13 @@ function renderDmMessages(force = false) {
     .map((m) => `${m.id}:${m.status || ''}:${m.audio || ''}:${(m.body || '').length}:${m.read ? 1 : 0}`)
     .join('|');
   if (!force && sig === dmRenderSig) return;
+  const firstPaint = !dmRenderSig;
   dmRenderSig = sig;
   const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
   box.replaceChildren();
   if (!all.length) box.append(el('p', { class: 'hint', text: 'لا توجد رسائل. ابدأ أنت.' }));
   for (const message of all) box.append(dmBubble(message));
-  if (atBottom) box.scrollTop = box.scrollHeight;
+  if (firstPaint || atBottom) box.scrollTop = box.scrollHeight;
 }
 
 async function loadDmMessages(silent = false) {
