@@ -34,6 +34,8 @@ import { nadwaInfo, nadwaSettingsUpdate, nadwaReaderSignup, nadwaReaderDelete, n
 const POST_MAX = 20000;           // أقصى طول منشور جوه سلسلة (فصول الكتب)
 const PLAIN_POST_MAX = 1000;      // أقصى طول منشور عادي بدون سلسلة
 const CHAPTERS_PER_DAY = 10;      // أقصى عدد فصول في اليوم لأي حساب
+const SERIES_COVER_MAX_BYTES = 5 * 1024 * 1024;   // حد غلاف السلسلة: 5 ميجابايت
+const SERIES_COVER_MAX_B64 = Math.ceil((SERIES_COVER_MAX_BYTES * 4) / 3);
 
 // بداية اليوم الحالي بتوقيت القاهرة (مللي ثانية UTC)
 function cairoDayStartMs(nowMs = Date.now()) {
@@ -1011,6 +1013,44 @@ async function getPost(request, env, postId) {
 }
 
 /** صورة مع منشور: نفس مسار القصة (base64 في TEXT) + راوت بنسخة في الرابط. */
+/** غلاف السلسلة: يُرفع على أول فصل (الجذر)، و الفصول بتوارثه. */
+async function putSeriesCover(request, env, postId) {
+  const user = await requireActiveUser(request, env);
+  const post = await env.DB.prepare(
+    'SELECT id, user_id, parent_id, series_title, series_cover FROM posts WHERE id = ? AND deleted_at IS NULL'
+  )
+    .bind(postId)
+    .first();
+  if (!post) throw new HttpError(404, 'not_found', 'المنشور غير موجود.');
+  if (post.user_id !== user.id) throw new HttpError(403, 'not_author', 'يمكنك تغيير غلاف سلسلتك فقط.');
+  if (post.parent_id) throw new HttpError(400, 'not_root', 'غلاف السلسلة يتغيّر من الفصل الأول.');
+  if (!user.can_series) throw new HttpError(403, 'series_forbidden', 'رفع أغلفة السلاسل متاح لحسابات الكتّاب فقط.');
+  const body = await readJson(request, SERIES_COVER_MAX_B64 + 4096);
+  const data = typeof body.data === 'string' ? body.data : '';
+  const match = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=\s]+)$/.exec(data);
+  if (!match) throw new HttpError(400, 'bad_image', 'الغلاف لازم يكون صورة JPG أو PNG أو WebP.');
+  const mime = match[1];
+  const b64 = match[2].replace(/\s+/g, '');
+  const bytes = Math.floor((b64.length * 3) / 4);
+  if (bytes > SERIES_COVER_MAX_BYTES) {
+    throw new HttpError(400, 'cover_too_big', 'حجم الغلاف أكبر من 5 ميجابايت.');
+  }
+  const ext = mime === 'image/png' ? 'png' : mime === 'image/webp' ? 'webp' : 'jpg';
+  const key = `covers/${post.id}-${Date.now()}.${ext}`;
+  const bin = Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0));
+  await env.MEDIA.put(key, bin, { httpMetadata: { contentType: mime } });
+  // امسح الغلاف القديم لو كان في R2 (مش حرج لو فشل)
+  if (post.series_cover && post.series_cover !== key) {
+    try {
+      await env.MEDIA.delete(post.series_cover);
+    } catch {
+      /* مش حرج */
+    }
+  }
+  await env.DB.prepare('UPDATE posts SET series_cover = ? WHERE id = ?').bind(key, post.id).run();
+  return json({ ok: true, series_cover: key, url: `${new URL(request.url).origin}/api/series/card?c=${post.id}` });
+}
+
 async function putPostImage(request, env, postId) {
   const user = await requireActiveUser(request, env);
   const post = await env.DB.prepare(
@@ -4947,13 +4987,16 @@ export async function handleApi(request, env, ctx, url) {
       });
     }
 
+    const seriesCoverMatch = /^\/api\/posts\/([\w-]{8,64})\/series-cover$/.exec(path);
+    if (seriesCoverMatch && method === 'PUT') return await putSeriesCover(request, env, seriesCoverMatch[1]);
+
     if (path === '/api/series/card' && (method === 'GET' || method === 'HEAD')) {
       const isHead = method === 'HEAD';
       // كارت السلسلة: عنوان الفصل هو البطل، برسم السيرفر (resvg + خط عربي من R2)
       const code = (url.searchParams.get('c') || '').replace(/[^a-z0-9]/gi, '');
       if (code) {
         const row = await env.DB.prepare(
-          `SELECT p.id, p.text, p.parent_id, p.short_code, p.series_title, p.chapter_title, p.series_cover, u.display_name
+          `SELECT p.id, p.text, p.parent_id, p.short_code, p.series_title, p.chapter_title, p.series_cover, p.created_at, u.display_name
            FROM posts p JOIN users u ON u.id = p.user_id
            WHERE p.short_code = ? AND p.deleted_at IS NULL AND p.hidden = 0`
         )
@@ -4984,6 +5027,20 @@ export async function handleApi(request, env, ctx, url) {
             .first();
           const n = Number(count?.n || 1);
           const series = n > 1 ? `سلسلة من ${chaptersText(n)}` : 'منشور على لمتنا';
+          // رقم الفصل جوه السلسلة (بترتيب النشر) لعنوان الكارت: «الفصل 2 من «العاصفة»»
+          let chapterNumber = 0;
+          if (row.parent_id) {
+            const before = await env.DB.prepare(
+              `SELECT count(*) AS c FROM posts
+               WHERE (id = ? OR parent_id = ?) AND deleted_at IS NULL AND hidden = 0 AND created_at <= ?`
+            )
+              .bind(root.id, root.id, row.created_at || 0)
+              .first();
+            chapterNumber = Number(before?.c || 0);
+          }
+          const seriesLine = chapterNumber && seriesTitle
+            ? `الفصل ${chapterNumber} من «${seriesTitle}»`
+            : (seriesTitle || series);
           let cover = null;
           if (root.series_cover) {
             const obj = await env.MEDIA.get(root.series_cover);
@@ -4995,9 +5052,10 @@ export async function handleApi(request, env, ctx, url) {
               cover = `data:${mime};base64,${btoa(bin)}`;
             }
           }
-          const png = await seriesCardPng(env, `${root.short_code || code}-${encodeURIComponent(title).slice(0, 24)}${cover ? '-cover' : ''}`, {
+          const coverTag = cover ? `-${String(root.series_cover || '').replace(/[^a-z0-9]/gi, '').slice(-14)}` : '';
+          const png = await seriesCardPng(env, `${root.short_code || code}-${encodeURIComponent(title).slice(0, 24)}${coverTag}`, {
             title,
-            series: seriesTitle || series,
+            series: seriesLine,
             author: row.display_name || '',
             cover,
           }).catch(() => null);

@@ -711,6 +711,7 @@ function resetComposer() {
     })
   );
   fields.firstChild.addEventListener('input', updateCounter);
+  clearCover();
   state.quoteOf = null;
   state.threadParent = null;
   state.threadExtra = [];
@@ -749,6 +750,7 @@ function renderQuotePreview() {
 
 /* ---------------- السلاسل: اختيار سلسلة موجودة أو إنشاء سلسلة جديدة ---------------- */
 let userSeries = [];
+let pendingCover = null;   // غلاف السلسلة الجديدة (data URL) قبل النشر
 
 function arChapters(n) {
   if (n === 1) return 'فصل واحد';
@@ -756,6 +758,58 @@ function arChapters(n) {
   if (n >= 3 && n <= 10) return `${n} فصول`;
   return `${n} فصلًا`;
 }
+
+const COVER_MAX_BYTES = 5 * 1024 * 1024;
+const COVER_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+
+function clearCover() {
+  pendingCover = null;
+  const img = $('#composer-cover-img');
+  if (img) img.removeAttribute('src');
+  const preview = $('#composer-cover-preview');
+  if (preview) preview.hidden = true;
+  const file = $('#composer-cover-file');
+  if (file) file.value = '';
+}
+
+function updateCoverPreview() {
+  const preview = $('#composer-cover-preview');
+  if (!preview) return;
+  preview.hidden = !pendingCover;
+  if (!pendingCover) return;
+  const img = $('#composer-cover-img');
+  if (img) img.src = pendingCover;
+  const series = $('#cover-preview-series');
+  if (series) series.textContent = ($('#composer-series-title')?.value || '').trim() || 'اسم السلسلة';
+  const chapter = $('#cover-preview-chapter');
+  if (chapter) chapter.textContent = ($('#composer-chapter-title')?.value || '').trim() || 'عنوان الفصل';
+}
+
+$('#composer-cover-btn')?.addEventListener('click', () => $('#composer-cover-file')?.click());
+$('#composer-cover-clear')?.addEventListener('click', () => { clearCover(); toast('تم إزالة الغلاف'); });
+$('#composer-series-title')?.addEventListener('input', updateCoverPreview);
+$('#composer-chapter-title')?.addEventListener('input', updateCoverPreview);
+$('#composer-cover-file')?.addEventListener('change', async (event) => {
+  const file = event.target.files && event.target.files[0];
+  if (!file) return;
+  if (!COVER_TYPES.includes(file.type)) {
+    toast('الغلاف لازم يكون صورة JPG أو PNG أو WebP.', true);
+    event.target.value = '';
+    return;
+  }
+  if (file.size > COVER_MAX_BYTES) {
+    toast('حجم الغلاف أكبر من 5 ميجابايت.', true);
+    event.target.value = '';
+    return;
+  }
+  const reader = new FileReader();
+  reader.onload = () => {
+    pendingCover = String(reader.result || '');
+    updateCoverPreview();
+  };
+  reader.onerror = () => toast('تعذّر قراءة الصورة.', true);
+  reader.readAsDataURL(file);
+});
 
 async function loadSeries() {
   try {
@@ -802,6 +856,10 @@ function syncSeriesFields() {
   chapterInput.hidden = value === '';
   if (value === '') chapterInput.value = '';
   if (value !== 'new') titleInput.value = '';
+  const cover = $('#composer-cover');
+  if (cover) cover.hidden = value !== 'new';
+  if (value !== 'new') clearCover();
+  updateCoverPreview();
 }
 
 $('#composer-series-select')?.addEventListener('change', () => { syncSeriesFields(); applyPostLimit(); });
@@ -852,6 +910,13 @@ $('#post-submit').addEventListener('click', async () => {
       last = data.post;
       created = created || data.post;
       parentId = parentId || data.post.id;   // باقي السلسلة تتربط بالأول
+    }
+    if (pendingCover && created) {
+      try {
+        await api(`/api/posts/${created.id}/series-cover`, { method: 'PUT', body: { data: pendingCover } });
+      } catch (error) {
+        throw new Error(`لم يُحفظ غلاف السلسلة: ${error.message}`);
+      }
     }
     if (state.pendingImage && last) {
       try {

@@ -120,4 +120,59 @@
     });
     syncTop();
   }
+
+  // تغيير غلاف السلسلة لصاحبها
+  var coverAdmin = document.getElementById('cover-admin');
+  if (coverAdmin) {
+    var authorId = coverAdmin.getAttribute('data-author') || '';
+    var rootId = coverAdmin.getAttribute('data-root') || '';
+    fetch('/api/me', { credentials: 'include' })
+      .then(function (res) { return res.json(); })
+      .then(function (data) {
+        var me = data && data.user;
+        if (!me || !authorId || me.id !== authorId) return;
+        coverAdmin.hidden = false;
+        var button = document.getElementById('cover-change');
+        var file = document.getElementById('cover-file');
+        var note = document.getElementById('cover-note');
+        button.addEventListener('click', function () { file.click(); });
+        file.addEventListener('change', function () {
+          var picked = file.files && file.files[0];
+          if (!picked) return;
+          if (['image/jpeg', 'image/png', 'image/webp'].indexOf(picked.type) === -1) {
+            note.textContent = 'الغلاف لازم يكون صورة JPG أو PNG أو WebP.';
+            file.value = '';
+            return;
+          }
+          if (picked.size > 5 * 1024 * 1024) {
+            note.textContent = 'حجم الغلاف أكبر من 5 ميجابايت.';
+            file.value = '';
+            return;
+          }
+          note.textContent = 'جارٍ رفع الغلاف…';
+          var reader = new FileReader();
+          reader.onload = function () {
+            fetch('/api/posts/' + rootId + '/series-cover', {
+              method: 'PUT',
+              credentials: 'include',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ data: String(reader.result || '') }),
+            })
+              .then(function (res) { return res.json().then(function (body) { return { ok: res.ok, body: body }; }); })
+              .then(function (result) {
+                if (!result.ok) {
+                  note.textContent = (result.body && result.body.message) || 'تعذّر رفع الغلاف.';
+                  return;
+                }
+                note.textContent = 'تم تغيير الغلاف.';
+                setTimeout(function () { location.reload(); }, 600);
+              })
+              .catch(function () { note.textContent = 'تعذّر رفع الغلاف.'; });
+          };
+          reader.onerror = function () { note.textContent = 'تعذّر قراءة الصورة.'; };
+          reader.readAsDataURL(picked);
+        });
+      })
+      .catch(function () {});
+  }
 })();

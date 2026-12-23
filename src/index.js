@@ -178,7 +178,7 @@ function repliesHtml(post) {
       </section>`;
 }
 
-function readerShell({ origin, url, title, ogTitle, imageAlt, description, image, heading, sub, author, posts, cta }) {
+function readerShell({ origin, url, title, ogTitle, imageAlt, description, image, heading, sub, author, posts, cta, authorId, rootId }) {
   const body = posts
     .map((post, index) => {
       const nav =
@@ -256,6 +256,10 @@ function readerShell({ origin, url, title, ogTitle, imageAlt, description, image
     .chain-nav a.next { margin-inline-start:auto; }
     .reader-top { position: fixed; inset-inline-start: max(.9rem, calc(50% - 340px - 3.7rem)); bottom: calc(1.2rem + env(safe-area-inset-bottom, 0px)); width: 48px; height: 48px; display: grid; place-items: center; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--ink); box-shadow: 0 6px 18px rgba(43, 33, 24, .18); font-size: 1.25rem; cursor: pointer; z-index: 15; }
     .reader-top[hidden] { display: none; }
+    .cover-admin { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; justify-content: center; margin: 1rem 0; }
+    .cover-admin[hidden] { display: none; }
+    .cover-btn { min-height: 44px; padding: .6rem 1rem; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font-weight: 700; font-size: .9375rem; cursor: pointer; }
+    .cover-note { color: var(--muted); font-size: .875rem; }
     .chain-nav a.prev { margin-inline-end:auto; }
     .chain-nav a { color:var(--brand-dark); text-decoration:none; border:1px solid var(--line); border-radius:999px; padding:.35rem .95rem; background:var(--bg); }
     .join-avatar { width:28px; height:28px; border-radius:50%; background:var(--brand-soft,#fde9c8); color:#7a4b0a;
@@ -292,10 +296,15 @@ function readerShell({ origin, url, title, ogTitle, imageAlt, description, image
 
     ${body}
     <div class="cta" id="reader-cta">${escapeHtml(cta)}<br><a href="${origin}/">إنشاء حساب</a></div>
+    <div class="cover-admin" id="cover-admin" data-author="${escapeHtml(authorId || '')}" data-root="${escapeHtml(rootId || '')}" hidden>
+      <button class="cover-btn" id="cover-change" type="button">تغيير الغلاف</button>
+      <input type="file" id="cover-file" accept="image/jpeg,image/png,image/webp" hidden>
+      <span class="cover-note" id="cover-note">صورة JPG أو PNG أو WebP، حتى 5 ميجابايت</span>
+    </div>
     <footer>لمتنا - مساحتك الحرة · <a href="${origin}/about.html">من نحن</a> · <a href="${origin}/rules.html">القواعد</a> · <a href="${origin}/privacy.html">الخصوصية</a></footer>
   </div>
   <button id="reader-top" class="reader-top" type="button" aria-label="إلى الأعلى" title="إلى الأعلى" hidden>↑</button>
-  <script src="/reader.js?v=4" defer></script>
+  <script src="/reader.js?v=5" defer></script>
 </body>
 </html>`;
 }
@@ -331,7 +340,7 @@ async function renderReaderPage(request, env, code) {
   }
 
   const chain = await env.DB.prepare(
-    `SELECT p.id, p.text, p.created_at, p.series_title, p.chapter_title, u.display_name, u.private_account,
+    `SELECT p.id, p.short_code, p.text, p.created_at, p.series_title, p.chapter_title, u.id AS author_id, u.display_name, u.private_account,
             (SELECT pi.updated_at FROM post_images pi WHERE pi.post_id = p.id) AS image_at
      FROM posts p JOIN users u ON u.id = p.user_id
      WHERE (p.id = ? OR p.parent_id = ?) AND p.deleted_at IS NULL AND p.hidden = 0 AND u.private_account = 0
@@ -386,6 +395,22 @@ async function renderReaderPage(request, env, code) {
     : `${origin}/api/series/card?c=${rootCode}`;
   const totalReplies = posts.reduce((sum, item) => sum + (item.reply_count || 0), 0);
   const imageAlt = seriesTitle ? `${seriesTitle} — ${firstChapter || 'فصل'}` : heading;
+
+  // صفحة فصل معيّن (/p/<code> مش الجذر): الميتاداتا بتاعة الفصل ده، مش الجذر
+  const chapterPost = isSeries && code !== rootCode ? posts.find((item) => item.short_code === code || item.id === code) : null;
+  const chapterIndex = chapterPost ? posts.indexOf(chapterPost) : -1;
+  const chapterName = chapterPost ? (chapterPost.chapter_title || '').trim() : '';
+  const pageUrl = chapterPost ? `${origin}/p/${code}` : url;
+  const pageTitle = chapterPost
+    ? (seriesTitle ? `${seriesTitle}: ${chapterName || `الفصل ${chapterIndex + 1}`}` : heading)
+    : ogTitle;
+  const pageDescription = chapterPost
+    ? (descriptionFromText(chapterPost.text.trim(), 150) || description)
+    : description;
+  const pageImage = chapterPost ? `${origin}/api/series/card?c=${code}` : image;
+  const pageImageAlt = chapterPost
+    ? (seriesTitle ? `${seriesTitle} — ${chapterName || `الفصل ${chapterIndex + 1}`}` : heading)
+    : imageAlt;
   const sub = seriesTitle
     ? `${first.display_name} · الفصل 1 من «${seriesTitle}»${totalReplies ? ` · ${repliesText(totalReplies)}` : ''}`
     : `${first.display_name} · ${posts.length > 1 ? chaptersText(posts.length) : 'منشور على لمتنا'}${totalReplies ? ` · ${repliesText(totalReplies)}` : ''}${posts.length > 1 ? ' · تنقّل بين الفصول من أسفل كل فصل' : ''}`;
@@ -398,7 +423,7 @@ async function renderReaderPage(request, env, code) {
   });
 
   return new Response(
-    readerShell({ origin, url, title: heading, ogTitle, imageAlt, description, image, heading, sub, posts, cta }),
+    readerShell({ origin, url: pageUrl, title: heading, ogTitle: pageTitle, imageAlt: pageImageAlt, description: pageDescription, image: pageImage, heading, sub, posts, cta, authorId: first.author_id, rootId: root.id }),
     { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'public, max-age=300, s-maxage=300' } }
   );
 }
