@@ -5817,8 +5817,12 @@ function renderMembers(members) {
   // منسيبش العدّاد يبقى 0 و أنت جوه الغرفة.
   const list = Array.isArray(members) ? members.slice() : [];
   if (client?.self?.peerId && !list.some((m) => m.peerId === client.self.peerId)) list.unshift(client.self);
+  state.roomMembers = list;
   $('#member-count').textContent = String(list.length);
-  for (const member of list) {
+  // على الموبايل: أول 6 بس + شريحة «+N» تفتح القايمة كاملة (الشاشة ما تتمددش أفقيًا)
+  const compact = window.innerWidth < 760;
+  const visible = compact && !state.membersExpanded && list.length > 6 ? list.slice(0, 6) : list;
+  for (const member of visible) {
     const isMe = member.peerId === client?.self?.peerId;
     // الدور في مكانه، و حالة الصوت في مكانها: «متحدث» أو «الميكروفون مغلق»، لا «مستمع» بجانب «ميك مفتوح».
     const roleLabel = member.role === 'host' ? 'مضيف' : member.role === 'cohost' ? 'مضيف شريك' : '';
@@ -5846,6 +5850,15 @@ function renderMembers(members) {
     node.dataset.peer = member.peerId;
     node.addEventListener('click', () => openMemberSheet(member, isMe));
     box.append(node);
+  }
+  if (compact && !state.membersExpanded && list.length > 6) {
+    const more = el('button', { class: 'member-more', type: 'button', text: `+${list.length - 6}` });
+    more.setAttribute('aria-label', `عرض باقي الأعضاء (${list.length - 6})`);
+    more.addEventListener('click', () => {
+      state.membersExpanded = true;
+      renderMembers(state.roomMembers || []);
+    });
+    box.append(more);
   }
   renderDmTargets(members);
   syncRoomControls();

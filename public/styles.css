@@ -532,14 +532,16 @@ input[type=checkbox], input[type=radio] { accent-color: #c8791f; }
 
 @media (min-width: 760px) {
   .room-body { flex-direction: row; gap: .8rem; padding: 0 .8rem; }
-  .members-panel { width: 260px; flex: 0 0 260px; border-bottom: none; border-left: 1px solid var(--line); padding-left: .8rem; }
-  .members { flex-direction: column; overflow-x: visible; overflow-y: auto; }
-  .member { min-width: 0; text-align: right; display: flex; gap: .5rem; align-items: center; }
+  .members-panel { width: 260px; flex: 0 0 260px; display: flex; flex-direction: column; min-height: 0; overflow: hidden; border-bottom: none; border-left: 1px solid var(--line); padding-left: .8rem; }
+  .members { flex: 1 1 auto; min-height: 0; flex-direction: column; overflow-x: visible; overflow-y: auto; }
+  .member { min-width: 0; text-align: right; display: flex; gap: .45rem; align-items: center; padding: .3rem .4rem; }
+  .member-text { flex-direction: row; align-items: baseline; flex-wrap: wrap; gap: .35rem; }
   .member-flags { margin-inline-start: auto; }
   .chat-panel { flex: 1; }
 }
 
 /* ---------- شاشة الغرفة: موبايل ---------- */
+.member-more { min-width: 92px; border: 1px dashed var(--line); background: var(--soft); border-radius: 14px; padding: .5rem; font-size: .875rem; font-weight: 700; color: var(--brand-dark); cursor: pointer; }
 @media (max-width: 480px) {
   .room-head { flex-wrap: wrap; row-gap: 6px; height: auto; padding-bottom: 8px; }
   .room-title-wrap { order: -1; flex: 1 1 100%; min-width: 0; }
