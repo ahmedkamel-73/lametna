@@ -1,0 +1,315 @@
+// ندوة الخميس: إعدادات أسبوعية (الخميس 19:00 بتوقيت القاهرة)، تسجيل القراءة، و الأرشيف.
+// كل الحسابات بتوقيت القاهرة، و التخزين بتوقيت UTC (مللي ثانية).
+import { json, readJson, HttpError, now, newId, cleanText } from './util.js';
+import { sendPushToUser } from './push.js';
+
+const CAIRO = 'Africa/Cairo';
+export const WEEKDAY_NAMES = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
+
+const pad = (n) => String(n).padStart(2, '0');
+
+// إزاحة القاهرة عن UTC في لحظة معيّنة (بالمللي ثانية) — بتتعامل مع التوقيت الصيفي تلقائيًا
+function cairoOffsetMs(utcMs) {
+  const dtf = new Intl.DateTimeFormat('en-US', {
+    timeZone: CAIRO,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+  });
+  const parts = {};
+  for (const p of dtf.formatToParts(new Date(utcMs))) parts[p.type] = p.value;
+  const hour = Number(parts.hour) % 24;
+  const asUtc = Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day), hour, Number(parts.minute), Number(parts.second));
+  return asUtc - utcMs;
+}
+
+// تاريخ و وقت القاهرة لأي لحظة
+export function cairoParts(utcMs) {
+  const dtf = new Intl.DateTimeFormat('en-US', {
+    timeZone: CAIRO,
+    weekday: 'short',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  });
+  const parts = {};
+  for (const p of dtf.formatToParts(new Date(utcMs))) parts[p.type] = p.value;
+  const map = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+  return {
+    year: Number(parts.year),
+    month: Number(parts.month),
+    day: Number(parts.day),
+    hour: Number(parts.hour) % 24,
+    minute: Number(parts.minute),
+    weekday: map[parts.weekday] ?? 0,
+  };
+}
+
+// وقت حائط القاهرة ← لحظة UTC
+function cairoWallToUtc(year, month, day, hour, minute) {
+  const guess = Date.UTC(year, month - 1, day, hour, minute);
+  const offset = cairoOffsetMs(guess);
+  return guess - offset;
+}
+
+export function dateKey(parts) {
+  return `${parts.year}-${pad(parts.month)}-${pad(parts.day)}`;
+}
+
+export async function getNadwaSettings(env) {
+  const row = await env.DB.prepare('SELECT * FROM nadwa_settings WHERE id = 1').first();
+  const s = row || {};
+  return {
+    enabled: row ? !!row.enabled : true,
+    weekday: Number.isFinite(s.weekday) ? s.weekday : 4,
+    startMinute: Number.isFinite(s.start_minute) ? s.start_minute : 1140,
+    durationMinutes: Number.isFinite(s.duration_minutes) ? s.duration_minutes : 90,
+    title: s.title || 'ندوة الخميس',
+    description: s.description || 'ندوة أدبية و فنية كل خميس',
+    topic: s.topic || '',
+    guest: s.guest || '',
+    startDate: s.start_date || '',
+  };
+}
+
+// الندوة الجاية: بترجع null لو الإعدادات موقوفة
+export function nextOccurrence(settings, fromMs = now()) {
+  if (!settings.enabled) return null;
+  const duration = Math.max(15, settings.durationMinutes || 90) * 60000;
+  for (let i = 0; i <= 15; i++) {
+    const probe = fromMs + i * 86400000;
+    const parts = cairoParts(probe);
+    if (parts.weekday !== settings.weekday) continue;
+    const startsAt = cairoWallToUtc(parts.year, parts.month, parts.day, Math.floor(settings.startMinute / 60), settings.startMinute % 60);
+    const endsAt = startsAt + duration;
+    const key = dateKey(parts);
+    if (settings.startDate && key < settings.startDate) continue;
+    if (endsAt > fromMs) {
+      return {
+        startsAt,
+        endsAt,
+        dateKey: key,
+        live: fromMs >= startsAt && fromMs < endsAt,
+      };
+    }
+  }
+  return null;
+}
+
+async function readerCount(env, episodeDate) {
+  const row = await env.DB.prepare('SELECT COUNT(*) AS c FROM nadwa_readers WHERE episode_date = ?').bind(episodeDate).first();
+  return row?.c || 0;
+}
+
+// GET /api/nadwa — عام: الحالة الحالية + الندوة الجاية
+export async function nadwaInfo(request, env, user) {
+  const settings = await getNadwaSettings(env);
+  const next = nextOccurrence(settings);
+  let readers = 0;
+  let mine = false;
+  if (next) {
+    readers = await readerCount(env, next.dateKey);
+    if (user) {
+      const row = await env.DB.prepare('SELECT id FROM nadwa_readers WHERE episode_date = ? AND user_id = ?')
+        .bind(next.dateKey, user.id)
+        .first();
+      mine = !!row;
+    }
+  }
+  return json({
+    settings,
+    weekdayName: WEEKDAY_NAMES[settings.weekday] || '',
+    next,
+    readers,
+    registered: mine,
+    serverNow: now(),
+  });
+}
+
+// POST /api/nadwa/settings — للأدمن فقط
+export async function nadwaSettingsUpdate(request, env) {
+  const body = await readJson(request);
+  const fields = [];
+  const values = [];
+  if (body.enabled !== undefined) {
+    fields.push('enabled = ?');
+    values.push(body.enabled ? 1 : 0);
+  }
+  if (body.weekday !== undefined) {
+    const wd = Number(body.weekday);
+    if (!Number.isInteger(wd) || wd < 0 || wd > 6) throw new HttpError(400, 'bad_weekday', 'اليوم غير صالح.');
+    fields.push('weekday = ?');
+    values.push(wd);
+  }
+  if (body.startMinute !== undefined) {
+    const m = Number(body.startMinute);
+    if (!Number.isInteger(m) || m < 0 || m > 1439) throw new HttpError(400, 'bad_time', 'الوقت غير صالح.');
+    fields.push('start_minute = ?');
+    values.push(m);
+  }
+  if (body.durationMinutes !== undefined) {
+    const d = Number(body.durationMinutes);
+    if (!Number.isInteger(d) || d < 15 || d > 300) throw new HttpError(400, 'bad_duration', 'المدة يجب أن تكون بين 15 و 300 دقيقة.');
+    fields.push('duration_minutes = ?');
+    values.push(d);
+  }
+  if (body.title !== undefined) {
+    fields.push('title = ?');
+    values.push(cleanText(body.title, 60) || 'ندوة الخميس');
+  }
+  if (body.description !== undefined) {
+    fields.push('description = ?');
+    values.push(cleanText(body.description, 160));
+  }
+  if (body.topic !== undefined) {
+    fields.push('topic = ?');
+    values.push(cleanText(body.topic, 120));
+  }
+  if (body.guest !== undefined) {
+    fields.push('guest = ?');
+    values.push(cleanText(body.guest, 60));
+  }
+  if (body.startDate !== undefined) {
+    const sd = String(body.startDate || '').trim();
+    if (sd && !/^\d{4}-\d{2}-\d{2}$/.test(sd)) throw new HttpError(400, 'bad_start_date', 'تاريخ البداية غير صالح.');
+    fields.push('start_date = ?');
+    values.push(sd);
+  }
+  if (!fields.length) throw new HttpError(400, 'nothing_to_update', 'لا يوجد ما يُحدَّث.');
+  fields.push('updated_at = ?');
+  values.push(now());
+  await env.DB.prepare(`UPDATE nadwa_settings SET ${fields.join(', ')} WHERE id = 1`).bind(...values).run();
+  const settings = await getNadwaSettings(env);
+  return json({ settings, weekdayName: WEEKDAY_NAMES[settings.weekday] || '', next: nextOccurrence(settings) });
+}
+
+// POST /api/nadwa/readers — تسجيل الحضور للقراءة في الندوة الجاية
+export async function nadwaReaderSignup(request, env, user) {
+  const settings = await getNadwaSettings(env);
+  const next = nextOccurrence(settings);
+  if (!next) throw new HttpError(400, 'nadwa_off', 'لا توجد ندوة قادمة الآن.');
+  const body = await readJson(request);
+  const name = cleanText(body.name, 40) || user.display_name || user.username || '';
+  if (!name) throw new HttpError(400, 'bad_name', 'اكتب اسمك.');
+  const existing = await env.DB.prepare('SELECT id FROM nadwa_readers WHERE episode_date = ? AND user_id = ?')
+    .bind(next.dateKey, user.id)
+    .first();
+  if (existing) {
+    await env.DB.prepare('UPDATE nadwa_readers SET name = ? WHERE id = ?').bind(name, existing.id).run();
+    return json({ registered: true, updated: true, readers: await readerCount(env, next.dateKey) });
+  }
+  const maxRow = await env.DB.prepare('SELECT COALESCE(MAX(position), 0) AS p FROM nadwa_readers WHERE episode_date = ?')
+    .bind(next.dateKey)
+    .first();
+  await env.DB.prepare('INSERT INTO nadwa_readers (id, episode_date, user_id, name, position, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+    .bind(newId(), next.dateKey, user.id, name, (maxRow?.p || 0) + 1, now())
+    .run();
+  return json({ registered: true, updated: false, readers: await readerCount(env, next.dateKey) });
+}
+
+// DELETE /api/nadwa/readers/:id — للأدمن (أو صاحب التسجيل نفسه)
+export async function nadwaReaderDelete(request, env, id, user) {
+  const row = await env.DB.prepare('SELECT * FROM nadwa_readers WHERE id = ?').bind(id).first();
+  if (!row) return json({ ok: true });
+  if (row.user_id !== user.id && user.role !== 'admin') throw new HttpError(403, 'forbidden', 'غير مسموح.');
+  await env.DB.prepare('DELETE FROM nadwa_readers WHERE id = ?').bind(id).run();
+  return json({ ok: true });
+}
+
+// GET /api/nadwa/readers — للأدمن: قائمة المسجلين للقراءة
+export async function nadwaReaders(request, env) {
+  const settings = await getNadwaSettings(env);
+  const next = nextOccurrence(settings);
+  const key = next?.dateKey || '';
+  const rows = key
+    ? await env.DB.prepare('SELECT * FROM nadwa_readers WHERE episode_date = ? ORDER BY position ASC').bind(key).all()
+    : { results: [] };
+  return json({
+    dateKey: key,
+    readers: (rows.results || []).map((r) => ({ id: r.id, name: r.name, position: r.position, userId: r.user_id })),
+  });
+}
+
+// GET /api/nadwa/archive — الندوات السابقة
+export async function nadwaArchive(request, env) {
+  const rows = await env.DB.prepare('SELECT * FROM nadwa_episodes ORDER BY episode_date DESC LIMIT 50').all();
+  return json({
+    episodes: (rows.results || []).map((e) => ({
+      id: e.id,
+      date: e.episode_date,
+      topic: e.topic,
+      guest: e.guest,
+      recordingUrl: e.recording_url || null,
+      postId: e.post_id || null,
+    })),
+  });
+}
+
+// ===== التذكيرات: قبلها بيوم، و قبلها ساعة =====
+// مفيش cron على الخطة المجانية، فالتذكير بيتفحص مع أي طلب للـAPI (رخيص: قراءتين).
+const REMINDER_WINDOW_MS = 6 * 60 * 60 * 1000;
+
+function reminderText(settings, next, kind) {
+  const start = cairoParts(next.startsAt);
+  const hh = String(start.hour).padStart(2, '0');
+  const mm = String(start.minute).padStart(2, '0');
+  const subject = settings.topic ? `«${settings.topic}»` : settings.description;
+  if (kind === 'day') {
+    return {
+      title: settings.title,
+      body: `تذكير: ${WEEKDAY_NAMES[settings.weekday]} ${hh}:${mm} بتوقيت القاهرة — ${subject}`,
+      tag: `nadwa-day-${next.dateKey}`,
+    };
+  }
+  return {
+    title: settings.title,
+    body: `تبدأ بعد ساعة — ${subject}`,
+    tag: `nadwa-hour-${next.dateKey}`,
+  };
+}
+
+async function broadcastNadwa(env, payload) {
+  const rows = await env.DB.prepare('SELECT DISTINCT user_id FROM push_subscriptions').all();
+  const ids = (rows.results || []).map((r) => r.user_id).filter(Boolean);
+  let sent = 0;
+  for (const id of ids.slice(0, 500)) {
+    try {
+      await sendPushToUser(env, id, { ...payload, url: '/?nadwa=1' });
+      sent++;
+    } catch {
+      /* مشترك واحد فشل ما يوقفش الباقي */
+    }
+  }
+  return sent;
+}
+
+export async function maybeSendNadwaReminders(env) {
+  const settings = await getNadwaSettings(env);
+  const next = nextOccurrence(settings);
+  if (!next) return { sent: 0 };
+  const t = now();
+  const plan = [
+    { kind: 'day', at: next.startsAt - 86400000 },
+    { kind: 'hour', at: next.startsAt - 3600000 },
+  ];
+  let total = 0;
+  for (const item of plan) {
+    if (t < item.at || t > item.at + REMINDER_WINDOW_MS) continue;
+    const done = await env.DB.prepare('SELECT 1 AS x FROM nadwa_reminders WHERE episode_date = ? AND kind = ?')
+      .bind(next.dateKey, item.kind)
+      .first();
+    if (done) continue;
+    await env.DB.prepare('INSERT OR IGNORE INTO nadwa_reminders (episode_date, kind, sent_at) VALUES (?, ?, ?)')
+      .bind(next.dateKey, item.kind, t)
+      .run();
+    total += await broadcastNadwa(env, reminderText(settings, next, item.kind));
+  }
+  return { sent: total };
+}

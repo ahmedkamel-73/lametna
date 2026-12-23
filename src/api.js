@@ -26,6 +26,7 @@ import {
   clearCookie,
 } from './auth.js';
 import { NEWS_CATEGORIES, NEWS_SOURCES, getNewsSettings, getTrends, newsFor, recordNewsClick, refreshNews } from './news.js';
+import { nadwaInfo, nadwaSettingsUpdate, nadwaReaderSignup, nadwaReaderDelete, nadwaReaders, nadwaArchive, maybeSendNadwaReminders } from './nadwa.js';
 
 const POST_MAX = 1000;            // أقصى طول منشور
 // D1 بحد 2,000,000 بايت للصف، و base64 بياخد 1.37 من حجم الصورة تقريباً.
@@ -4592,6 +4593,40 @@ export async function handleApi(request, env, ctx, url) {
     if (storyMatch && method === 'DELETE') return await deleteStory(request, env, storyMatch[1]);
 
     // الغرف
+    // ===== ندوة الخميس =====
+    if (path === '/api/nadwa' && method === 'GET') {
+      let viewer = null;
+      try {
+        viewer = await currentUser(request, env);
+      } catch {
+        viewer = null;
+      }
+      // تذكيرات الندوة بتتفحص هنا (مفيش cron على الخطة المجانية)
+      try {
+        await maybeSendNadwaReminders(env);
+      } catch {
+        /* التذكير ما يكسرش الصفحة */
+      }
+      return await nadwaInfo(request, env, viewer);
+    }
+    if (path === '/api/nadwa/settings' && method === 'POST') {
+      await requireAdmin(request, env);
+      return await nadwaSettingsUpdate(request, env);
+    }
+    if (path === '/api/nadwa/readers' && method === 'GET') {
+      await requireAdmin(request, env);
+      return await nadwaReaders(request, env);
+    }
+    if (path === '/api/nadwa/readers' && method === 'POST') {
+      const user = await requireUser(request, env);
+      return await nadwaReaderSignup(request, env, user);
+    }
+    const nadwaReaderMatch = /^\/api\/nadwa\/readers\/([\w-]{8,64})$/.exec(path);
+    if (nadwaReaderMatch && method === 'DELETE') {
+      const user = await requireUser(request, env);
+      return await nadwaReaderDelete(request, env, nadwaReaderMatch[1], user);
+    }
+    if (path === '/api/nadwa/archive' && method === 'GET') return await nadwaArchive(request, env);
     if (path === '/api/rooms' && method === 'GET') return await listRooms(request, env);
     if (path === '/api/rooms' && method === 'POST') return await createRoom(request, env);
     if ((path === '/api/rooms/public' || path === '/api/rooms/feed') && method === 'GET') {
