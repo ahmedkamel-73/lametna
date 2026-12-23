@@ -1,5 +1,6 @@
 // راوتر الـAPI: كل الطلبات تحت /api/
 import { seriesCardPng } from './card.js';
+import { chaptersText } from './count.js';
 import { sendPushToUser, pushPublicKey } from './push.js';
 import {
   json,
@@ -4812,7 +4813,7 @@ export async function handleApi(request, env, ctx, url) {
       const code = (url.searchParams.get('c') || '').replace(/[^a-z0-9]/gi, '');
       if (code) {
         const row = await env.DB.prepare(
-          `SELECT p.id, p.text, p.parent_id, p.short_code, u.display_name
+          `SELECT p.id, p.text, p.parent_id, p.short_code, p.series_title, p.chapter_title, p.series_cover, u.display_name
            FROM posts p JOIN users u ON u.id = p.user_id
            WHERE p.short_code = ? AND p.deleted_at IS NULL AND p.hidden = 0`
         )
@@ -4823,7 +4824,7 @@ export async function handleApi(request, env, ctx, url) {
           let guard = 0;
           while (root.parent_id && guard < 60) {
             const parent = await env.DB.prepare(
-              'SELECT p.id, p.text, p.parent_id, p.short_code FROM posts p WHERE p.id = ? AND p.deleted_at IS NULL AND p.hidden = 0'
+              'SELECT p.id, p.text, p.parent_id, p.short_code, p.series_title, p.chapter_title, p.series_cover FROM posts p WHERE p.id = ? AND p.deleted_at IS NULL AND p.hidden = 0'
             )
               .bind(root.parent_id)
               .first();
@@ -4832,18 +4833,33 @@ export async function handleApi(request, env, ctx, url) {
             guard += 1;
           }
           const firstLine = (String(root.text || '').split('\n').find((line) => line.trim()) || '').trim();
-          const title = firstLine || 'فصل من سلسلة';
+          const seriesTitle = String(root.series_title || '').trim();
+          const chapterTitle = String(row.chapter_title || '').trim();
+          // الكارت: فوق اسم السلسلة، و في النص عنوان الفصل
+          const title = chapterTitle || (seriesTitle || firstLine || 'فصل من سلسلة');
           const count = await env.DB.prepare(
             'SELECT count(*) AS n FROM posts WHERE (id = ? OR parent_id = ?) AND deleted_at IS NULL AND hidden = 0'
           )
             .bind(root.id, root.id)
             .first();
           const n = Number(count?.n || 1);
-          const series = n === 2 ? 'سلسلة من فصلين' : n > 2 ? `سلسلة من ${n} فصول` : 'منشور على لمتنا';
-          const png = await seriesCardPng(env, `${root.short_code || code}-${encodeURIComponent(title).slice(0, 24)}`, {
+          const series = n > 1 ? `سلسلة من ${chaptersText(n)}` : 'منشور على لمتنا';
+          let cover = null;
+          if (root.series_cover) {
+            const obj = await env.MEDIA.get(root.series_cover);
+            if (obj) {
+              const bytes = new Uint8Array(await obj.arrayBuffer());
+              let bin = '';
+              for (let i = 0; i < bytes.length; i += 1) bin += String.fromCharCode(bytes[i]);
+              const mime = /png$/i.test(root.series_cover) ? 'image/png' : 'image/jpeg';
+              cover = `data:${mime};base64,${btoa(bin)}`;
+            }
+          }
+          const png = await seriesCardPng(env, `${root.short_code || code}-${encodeURIComponent(title).slice(0, 24)}${cover ? '-cover' : ''}`, {
             title,
-            series,
+            series: seriesTitle || series,
             author: row.display_name || '',
+            cover,
           }).catch(() => null);
           if (png) {
             return new Response(png, {

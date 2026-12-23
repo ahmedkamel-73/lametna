@@ -1,4 +1,5 @@
 // لمتنا — نقطة الدخول: الـAPI، غرف الصوت (WebSocket → Durable Object)، والملفات الثابتة.
+import { chaptersText, repliesText } from './count.js';
 import { handleApi } from './api.js';
 import { readSession, tokenFrom } from './auth.js';
 import { json, fail } from './util.js';
@@ -177,7 +178,7 @@ function repliesHtml(post) {
       </section>`;
 }
 
-function readerShell({ origin, url, title, description, image, heading, sub, author, posts, cta }) {
+function readerShell({ origin, url, title, ogTitle, description, image, heading, sub, author, posts, cta }) {
   const body = posts
     .map((post, index) => {
       const nav =
@@ -188,6 +189,7 @@ function readerShell({ origin, url, title, description, image, heading, sub, aut
       </nav>`
           : '';
       return `<article class="chapter" id="c${index}">
+      ${post.chapter_label ? `<h2 class="chapter-title">${escapeHtml(post.chapter_label)}</h2>` : ''}
       ${paragraphsHtml(post.text)}
       ${post.image_at ? `<img class="chapter-img" src="${origin}/api/post-image/${post.id}?v=${post.image_at}" alt="">` : ''}
       ${nav}
@@ -201,13 +203,13 @@ function readerShell({ origin, url, title, description, image, heading, sub, aut
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>${escapeHtml(title)} — لمتنا</title>
+  <title>${escapeHtml(ogTitle || title)} — لمتنا</title>
   <meta name="description" content="${escapeHtml(description)}">
   <link rel="canonical" href="${escapeHtml(url)}">
   <meta property="og:url" content="${escapeHtml(url)}">
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="لمتنا">
-  <meta property="og:title" content="${escapeHtml(title)}">
+  <meta property="og:title" content="${escapeHtml(ogTitle || title)}">
   <meta property="og:description" content="${escapeHtml(description)}">
   <meta property="og:image" content="${escapeHtml(image)}">
   <meta property="og:image:width" content="1200">
@@ -241,7 +243,8 @@ function readerShell({ origin, url, title, description, image, heading, sub, aut
     h1 { font-size:1.5rem; line-height:1.5; margin:.4rem 0 .2rem; }
     .sub { color:var(--muted); font-size:.9375rem; margin:0 0 1.2rem; }
     .chapter { background:var(--card); border:1px solid var(--line); border-radius:18px; padding:1.15rem 1.1rem; margin:0 0 1rem; }
-    .chapter-no { color:var(--brand-dark); font-size:.875rem; margin-bottom:.5rem; }
+    .chapter-title { font-size:1.2rem; margin:0 0 .8rem; color:var(--ink); }
+    .chapter-title::after { content:''; display:block; width:64px; height:3px; background:var(--brand); margin-top:.5rem; border-radius:2px; }
     .chapter p { margin:0 0 1rem; }
     .chapter p:last-child { margin-bottom:0; }
     .chapter-img { width:100%; border-radius:14px; display:block; margin:.6rem 0; }
@@ -329,7 +332,7 @@ async function renderReaderPage(request, env, code) {
   }
 
   const chain = await env.DB.prepare(
-    `SELECT p.id, p.text, p.created_at, u.display_name, u.private_account,
+    `SELECT p.id, p.text, p.created_at, p.series_title, p.chapter_title, u.display_name, u.private_account,
             (SELECT pi.updated_at FROM post_images pi WHERE pi.post_id = p.id) AS image_at
      FROM posts p JOIN users u ON u.id = p.user_id
      WHERE (p.id = ? OR p.parent_id = ?) AND p.deleted_at IS NULL AND p.hidden = 0 AND u.private_account = 0
@@ -370,19 +373,32 @@ async function renderReaderPage(request, env, code) {
   const first = posts[0];
   // العنوان = أول سطر من الفصل، الوصف = النص اللي بعده (عشان ما يبقاش عنوان مكرر مرتين في الكارت)
   const firstLine = (first.text.split('\n').find((line) => line.trim()) || '').trim();
-  const heading = titleFromText(firstLine, isSeries ? 90 : 120);
-  const bodyText = first.text.slice(first.text.indexOf(firstLine) + firstLine.length).trim();
+  const seriesTitle = (first.series_title || '').trim();
+  const firstChapter = (first.chapter_title || '').trim();
+  const heading = seriesTitle || titleFromText(firstLine, isSeries ? 90 : 120);
+  const bodyText = seriesTitle
+    ? first.text.trim()
+    : first.text.slice(first.text.indexOf(firstLine) + firstLine.length).trim();
   const description = descriptionFromText(bodyText, 150) || `فصل من ${first.display_name} — لمتنا`;
+  const ogTitle = seriesTitle && firstChapter ? `${seriesTitle}: ${firstChapter}` : heading;
   const withImage = posts.find((item) => item.image_at);
   const image = withImage
     ? `${origin}/api/post-image/${withImage.id}?v=${withImage.image_at}`
     : `${origin}/api/series/card?c=${rootCode}`;
   const totalReplies = posts.reduce((sum, item) => sum + (item.reply_count || 0), 0);
-  const sub = `${first.display_name} · ${posts.length > 1 ? `${posts.length} فصلًا` : 'منشور على لمتنا'}${totalReplies ? ` · ${totalReplies} رد` : ''}${posts.length > 1 ? ' · تنقّل بين الفصول من أسفل كل فصل' : ''}`;
+  const sub = seriesTitle
+    ? `${first.display_name} · ${firstChapter ? `الفصل: ${firstChapter}` : 'فصل'} من «${seriesTitle}»${totalReplies ? ` · ${repliesText(totalReplies)}` : ''}`
+    : `${first.display_name} · ${posts.length > 1 ? chaptersText(posts.length) : 'منشور على لمتنا'}${totalReplies ? ` · ${repliesText(totalReplies)}` : ''}${posts.length > 1 ? ' · تنقّل بين الفصول من أسفل كل فصل' : ''}`;
   const cta = 'عايز ترد أو تتابع؟ اعمل حساب.';
+  posts.forEach((item, index) => {
+    const chapterName = (item.chapter_title || '').trim();
+    item.chapter_label = posts.length > 1
+      ? (chapterName ? `الفصل ${index + 1}: ${chapterName}` : `الفصل ${index + 1}`)
+      : (chapterName || '');
+  });
 
   return new Response(
-    readerShell({ origin, url, title: heading, description, image, heading, sub, posts, cta }),
+    readerShell({ origin, url, title: heading, ogTitle, description, image, heading, sub, posts, cta }),
     { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'public, max-age=60' } }
   );
 }

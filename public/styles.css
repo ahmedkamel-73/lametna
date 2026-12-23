@@ -1564,8 +1564,8 @@ body:not(.view-timeline) #app { padding-bottom: calc(64px + env(safe-area-inset-
   align-items: center;
   gap: .3rem;
   margin: -.2rem 0 .5rem;
-  padding: .35rem .1rem;
-  min-height: 0;
+  padding: .55rem .1rem;
+  min-height: 44px;
   border: 0;
   background: none;
   color: var(--brand-dark);
