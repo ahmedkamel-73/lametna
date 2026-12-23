@@ -28,7 +28,7 @@ import {
 import { NEWS_CATEGORIES, NEWS_SOURCES, getNewsSettings, getTrends, newsFor, recordNewsClick, refreshNews } from './news.js';
 import { nadwaInfo, nadwaSettingsUpdate, nadwaReaderSignup, nadwaReaderDelete, nadwaReaders, nadwaArchive, maybeSendNadwaReminders } from './nadwa.js';
 
-const POST_MAX = 1000;            // أقصى طول منشور
+const POST_MAX = 20000;           // أقصى طول منشور (فصول الكتب)
 // D1 بحد 2,000,000 بايت للصف، و base64 بياخد 1.37 من حجم الصورة تقريباً.
 // فالسقف على طول النص المخزّن نفسه، مش على حجم الصورة بس.
 const POST_IMAGE_MAX_B64 = 1600000;      // ≈ 1.2 ميجا صورة بعد الترميز
@@ -40,7 +40,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const VERIFY_WARN_DAYS = 7;        // آخر أسبوع: تحذير قبل ما الشارة تختفي
 const VERIFY_PRICE_EGP = null;     // لسه لا يوجد تحصيل — السعر بيتحدد لما نختار طريقة الدفع
 const REPLY_MAX = 500;
-const THREAD_MAX = 10;         // أقصى عدد منشورات في التسلسل الواحد
+const THREAD_MAX = 100;        // أقصى عدد منشورات في التسلسل الواحد
 const BIO_MAX = 300;
 const COVER_MAX_BYTES = 500 * 1024;   // أقصى حجم لصورة الغلاف
 const COVER_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp']);
@@ -4803,6 +4803,16 @@ export async function handleApi(request, env, ctx, url) {
           'content-type': 'image/png',
           'cache-control': 'public, max-age=300, s-maxage=3600',
         },
+      });
+    }
+
+    if (path === '/api/series/card' && method === 'GET') {
+      // كارت السلسلة الافتراضي لما أول فصل ما يكونش فيه صورة
+      let obj = await env.MEDIA.get('series/card-default.png');
+      if (!obj) obj = await env.MEDIA.get('nadwa/card-default.png');
+      if (!obj) return Response.redirect('https://lametna.us.ci/icons/icon-512.png', 302);
+      return new Response(obj.body, {
+        headers: { 'content-type': 'image/png', 'cache-control': 'public, max-age=300, s-maxage=3600' },
       });
     }
 

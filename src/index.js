@@ -120,6 +120,90 @@ function descriptionFromText(text, max = 180) {
   return flat.length <= max ? flat : `${flat.slice(0, max).trim()}…`;
 }
 
+/** صفحة السلسلة /s/<code>: معاينة كاملة لفيسبوك + قشرة التطبيق تفتح السلسلة جوه التطبيق. */
+async function renderSeriesPage(request, env, code) {
+  const row = await env.DB.prepare(
+    `SELECT p.id, p.text, p.created_at, p.parent_id, p.short_code, u.display_name,
+            (SELECT pi.updated_at FROM post_images pi WHERE pi.post_id = p.id) AS image_at
+     FROM posts p JOIN users u ON u.id = p.user_id
+     WHERE p.short_code = ? AND p.deleted_at IS NULL AND p.hidden = 0`
+  )
+    .bind(code)
+    .first();
+  if (!row) return null;
+
+  // نوصل لأول منشور في السلسلة (الجذر)، و بنحمي من الحلقات
+  let root = row;
+  let guard = 0;
+  while (root.parent_id && guard < 60) {
+    const parent = await env.DB.prepare(
+      `SELECT p.id, p.text, p.created_at, p.parent_id, p.short_code, u.display_name,
+              (SELECT pi.updated_at FROM post_images pi WHERE pi.post_id = p.id) AS image_at
+       FROM posts p JOIN users u ON u.id = p.user_id
+       WHERE p.id = ? AND p.deleted_at IS NULL AND p.hidden = 0`
+    )
+      .bind(root.parent_id)
+      .first();
+    if (!parent) break;
+    root = parent;
+    guard += 1;
+  }
+
+  const chain = await env.DB.prepare(
+    `SELECT p.id, p.text, p.created_at, u.display_name,
+            (SELECT pi.updated_at FROM post_images pi WHERE pi.post_id = p.id) AS image_at
+     FROM posts p JOIN users u ON u.id = p.user_id
+     WHERE (p.id = ? OR p.parent_id = ?) AND p.deleted_at IS NULL AND p.hidden = 0
+     ORDER BY p.created_at ASC`
+  )
+    .bind(root.id, root.id)
+    .all();
+
+  const posts = chain.results || [];
+  const origin = new URL(request.url).origin;
+  const rootCode = root.short_code || code;
+  const url = `${origin}/s/${rootCode}`;
+  const first = posts[0] || root;
+  const title = titleFromText(first.text, 90);
+  const description = descriptionFromText(first.text, 180) || `سلسلة من ${root.display_name} على لمتنا`;
+  const withImage = posts.find((item) => item.image_at);
+  const image = withImage
+    ? `${origin}/api/post-image/${withImage.id}?v=${withImage.image_at}`
+    : `${origin}/api/series/card?c=${rootCode}`;
+
+  const asset = await env.ASSETS.fetch(new Request(`${origin}/index.html`, { headers: request.headers }));
+  let html = await asset.text();
+
+  const tags = [
+    `<title>${escapeHtml(title)} — لمتنا</title>`,
+    `<meta name="description" content="${escapeHtml(description)}">`,
+    `<link rel="canonical" href="${escapeHtml(url)}">`,
+    `<meta property="og:url" content="${escapeHtml(url)}">`,
+    `<meta property="og:type" content="article">`,
+    `<meta property="og:site_name" content="لمتنا">`,
+    `<meta property="og:title" content="${escapeHtml(title)}">`,
+    `<meta property="og:description" content="${escapeHtml(description)}">`,
+    `<meta property="og:image" content="${escapeHtml(image)}">`,
+    `<meta property="og:image:width" content="1200">`,
+    `<meta property="og:image:height" content="630">`,
+    `<meta name="twitter:card" content="summary_large_image">`,
+    `<meta name="twitter:title" content="${escapeHtml(title)}">`,
+    `<meta name="twitter:description" content="${escapeHtml(description)}">`,
+    `<meta name="twitter:image" content="${escapeHtml(image)}">`,
+  ].join('\n    ');
+
+  html = html.replace(/<title>[^<]*<\/title>/i, '').replace(/<meta\s+(?:name|property)="(?:description|og:[a-z_:]+|twitter:[a-z_:]+)"[^>]*>\s*/gi, '');
+  html = html.replace('</head>', `    ${tags}\n  </head>`);
+
+  return new Response(html, {
+    headers: {
+      'content-type': 'text/html; charset=utf-8',
+      'cache-control': 'no-cache, must-revalidate',
+      'cdn-cache-control': 'no-cache',
+    },
+  });
+}
+
 async function renderPostPage(request, env, code) {
   const row = await env.DB.prepare(
     `SELECT p.id, p.text, p.created_at, u.display_name,
@@ -232,6 +316,11 @@ export default {
     }
     if (path === '/nadwa' || path === '/nadwa/') {
       return withHeaders(await renderNadwaPage(request, env));
+    }
+    const seriesPage = /^\/s\/([a-z0-9]{6,12})$/.exec(path);
+    if (seriesPage) {
+      const page = await renderSeriesPage(request, env, seriesPage[1]);
+      if (page) return withHeaders(page);
     }
     const postPage = /^\/p\/([a-z0-9]{6,12})$/.exec(path);
     if (postPage) {

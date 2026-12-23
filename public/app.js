@@ -168,12 +168,17 @@ function fillAvatar(target, user, size = '') {
   const avatarUrl = user.avatar || user.avatar_url || '';
   if (avatarUrl) {
     const base = avatarUrl.includes('?') ? avatarUrl : version ? `${avatarUrl}?v=${version}` : avatarUrl;
+    // البديل (الحرف الأول) يظهر فورًا، و الصورة تستبدله أول ما تتحمّل — مش حلقة فاضية في النص
+    target.textContent = initial(user.name);
     const img = el('img', { alt: '', src: base });
+    img.addEventListener('load', () => {
+      target.textContent = '';
+      target.append(img);
+    }, { once: true });
     img.addEventListener('error', () => {
       img.remove();
-      target.textContent = initial(user.name);
-    });
-    target.append(img);
+      if (!target.textContent) target.textContent = initial(user.name);
+    }, { once: true });
   } else {
     target.textContent = initial(user.name);
   }
@@ -1638,7 +1643,7 @@ function authorLink(user, node) {
 }
 
 /** بطاقة منشور كاملة (أو مدمجة جوه اقتباس/إعادة نشر). */
-function renderPost(post, { compact = false, chain = null } = {}) {
+function renderPost(post, { compact = false, chain = null, full = false } = {}) {
   const article = el('article', { class: `post${compact ? ' compact' : ''}` });
 
   if (post.pinned && !compact) {
@@ -1687,7 +1692,22 @@ function renderPost(post, { compact = false, chain = null } = {}) {
 
   const parts = [head];
   // منشور بصورة أو فيديو بس: ما بنحطش سطر نص فاضي
-  if (post.text && post.text.trim()) parts.push(el('p', { class: 'post-text' }, ...textNodes(post.text)));
+  if (post.text && post.text.trim()) {
+    // في الخط الزمني: أول 600 حرف بس + «اقرأ المزيد». في صفحة المنشور/السلسلة: النص كامل.
+    const FOLD = 600;
+    const tooLong = !full && !compact && post.text.length > FOLD + 80;
+    const shown = tooLong ? `${post.text.slice(0, FOLD).trim()}…` : post.text;
+    const textEl = el('p', { class: 'post-text' }, ...textNodes(shown));
+    parts.push(textEl);
+    if (tooLong) {
+      const more = el('button', { class: 'read-more', type: 'button', text: 'اقرأ المزيد' });
+      more.addEventListener('click', () => {
+        if (post.short_code) location.href = `/p/${post.short_code}`;
+        else openThread(post.id);
+      });
+      parts.push(more);
+    }
+  }
   if (post.video) {
     const video = el('video', {
       class: 'post-video',
@@ -3044,9 +3064,19 @@ async function openThread(postId) {
     body.replaceChildren();
     trackPostEvents('open', [postId]);
     const chain = data.thread?.length ? data.thread : [data.post];
-    for (const item of chain) {
-      const node = renderPost(item);
+    // وضع القراءة: الفصول الطويلة تتعرض بخط أكبر و عمود أضيق
+    const totalChars = chain.reduce((sum, item) => sum + (item.text ? item.text.length : 0), 0);
+    body.classList.toggle('reading', totalChars > 1200);
+    for (let i = 0; i < chain.length; i += 1) {
+      const item = chain[i];
+      const node = renderPost(item, { full: true });
       node.dataset.postId = item.id;
+      if (chain.length > 1) {
+        const nav = el('div', { class: 'chain-nav' });
+        if (i > 0) nav.append(el('button', { class: 'chain-btn', type: 'button', text: 'السابق', onclick: () => node.previousElementSibling?.scrollIntoView({ block: 'start', behavior: 'smooth' }) }));
+        if (i < chain.length - 1) nav.append(el('button', { class: 'chain-btn', type: 'button', text: 'التالي', onclick: () => node.nextElementSibling?.scrollIntoView({ block: 'start', behavior: 'smooth' }) }));
+        if (nav.childNodes.length) node.append(nav);
+      }
       body.append(node);
     }
   } catch (error) {
@@ -6700,6 +6730,8 @@ function maybeAskPush() {
 function routeFromPath() {
   const byCode = /^\/p\/([a-z0-9]{6,12})$/.exec(location.pathname);
   if (byCode) return { code: byCode[1] };
+  const bySeries = /^\/s\/([a-z0-9]{6,12})$/.exec(location.pathname);
+  if (bySeries) return { code: bySeries[1] };
   const byTag = /^\/tags\/(.+)$/.exec(location.pathname);
   if (byTag) return { tag: decodeURIComponent(byTag[1]) };
   const match = /^\/t\/([\w-]{8,64})$/.exec(location.pathname);

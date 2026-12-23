@@ -1557,3 +1557,38 @@ body:not(.view-timeline) #app { padding-bottom: calc(64px + env(safe-area-inset-
 /* الفوتر سطر واحد: يستخدم عرض الشاشة كامل، و زر التحديث العائم في مكانه */
 .site-footer { margin-inline: 0; max-width: none; flex-wrap: wrap; }
 .site-footer-top { display: none; }
+
+/* ---------- وضع القراءة + الفصول الطويلة ---------- */
+.read-more {
+  display: inline-flex;
+  align-items: center;
+  gap: .3rem;
+  margin: -.2rem 0 .5rem;
+  padding: .35rem .1rem;
+  min-height: 0;
+  border: 0;
+  background: none;
+  color: var(--brand-dark);
+  font-family: inherit;
+  font-size: .9375rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.read-more:hover { text-decoration: underline; }
+#thread-body.reading { max-width: 680px; margin-inline: auto; }
+#thread-body.reading .post { padding: 1.1rem 1.15rem; }
+#thread-body.reading .post-text { font-size: 1.0625rem; line-height: 2.05; letter-spacing: .002em; }
+#thread-body.reading .post-text + .post-text { margin-top: .9rem; }
+.chain-nav { display: flex; justify-content: space-between; gap: .6rem; margin-top: .8rem; padding-top: .6rem; border-top: 1px dashed var(--line); }
+.chain-btn {
+  min-height: 0;
+  padding: .4rem .9rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: .9375rem;
+  cursor: pointer;
+}
+.chain-btn:hover { background: #fbf3e6; }
