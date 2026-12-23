@@ -27,7 +27,7 @@
   <link rel="apple-touch-icon" href="/icons/icon-192.png">
   <style>html{background:#fef7ec}html[data-theme="dark"]{background:#141210}</style>
   <script src="/theme.js?v=3.28"></script>
-  <link rel="stylesheet" href="/styles.css?v=3.125">
+  <link rel="stylesheet" href="/styles.css?v=3.126">
 </head>
 <body>
   <div id="push-ask" class="push-ask" hidden>
@@ -180,7 +180,27 @@
               <button id="thread-add" class="btn ghost small" type="button" title="أضف منشور للتسلسل" aria-label="أضف منشور للتسلسل">+ سلسلة</button>
               <span id="composer-count" class="counter" dir="ltr" hidden></span>
             </div>
-            <button id="post-submit" class="btn primary" type="button">نشر</button>
+            <div class="composer-publish">
+              <button id="post-submit" class="btn primary" type="button">نشر</button>
+              <button id="post-schedule" class="btn ghost" type="button" aria-expanded="false" aria-controls="schedule-panel">جدولة</button>
+            </div>
+          </div>
+          <div id="schedule-panel" class="schedule-panel" hidden>
+            <h3 class="schedule-title">جدولة المنشور</h3>
+            <div class="schedule-fields">
+              <label class="schedule-field" for="schedule-date">التاريخ
+                <input id="schedule-date" type="text" inputmode="numeric" dir="ltr" placeholder="23/12/2026" autocomplete="off">
+              </label>
+              <label class="schedule-field" for="schedule-time">الساعة (24)
+                <input id="schedule-time" type="text" inputmode="numeric" dir="ltr" placeholder="18:36" autocomplete="off">
+              </label>
+            </div>
+            <p class="hint">بتوقيت القاهرة، بنظام 24 ساعة. يُنشر المنشور تلقائيًا في هذا الوقت.</p>
+            <p class="schedule-error" id="schedule-error" hidden></p>
+            <div class="schedule-actions">
+              <button id="schedule-confirm" class="btn primary" type="button">تأكيد الجدولة</button>
+              <button id="schedule-close" class="btn ghost" type="button">إلغاء</button>
+            </div>
           </div>
           <input id="composer-photo-file" type="file" accept="image/*" hidden>
           <input id="composer-video-file" type="file" accept="video/*" hidden>
@@ -202,6 +222,10 @@
             <img id="composer-photo-img" alt="">
             <button id="composer-photo-clear" class="btn ghost small" type="button">إزالة الصورة</button>
           </div>
+        </div>
+        <div id="scheduled-list" class="scheduled-list" hidden>
+          <h3 class="schedule-title">المجدول</h3>
+          <div id="scheduled-items" class="scheduled-items"></div>
         </div>
         <div id="wall" class="wall"></div>
         <button id="load-more" class="btn ghost wide" type="button" hidden>الأقدم أولًا</button>
@@ -810,6 +834,6 @@
       <button id="user-card-close" class="btn ghost" type="button">إغلاق</button>
     </div>
   </div>
-  <script type="module" src="/app.js?v=7.59"></script>
+  <script type="module" src="/app.js?v=7.61"></script>
 </body>
 </html>

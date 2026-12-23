@@ -42,7 +42,7 @@ new_sqlite_classes = ["RoomDO"]
 
 # مهمة دورية: تحديث الأخبار + تذكيرات اللمة + فتح غرفتها في ميعادها
 [triggers]
-crons = ["*/5 * * * *"]
+crons = ["* * * * *"]
 
 [observability]
 enabled = true

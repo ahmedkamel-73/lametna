@@ -872,6 +872,10 @@ async function createPost(request, env) {
   const user = await requireActiveUser(request, env);
   await rate(user, env, `post:${user.id}`, 12, 10 * 60 * 1000, 'نشر كثير في وقت قصير.');
   const body = await readJson(request);
+  // منشور مجدول: يُحفظ في جدول منفصل و لا يظهر لأحد قبل وقته
+  if (body.publish_at !== undefined && body.publish_at !== null && body.publish_at !== '') {
+    return await schedulePost(env, user, body);
+  }
   // المنشور ممكن يكون صورة أو فيديو بدون نص، فالنص هنا اختياري — بس بشرط وجود ميديا
   const text = cleanTextOptional(body.text, POST_MAX);
   if (!text && body.media !== true) throw new HttpError(400, 'text_required', 'لا يمكن نشر منشور فارغ.');
@@ -950,6 +954,423 @@ async function createPost(request, env) {
   await notifyMentions(env, { actorId: user.id, text, postId: id, skip: [quotedOwner].filter(Boolean) });
   const post = await fetchPost(env, id, user.id);
   return json({ post }, 201);
+}
+
+/* ------------------------------------------------------------------ */
+/* المنشورات المجدولة                                                   */
+/* الأوقات تُخزَّن بالمللي ثانية بتوقيت UTC، و الواجهة تتعامل بتوقيت القاهرة. */
+/* كل منشور مجدول يعيش في جدول مستقل حتى يحين وقته، فلا يظهر لأحد قبله.  */
+/* ------------------------------------------------------------------ */
+
+const SCHEDULED_MAX_PENDING = 50;
+const SCHEDULED_MAX_AHEAD_MS = 366 * 24 * 60 * 60 * 1000;
+const SCHEDULED_MAX_ATTEMPTS = 5;
+
+const SCHEDULED_COLUMNS = `id, user_id, text, publish_at, created_at, status, post_id, error,
+  parent_id, series_title, chapter_title, quoted_id,
+  image_mime, image_b64, video_key, video_mime, video_bytes, video_ms,
+  audio_key, audio_mime, audio_bytes, audio_ms, audio_peaks`;
+
+/** وقت الجدولة: مللي ثانية أو نص ISO، و لازم يكون في المستقبل. */
+function parsePublishAt(value) {
+  let ms = NaN;
+  if (typeof value === 'number') ms = value;
+  else if (typeof value === 'string' && value.trim()) {
+    const trimmed = value.trim();
+    ms = /^\d+$/.test(trimmed) ? Number(trimmed) : Date.parse(trimmed);
+  }
+  if (!Number.isFinite(ms)) {
+    throw new HttpError(400, 'bad_publish_at', 'وقت الجدولة غير صالح. اختر التاريخ و الساعة.');
+  }
+  const current = Date.now();
+  if (ms <= current) {
+    throw new HttpError(400, 'publish_at_past', 'لا يمكن جدولة منشور في وقت فات. اختر وقتًا بعد الآن.');
+  }
+  if (ms - current > SCHEDULED_MAX_AHEAD_MS) {
+    throw new HttpError(400, 'publish_at_far', 'وقت الجدولة بعيد جدًا. اختر وقتًا خلال السنة القادمة.');
+  }
+  return Math.round(ms);
+}
+
+function scheduledJson(row) {
+  return {
+    id: row.id,
+    text: row.text,
+    publish_at: Number(row.publish_at),
+    created_at: Number(row.created_at),
+    status: row.status,
+    post_id: row.post_id || '',
+    error: row.error || '',
+    parent_id: row.parent_id || '',
+    series_title: row.series_title || '',
+    chapter_title: row.chapter_title || '',
+    has_image: Boolean(row.image_b64),
+    has_video: Boolean(row.video_key),
+    has_audio: Boolean(row.audio_key),
+  };
+}
+
+async function scheduledRowFor(env, user, id) {
+  const row = await env.DB.prepare(`SELECT ${SCHEDULED_COLUMNS} FROM scheduled_posts WHERE id = ? AND user_id = ?`)
+    .bind(id, user.id)
+    .first();
+  if (!row) throw new HttpError(404, 'not_found', 'المنشور المجدول غير موجود.');
+  return row;
+}
+
+/** جدولة منشور: نص، و يجوز معه فصل في سلسلة أو اقتباس، و الصورة أو الفيديو أو الصوت تُرفع بعده. */
+async function schedulePost(env, user, body) {
+  const text = cleanTextOptional(body.text, POST_MAX);
+  const wantsMedia = body.media === true;
+  if (!text && !wantsMedia) throw new HttpError(400, 'text_required', 'لا يمكن جدولة منشور فارغ.');
+  const wantsSeries = Boolean(body.parent_id) || Boolean(cleanOptionalSeries(body.series_title));
+  if ((wantsSeries || text.length > PLAIN_POST_MAX) && !user.can_series) {
+    throw new HttpError(403, 'series_forbidden', 'النشر في السلاسل و النصوص الطويلة متاح لحسابات الكتّاب فقط.');
+  }
+  if (!wantsSeries && text.length > PLAIN_POST_MAX) {
+    throw new HttpError(400, 'text_too_long_plain', 'النص أطول من حد المنشور العادي. اختر سلسلة لنشر نص طويل.');
+  }
+
+  let parentId = null;
+  let seriesTitle = cleanOptionalSeries(body.series_title);
+  const chapterTitle = cleanOptionalSeries(body.chapter_title);
+  if (body.parent_id) {
+    const parent = await env.DB.prepare(
+      'SELECT id, parent_id, series_title FROM posts WHERE id = ? AND deleted_at IS NULL'
+    )
+      .bind(String(body.parent_id))
+      .first();
+    if (!parent) throw new HttpError(404, 'not_found', 'المنشور الأصلي غير موجود.');
+    parentId = parent.parent_id || parent.id;
+    if (!seriesTitle) seriesTitle = parent.series_title || '';
+    const count = await env.DB.prepare(
+      'SELECT count(*) AS c FROM posts WHERE (id = ? OR parent_id = ?) AND deleted_at IS NULL'
+    )
+      .bind(parentId, parentId)
+      .first();
+    if ((count?.c || 0) >= THREAD_MAX) {
+      throw new HttpError(400, 'thread_too_long', `أقصى طول للتسلسل ${THREAD_MAX} منشور.`);
+    }
+  }
+
+  let quotedId = null;
+  if (body.quoted_id) {
+    const quoted = await env.DB.prepare('SELECT id FROM posts WHERE id = ? AND deleted_at IS NULL')
+      .bind(String(body.quoted_id))
+      .first();
+    if (!quoted) throw new HttpError(404, 'not_found', 'المنشور الذي تقتبسه غير موجود.');
+    quotedId = quoted.id;
+  }
+
+  const publishAt = parsePublishAt(body.publish_at);
+  const pending = await env.DB.prepare(
+    "SELECT count(*) AS c FROM scheduled_posts WHERE user_id = ? AND status = 'pending'"
+  )
+    .bind(user.id)
+    .first();
+  if ((pending?.c || 0) >= SCHEDULED_MAX_PENDING) {
+    throw new HttpError(400, 'schedule_limit', `أقصى عدد للمنشورات المجدولة ${SCHEDULED_MAX_PENDING} منشورًا.`);
+  }
+  const id = newId();
+  const ts = now();
+  await env.DB.prepare(
+    `INSERT INTO scheduled_posts
+       (id, user_id, text, publish_at, created_at, updated_at, status, parent_id, series_title, chapter_title, quoted_id)
+     VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?)`
+  )
+    .bind(id, user.id, text, publishAt, ts, ts, parentId, seriesTitle || null, chapterTitle || null, quotedId)
+    .run();
+  return json({ scheduled: true, item: scheduledJson({ id, text, publish_at: publishAt, created_at: ts, status: 'pending', parent_id: parentId, series_title: seriesTitle, chapter_title: chapterTitle }) }, 201);
+}
+
+/** قائمة صاحبها فقط: ما زال مجدولًا أو تعذّر نشره. */
+async function listScheduled(request, env) {
+  const user = await requireUser(request, env);
+  const { results } = await env.DB.prepare(
+    `SELECT ${SCHEDULED_COLUMNS} FROM scheduled_posts
+      WHERE user_id = ? AND status IN ('pending', 'failed')
+      ORDER BY CASE status WHEN 'failed' THEN 0 ELSE 1 END, publish_at ASC LIMIT 50`
+  )
+    .bind(user.id)
+    .all();
+  return json({ items: (results || []).map(scheduledJson) });
+}
+
+async function updateScheduled(request, env, id) {
+  const user = await requireActiveUser(request, env);
+  const body = await readJson(request);
+  const row = await scheduledRowFor(env, user, id);
+  if (row.status !== 'pending') throw new HttpError(400, 'not_pending', 'لا يمكن تعديل منشور بدأ نشره أو أُلغي.');
+  let text = row.text;
+  if (body.text !== undefined) {
+    text = cleanTextOptional(body.text, POST_MAX);
+    const hasMedia = Boolean(row.image_b64 || row.video_key || row.audio_key);
+    if (!text && !hasMedia) throw new HttpError(400, 'text_required', 'لا يمكن أن يكون المنشور فارغًا.');
+    if (!row.parent_id && text.length > PLAIN_POST_MAX) {
+      throw new HttpError(400, 'text_too_long_plain', 'النص أطول من حد المنشور العادي.');
+    }
+  }
+  let publishAt = Number(row.publish_at);
+  if (body.publish_at !== undefined && body.publish_at !== null && body.publish_at !== '') {
+    publishAt = parsePublishAt(body.publish_at);
+  }
+  const updated = await env.DB.prepare(
+    "UPDATE scheduled_posts SET text = ?, publish_at = ?, updated_at = ? WHERE id = ? AND user_id = ? AND status = 'pending'"
+  )
+    .bind(text, publishAt, now(), id, user.id)
+    .run();
+  if (!updated.meta || updated.meta.changes !== 1) {
+    throw new HttpError(409, 'not_pending', 'تغيّر المنشور المجدول قبل الحفظ. أعد المحاولة.');
+  }
+  return json({ item: scheduledJson({ ...row, text, publish_at: publishAt }) });
+}
+
+/** إلغاء الجدولة: يحذف الميديا المرفوعة معه من التخزين كذلك. */
+async function cancelScheduled(request, env, id) {
+  const user = await requireActiveUser(request, env);
+  const row = await scheduledRowFor(env, user, id);
+  const ts = now();
+  const result = await env.DB.prepare(
+    "UPDATE scheduled_posts SET status = 'cancelled', cancelled_at = ?, updated_at = ? WHERE id = ? AND user_id = ? AND status = 'pending'"
+  )
+    .bind(ts, ts, id, user.id)
+    .run();
+  if (!result.meta || result.meta.changes !== 1) {
+    throw new HttpError(404, 'not_found', 'المنشور المجدول غير موجود أو بدأ نشره.');
+  }
+  for (const key of [row.video_key, row.audio_key].filter(Boolean)) {
+    await env.MEDIA.delete(key).catch(() => {});
+  }
+  return json({ ok: true, cancelled: true });
+}
+
+/** صورة مع منشور مجدول: تُحفظ كما هي و تُنسخ للمنشور وقت النشر. */
+async function putScheduledImage(request, env, id) {
+  const user = await requireActiveUser(request, env);
+  const row = await scheduledRowFor(env, user, id);
+  if (row.status !== 'pending') throw new HttpError(400, 'not_pending', 'بدأ نشر هذا المنشور.');
+  const body = await readJson(request, 2600000);
+  const data = typeof body.data === 'string' ? body.data : '';
+  const match = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=\s]+)$/.exec(data);
+  if (!match) throw new HttpError(400, 'bad_image', 'الصورة غير مقروءة. استخدم JPG أو PNG.');
+  const mime = match[1];
+  const b64 = match[2].replace(/\s+/g, '');
+  if (b64.length > POST_IMAGE_MAX_B64) {
+    const mb = ((POST_IMAGE_MAX_B64 * 0.75) / 1000000).toFixed(1);
+    throw new HttpError(400, 'image_too_big', `الصورة كبيرة. أقصى حجم ${mb} ميجابايت — جرّب صورة أصغر.`);
+  }
+  await env.DB.prepare('UPDATE scheduled_posts SET image_mime = ?, image_b64 = ?, updated_at = ? WHERE id = ?')
+    .bind(mime, b64, now(), id)
+    .run();
+  return json({ image: true });
+}
+
+async function putScheduledVideo(request, env, id, url) {
+  const user = await requireActiveUser(request, env);
+  const row = await scheduledRowFor(env, user, id);
+  if (row.status !== 'pending') throw new HttpError(400, 'not_pending', 'بدأ نشر هذا المنشور.');
+  const durationMs = Math.round(Number(url.searchParams.get('duration_ms')) || 0);
+  if (!durationMs || durationMs > VIDEO_MAX_MS) {
+    throw new HttpError(400, 'video_too_long', 'أقصى مدة للفيديو 60 ثانية. اقتطعه وجرّب مرة أخرى.');
+  }
+  const mime = (request.headers.get('content-type') || '').split(';')[0].trim();
+  if (!['video/mp4', 'video/webm', 'video/quicktime'].includes(mime)) {
+    throw new HttpError(400, 'bad_video', 'الفيديو غير مقروء. جرّب ملف MP4.');
+  }
+  const buf = await request.arrayBuffer();
+  if (!buf || buf.byteLength === 0) throw new HttpError(400, 'empty_video', 'الفيديو فارغ.');
+  if (buf.byteLength > VIDEO_MAX_BYTES) {
+    const mb = Math.round(VIDEO_MAX_BYTES / 1000000);
+    throw new HttpError(413, 'video_too_big', `حجم الفيديو أكبر من ${mb} ميجابايت. جرّب فيديو أقصر.`);
+  }
+  const ts = now();
+  const ext = mime === 'video/webm' ? 'webm' : 'mp4';
+  const key = `scheduled/${id}/${ts}.${ext}`;
+  await env.MEDIA.put(key, buf, {
+    httpMetadata: { contentType: mime, cacheControl: 'private, max-age=0, must-revalidate' },
+  });
+  if (row.video_key) await env.MEDIA.delete(row.video_key).catch(() => {});
+  await env.DB.prepare(
+    'UPDATE scheduled_posts SET video_key = ?, video_mime = ?, video_bytes = ?, video_ms = ?, updated_at = ? WHERE id = ?'
+  )
+    .bind(key, mime, buf.byteLength, durationMs, ts, id)
+    .run();
+  return json({ video: true, bytes: buf.byteLength, duration_ms: durationMs });
+}
+
+async function putScheduledAudio(request, env, id, url) {
+  const user = await requireActiveUser(request, env);
+  const row = await scheduledRowFor(env, user, id);
+  if (row.status !== 'pending') throw new HttpError(400, 'not_pending', 'بدأ نشر هذا المنشور.');
+  const durationMs = Math.round(Number(url.searchParams.get('duration_ms')) || 0);
+  if (!durationMs || durationMs > AUDIO_MAX_MS) {
+    throw new HttpError(400, 'audio_too_long', 'أقصى مدة للصوت 3 دقائق. جرّب تسجيلًا أقصر.');
+  }
+  const mime = (request.headers.get('content-type') || '').split(';')[0].trim();
+  if (!['audio/webm', 'audio/mp4', 'audio/ogg', 'audio/mpeg'].includes(mime)) {
+    throw new HttpError(400, 'bad_audio', 'الصوت غير مقروء. جرّب التسجيل مرة أخرى.');
+  }
+  const buf = await request.arrayBuffer();
+  if (!buf || buf.byteLength === 0) throw new HttpError(400, 'empty_audio', 'التسجيل فارغ.');
+  if (buf.byteLength > AUDIO_MAX_BYTES) {
+    throw new HttpError(413, 'audio_too_big', 'حجم التسجيل أكبر من المسموح. جرّب تسجيلًا أقصر.');
+  }
+  const peaks = String(url.searchParams.get('peaks') || '')
+    .split(',')
+    .map((value) => Math.max(0, Math.min(100, Math.round(Number(value) || 0))))
+    .slice(0, 64)
+    .join(',');
+  const ts = now();
+  const ext = mime === 'audio/mp4' ? 'm4a' : mime === 'audio/mpeg' ? 'mp3' : mime === 'audio/ogg' ? 'ogg' : 'webm';
+  const key = `scheduled/audio/${id}/${ts}.${ext}`;
+  await env.MEDIA.put(key, buf, {
+    httpMetadata: { contentType: mime, cacheControl: 'private, max-age=0, must-revalidate' },
+  });
+  if (row.audio_key) await env.MEDIA.delete(row.audio_key).catch(() => {});
+  await env.DB.prepare(
+    'UPDATE scheduled_posts SET audio_key = ?, audio_mime = ?, audio_bytes = ?, audio_ms = ?, audio_peaks = ?, updated_at = ? WHERE id = ?'
+  )
+    .bind(key, mime, buf.byteLength, durationMs, peaks, ts, id)
+    .run();
+  return json({ audio: true, bytes: buf.byteLength, duration_ms: durationMs, peaks });
+}
+
+/** إزالة ميديا منشور مجدول قبل نشره. */
+async function clearScheduledMedia(request, env, id, kind) {
+  const user = await requireActiveUser(request, env);
+  const row = await scheduledRowFor(env, user, id);
+  if (row.status !== 'pending') throw new HttpError(400, 'not_pending', 'بدأ نشر هذا المنشور.');
+  if (kind === 'image') {
+    await env.DB.prepare('UPDATE scheduled_posts SET image_mime = NULL, image_b64 = NULL, updated_at = ? WHERE id = ?')
+      .bind(now(), id)
+      .run();
+  } else if (kind === 'video') {
+    if (row.video_key) await env.MEDIA.delete(row.video_key).catch(() => {});
+    await env.DB.prepare(
+      'UPDATE scheduled_posts SET video_key = NULL, video_mime = NULL, video_bytes = NULL, video_ms = NULL, updated_at = ? WHERE id = ?'
+    )
+      .bind(now(), id)
+      .run();
+  } else if (kind === 'audio') {
+    if (row.audio_key) await env.MEDIA.delete(row.audio_key).catch(() => {});
+    await env.DB.prepare(
+      'UPDATE scheduled_posts SET audio_key = NULL, audio_mime = NULL, audio_bytes = NULL, audio_ms = NULL, audio_peaks = NULL, updated_at = ? WHERE id = ?'
+    )
+      .bind(now(), id)
+      .run();
+  } else {
+    throw new HttpError(400, 'bad_media', 'نوع الملف غير معروف.');
+  }
+  return json({ ok: true, removed: kind });
+}
+
+/**
+ * مهمة الـcron: تحويل كل ما حان وقته من مجدول إلى منشور.
+ * لو الـcron تأخر أو وقع، المنشور يُنشر متأخرًا لا يُلغى: الشرط publish_at <= الآن.
+ */
+export async function publishDueScheduled(env) {
+  const current = Date.now();
+  // صفوف علقت في «جاري النشر» (توقف التنفيذ في النص): نرجعها للطابور بعد 5 دقائق
+  await env.DB.prepare(
+    "UPDATE scheduled_posts SET status = 'pending', updated_at = ? WHERE status = 'publishing' AND updated_at < ?"
+  )
+    .bind(current, current - 5 * 60 * 1000)
+    .run()
+    .catch(() => {});
+  const { results } = await env.DB.prepare(
+    `SELECT ${SCHEDULED_COLUMNS} FROM scheduled_posts
+      WHERE status = 'pending' AND publish_at <= ?
+      ORDER BY publish_at ASC LIMIT 50`
+  )
+    .bind(current)
+    .all();
+  let published = 0;
+  for (const row of results || []) {
+    // حجز الصف: لو أكتر من تنفيذ اشتغل في نفس اللحظة، واحد فقط ينشر
+    const claim = await env.DB.prepare(
+      "UPDATE scheduled_posts SET status = 'publishing', attempts = attempts + 1, updated_at = ? WHERE id = ? AND status = 'pending'"
+    )
+      .bind(Date.now(), row.id)
+      .run();
+    if (!claim.meta || claim.meta.changes !== 1) continue;
+    try {
+      const owner = await env.DB.prepare('SELECT id, can_series FROM users WHERE id = ?').bind(row.user_id).first();
+      if (!owner) throw new Error('owner_missing');
+      let parentId = null;
+      if (row.parent_id) {
+        const parent = await env.DB.prepare('SELECT id, parent_id FROM posts WHERE id = ? AND deleted_at IS NULL')
+          .bind(row.parent_id)
+          .first();
+        if (!parent) throw new Error('series_parent_missing');
+        parentId = parent.parent_id || parent.id;
+      }
+      const postId = newId();
+      const code = await uniqueShortCode(env);
+      const at = Date.now();
+      await env.DB.prepare(
+        `INSERT INTO posts (id, user_id, text, created_at, parent_id, quoted_id, short_code, series_title, chapter_title)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+        .bind(postId, row.user_id, row.text, at, parentId, row.quoted_id || null, code, row.series_title || null, row.chapter_title || null)
+        .run();
+      await saveTags(env, postId, row.text, at);
+      if (row.image_b64) {
+        await env.DB.prepare(
+          'INSERT INTO post_images (post_id, mime, data_b64, updated_at) VALUES (?1, ?2, ?3, ?4) ON CONFLICT(post_id) DO UPDATE SET mime = ?2, data_b64 = ?3, updated_at = ?4'
+        )
+          .bind(postId, row.image_mime || 'image/jpeg', row.image_b64, at)
+          .run();
+      }
+      if (row.video_key) {
+        await env.DB.prepare(
+          `INSERT INTO post_videos (post_id, object_key, mime, bytes, duration_ms, created_at)
+           VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+           ON CONFLICT(post_id) DO UPDATE SET object_key = ?2, mime = ?3, bytes = ?4, duration_ms = ?5, created_at = ?6`
+        )
+          .bind(postId, row.video_key, row.video_mime || 'video/mp4', row.video_bytes || 0, row.video_ms || 0, at)
+          .run();
+      }
+      if (row.audio_key) {
+        await env.DB.prepare(
+          `INSERT INTO post_audio (post_id, object_key, mime, bytes, duration_ms, peaks, created_at)
+           VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+           ON CONFLICT(post_id) DO UPDATE SET object_key = ?2, mime = ?3, bytes = ?4, duration_ms = ?5, peaks = ?6, created_at = ?7`
+        )
+          .bind(postId, row.audio_key, row.audio_mime || 'audio/webm', row.audio_bytes || 0, row.audio_ms || 0, row.audio_peaks || '', at)
+          .run();
+      }
+      if (row.quoted_id) {
+        const quoted = await env.DB.prepare('SELECT user_id FROM posts WHERE id = ?').bind(row.quoted_id).first();
+        if (quoted?.user_id) {
+          await notify(env, { userId: quoted.user_id, actorId: row.user_id, kind: 'quote', postId: row.quoted_id, preview: row.text });
+        }
+      }
+      // الإشعارات تُرسل الآن، وقت النشر الفعلي لا وقت الجدولة
+      await notifyMentions(env, { actorId: row.user_id, text: row.text, postId });
+      await env.DB.prepare(
+        "UPDATE scheduled_posts SET status = 'published', post_id = ?, error = NULL, updated_at = ? WHERE id = ?"
+      )
+        .bind(postId, at, row.id)
+        .run();
+      published += 1;
+    } catch (error) {
+      const attempts = Number(row.attempts || 0) + 1;
+      // سبب واضح لصاحب المنشور، يظهر في قايمة «المجدول» نفسها
+      const code = String(error?.message || '');
+      // سبب دائم (السلسلة أو الحساب اتمسح): فشل من أول مرة، ما فيش فايدة من إعادة المحاولة
+      const permanent = code === 'series_parent_missing' || code === 'owner_missing';
+      const giveUp = permanent || attempts >= SCHEDULED_MAX_ATTEMPTS;
+      const reason = code === 'series_parent_missing'
+        ? 'السلسلة الأصلية لم تعد موجودة.'
+        : code === 'owner_missing'
+          ? 'الحساب لم يعد موجودًا.'
+          : `تعذّر النشر (${code.slice(0, 60) || 'خطأ غير معروف'}).`;
+      await env.DB.prepare('UPDATE scheduled_posts SET status = ?, error = ?, updated_at = ? WHERE id = ?')
+        .bind(giveUp ? 'failed' : 'pending', reason, Date.now(), row.id)
+        .run();
+    }
+  }
+  return { published };
 }
 
 async function repostPost(request, env, postId) {
@@ -4673,6 +5094,22 @@ export async function handleApi(request, env, ctx, url) {
       }
       return response;
     }
+
+    // المنشورات المجدولة
+    if (path === '/api/scheduled' && method === 'GET') return await listScheduled(request, env);
+    const scheduledMedia = /^\/api\/scheduled\/([\w-]{8,64})\/(image|video|audio)$/.exec(path);
+    if (scheduledMedia && method === 'PUT') {
+      const kind = scheduledMedia[2];
+      if (kind === 'image') return await putScheduledImage(request, env, scheduledMedia[1]);
+      if (kind === 'video') return await putScheduledVideo(request, env, scheduledMedia[1], url);
+      return await putScheduledAudio(request, env, scheduledMedia[1], url);
+    }
+    if (scheduledMedia && method === 'DELETE') {
+      return await clearScheduledMedia(request, env, scheduledMedia[1], scheduledMedia[2]);
+    }
+    const scheduledMatch = /^\/api\/scheduled\/([\w-]{8,64})$/.exec(path);
+    if (scheduledMatch && method === 'PUT') return await updateScheduled(request, env, scheduledMatch[1]);
+    if (scheduledMatch && method === 'DELETE') return await cancelScheduled(request, env, scheduledMatch[1]);
 
     const threadMatch = /^\/api\/posts\/([\w-]{8,64})\/thread$/.exec(path);
     if (threadMatch && method === 'PUT') return await setPostThread(request, env, threadMatch[1]);

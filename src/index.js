@@ -1,6 +1,6 @@
 // لمتنا — نقطة الدخول: الـAPI، غرف الصوت (WebSocket → Durable Object)، والملفات الثابتة.
 import { chaptersText, repliesText } from './count.js';
-import { handleApi } from './api.js';
+import { handleApi, publishDueScheduled } from './api.js';
 import { readSession, tokenFrom } from './auth.js';
 import { json, fail } from './util.js';
 import { RoomDO } from './room.js';
@@ -448,10 +448,23 @@ async function redirectLegacyThread(env, request, id) {
 
 import { refreshNews } from './news.js';
 
+const NEWS_REFRESH_MIN_MS = 10 * 60 * 1000;
+
+/** تحديث الأخبار مرة كل 10 دقائق على الأكثر، مهما تكرر تشغيل الـcron. */
+async function refreshNewsIfStale(env) {
+  const row = await env.DB.prepare('SELECT max(fetched_at) AS t FROM news_cache').first().catch(() => null);
+  const last = Number(row?.t || 0);
+  if (Date.now() - last < NEWS_REFRESH_MIN_MS) return;
+  await refreshNews(env);
+}
+
 export default {
   // تحديث دوري للأخبار (كل 15 دقيقة) عشان الكاش يفضل طازج.
   async scheduled(event, env, ctx) {
-    ctx.waitUntil(refreshNews(env).catch(() => {}));
+    // المنشورات المجدولة: تُنشر أول ما يحين وقتها (الـcron كل دقيقة)
+    ctx.waitUntil(publishDueScheduled(env).catch(() => {}));
+    // الأخبار: تُحدَّث كل 10 دقائق كحد أقصى، حتى مع تشغيل الـcron كل دقيقة
+    ctx.waitUntil(refreshNewsIfStale(env).catch(() => {}));
     // اللمة الأسبوعية: تذكيرات قبلها بيوم و قبلها ساعة، و فتح الغرفة في ميعادها
     ctx.waitUntil(maybeSendNadwaReminders(env).catch(() => {}));
     ctx.waitUntil(maybeOpenNadwaRoom(env).catch(() => {}));

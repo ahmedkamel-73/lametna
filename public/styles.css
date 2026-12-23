@@ -1692,3 +1692,58 @@ body:not(.view-timeline) #app { padding-bottom: calc(64px + env(safe-area-inset-
   #dm-new-sheet { display: flex; flex-direction: column; justify-content: center; align-items: center; padding: 24px; }
   #dm-new-sheet .sheet-card { width: min(480px, 100%); border-radius: 20px; }
 }
+
+/* ---------------- المنشورات المجدولة ---------------- */
+.composer-publish { display: flex; align-items: center; gap: .5rem; flex: 0 0 auto; }
+.composer-publish .btn { min-height: 44px; }
+
+.schedule-panel {
+  margin-top: .75rem;
+  padding: .85rem;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--soft);
+}
+.schedule-title { margin: 0 0 .6rem; font-size: 1rem; font-weight: 700; color: var(--ink); }
+.schedule-fields { display: flex; flex-wrap: wrap; gap: .6rem; }
+.schedule-field { display: flex; flex-direction: column; gap: .3rem; font-size: .875rem; color: var(--muted); font-weight: 600; }
+.schedule-field input {
+  min-height: 44px;
+  padding: .5rem .6rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  background: var(--card);
+  color: var(--ink);
+  font: inherit;
+  font-size: 1rem;
+}
+.schedule-field input:focus-visible { outline: 2px solid var(--brand-dark); outline-offset: 2px; }
+.schedule-panel .hint { margin: .5rem 0 0; color: var(--muted); font-size: .8125rem; }
+.schedule-error { margin: .5rem 0 0; color: var(--danger); font-size: .875rem; font-weight: 600; }
+.schedule-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .7rem; }
+.schedule-actions .btn { min-height: 44px; }
+
+.scheduled-list { margin: .75rem 0 0; padding: .85rem; border: 1px solid var(--line); border-radius: 14px; background: var(--card-soft); }
+.scheduled-items { display: flex; flex-direction: column; gap: .6rem; }
+.scheduled-item { display: flex; flex-wrap: wrap; align-items: flex-start; gap: .6rem; padding: .7rem; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
+.scheduled-main { flex: 1 1 14rem; min-width: 0; }
+.scheduled-text { margin: 0; color: var(--ink); font-size: .9375rem; line-height: 1.6; overflow-wrap: anywhere; white-space: pre-wrap; max-height: 4.8em; overflow: hidden; }
+.scheduled-when { display: block; margin-top: .3rem; color: var(--muted); font-size: .8125rem; font-weight: 600; }
+.scheduled-actions { display: flex; flex-wrap: wrap; gap: .4rem; }
+.scheduled-actions .btn { min-height: 44px; }
+.scheduled-edit { display: flex; flex-direction: column; gap: .5rem; flex: 1 1 100%; }
+.scheduled-edit textarea { width: 100%; }
+.scheduled-head { display: flex; flex-wrap: wrap; gap: .35rem; margin-bottom: .3rem; }
+.scheduled-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: .15rem .5rem;
+  border-radius: 999px;
+  background: var(--brand-soft);
+  color: var(--brand-dark);
+  font-size: .75rem;
+  font-weight: 700;
+}
+.schedule-field input::placeholder { color: var(--muted); opacity: .8; }
+
+.scheduled-failed { color: var(--danger); }

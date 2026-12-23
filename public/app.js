@@ -345,7 +345,7 @@ function switchView(view) {
   for (const tab of $$('.tab')) tab.classList.toggle('active', tab.dataset.view === view);
   for (const section of $$('.view')) section.hidden = section.id !== `view-${view}`;
   document.body.classList.toggle('view-timeline', view === 'timeline');
-  if (view === 'timeline') { loadWall(true); loadStories(); loadLiveRooms(); }
+  if (view === 'timeline') { loadWall(true); loadStories(); loadLiveRooms(); loadScheduled(); }
   if (view === 'rooms') loadRooms();
   if (view === 'news') loadNews();
   if (view === 'messages') loadDm();
@@ -576,10 +576,10 @@ $('#composer-video-file').addEventListener('change', async (event) => {
 });
 
 /** رفع الفيديو بـXHR لعرض نسبة الرفع. */
-function uploadVideo(postId, video, onProgress) {
+function uploadVideo(postId, video, onProgress, path = `/api/posts/${postId}/video`) {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
-    xhr.open('PUT', `/api/posts/${postId}/video?duration_ms=${video.durationMs}`);
+    xhr.open('PUT', `${path}?duration_ms=${video.durationMs}`);
     xhr.setRequestHeader('content-type', video.blob.type || 'video/webm');
     xhr.upload.onprogress = (event) => {
       if (event.lengthComputable && onProgress) onProgress((event.loaded / event.total) * 100);
@@ -1077,6 +1077,354 @@ $('#post-submit').addEventListener('click', async () => {
     button.disabled = false;
   }
 });
+
+/* ---------------- المنشورات المجدولة ---------------- */
+
+const CAIRO_TZ = 'Africa/Cairo';
+const SCHEDULE_FORMAT = new Intl.DateTimeFormat('ar-EG-u-nu-latn', {
+  timeZone: CAIRO_TZ,
+  weekday: 'long',
+  day: 'numeric',
+  month: 'long',
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: false,
+});
+
+const AR_DIGITS = '٠١٢٣٤٥٦٧٨٩';
+const FA_DIGITS = '۰۱۲۳۴۵۶۷۸۹';
+/** أرقام لاتينية دائمًا، حتى لو كتبها المستخدم عربية */
+function latinDigits(value) {
+  return String(value || '').replace(/[٠-٩۰-۹]/g, (digit) => {
+    const arabic = AR_DIGITS.indexOf(digit);
+    return String(arabic >= 0 ? arabic : FA_DIGITS.indexOf(digit));
+  });
+}
+
+function cairoParts(date) {
+  const dtf = new Intl.DateTimeFormat('en-US', {
+    timeZone: CAIRO_TZ,
+    hour12: false,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  });
+  const out = {};
+  for (const part of dtf.formatToParts(date)) out[part.type] = part.value;
+  return out;
+}
+
+/** فرق القاهرة عن UTC بالدقائق في لحظة معينة (يتغير مع التوقيت الصيفي). */
+function cairoOffsetMinutes(date) {
+  const p = cairoParts(date);
+  const asUtc = Date.UTC(
+    Number(p.year),
+    Number(p.month) - 1,
+    Number(p.day),
+    Number(p.hour) % 24,
+    Number(p.minute),
+    Number(p.second)
+  );
+  return Math.round((asUtc - date.getTime()) / 60000);
+}
+
+/** «23/12/2026» أو «2026-12-23» → يوم و شهر و سنة */
+function parseDateField(value) {
+  const parts = latinDigits(value).trim().split(/[\/\-.\s]+/).filter(Boolean).map(Number);
+  if (parts.length !== 3 || parts.some((part) => !Number.isFinite(part))) return null;
+  let [first, second, third] = parts;
+  if (first > 1900) return { year: first, month: second, day: third };
+  if (third < 1000) third += 2000;
+  return { day: first, month: second, year: third };
+}
+
+/** «18:36» → ساعة و دقيقة بنظام 24 ساعة */
+function parseTimeField(value) {
+  const match = /^(\d{1,2})[:.](\d{1,2})$/.exec(latinDigits(value).trim());
+  if (!match) return null;
+  const hour = Number(match[1]);
+  const minute = Number(match[2]);
+  if (hour > 23 || minute > 59) return null;
+  return { hour, minute };
+}
+
+/** تاريخ و ساعة بتوقيت القاهرة → مللي ثانية UTC */
+function cairoToUtc(dateValue, timeValue) {
+  const date = parseDateField(dateValue);
+  const time = parseTimeField(timeValue);
+  if (!date || !time) return NaN;
+  if (date.month < 1 || date.month > 12 || date.day < 1 || date.day > 31) return NaN;
+  const naive = Date.UTC(date.year, date.month - 1, date.day, time.hour, time.minute, 0);
+  // نتحقق أن التاريخ موجود فعلًا (مش 31 فبراير)
+  const check = new Date(naive);
+  if (check.getUTCMonth() !== date.month - 1 || check.getUTCDate() !== date.day) return NaN;
+  let guess = naive - cairoOffsetMinutes(new Date(naive)) * 60000;
+  guess = naive - cairoOffsetMinutes(new Date(guess)) * 60000;
+  return guess;
+}
+
+function cairoDateValue(ms) {
+  const p = cairoParts(new Date(ms));
+  return `${p.day}/${p.month}/${p.year}`;
+}
+
+function cairoTimeValue(ms) {
+  const p = cairoParts(new Date(ms));
+  return `${String(Number(p.hour) % 24).padStart(2, '0')}:${p.minute}`;
+}
+
+const scheduleText = (ms) => SCHEDULE_FORMAT.format(new Date(ms));
+
+function setScheduleError(message) {
+  const box = $('#schedule-error');
+  if (!box) return;
+  box.textContent = message || '';
+  box.hidden = !message;
+}
+
+function openSchedulePanel() {
+  const panel = $('#schedule-panel');
+  if (!panel) return;
+  const start = Date.now() + 60 * 60 * 1000;
+  const dateInput = $('#schedule-date');
+  const timeInput = $('#schedule-time');
+  if (dateInput && !dateInput.value) dateInput.value = cairoDateValue(start);
+  if (timeInput && !timeInput.value) timeInput.value = cairoTimeValue(start);
+  setScheduleError('');
+  panel.hidden = false;
+  $('#post-schedule')?.setAttribute('aria-expanded', 'true');
+}
+
+function closeSchedulePanel() {
+  const panel = $('#schedule-panel');
+  if (panel) panel.hidden = true;
+  $('#post-schedule')?.setAttribute('aria-expanded', 'false');
+}
+
+$('#post-schedule')?.addEventListener('click', () => {
+  const panel = $('#schedule-panel');
+  if (panel && !panel.hidden) closeSchedulePanel();
+  else openSchedulePanel();
+});
+$('#schedule-close')?.addEventListener('click', closeSchedulePanel);
+
+$('#schedule-confirm')?.addEventListener('click', async () => {
+  const button = $('#schedule-confirm');
+  const texts = composerBoxes()
+    .map((box) => box.value.trim())
+    .filter(Boolean);
+  const hasMedia = !!(state.pendingVideo || state.pendingImage || state.pendingAudio);
+  if (texts.length > 1) {
+    setScheduleError('الجدولة لمنشور واحد. أزل المنشورات الإضافية قبل الجدولة.');
+    return;
+  }
+  if (!texts.length && !hasMedia) {
+    setScheduleError('اكتب نصًا أو أضف صورة أو فيديو أو تسجيلًا صوتيًا قبل الجدولة.');
+    return;
+  }
+  if (pendingCover) {
+    setScheduleError('غلاف السلسلة لا يُجدول. ارفع الغلاف مع فصل يُنشر مباشرة، أو أزل الغلاف.');
+    return;
+  }
+  const publishAt = cairoToUtc($('#schedule-date')?.value, $('#schedule-time')?.value);
+  if (!Number.isFinite(publishAt)) {
+    setScheduleError('التاريخ أو الساعة غير مقروءين. اكتب التاريخ يوم/شهر/سنة، و الساعة بنظام 24 ساعة.');
+    return;
+  }
+  if (publishAt <= Date.now()) {
+    setScheduleError('هذا الوقت فات. اختر وقتًا بعد الآن.');
+    return;
+  }
+
+  const body = { text: texts[0] || '', publish_at: publishAt };
+  if (hasMedia) body.media = true;
+  const seriesSelect = $('#composer-series-select');
+  const seriesValue = seriesSelect ? seriesSelect.value : '';
+  const chapterTitle = ($('#composer-chapter-title')?.value || '').trim();
+  let parentId = state.threadParent?.id || null;
+  if (seriesValue === 'new') {
+    const seriesName = ($('#composer-series-title')?.value || '').trim();
+    if (seriesName) body.series_title = seriesName;
+    if (chapterTitle) body.chapter_title = chapterTitle;
+  } else if (seriesValue) {
+    parentId = seriesValue;
+    if (chapterTitle) body.chapter_title = chapterTitle;
+  }
+  if (parentId) body.parent_id = parentId;
+  if (state.quoteOf && !parentId) body.quoted_id = state.quoteOf.id;
+
+  button.disabled = true;
+  setScheduleError('');
+  try {
+    const created = await api('/api/posts', { method: 'POST', body });
+    const scheduledId = created?.item?.id;
+    if (!scheduledId) throw new Error('لم تُحفظ الجدولة. أعد المحاولة.');
+    if (state.pendingImage) {
+      await api(`/api/scheduled/${scheduledId}/image`, { method: 'PUT', body: { data: state.pendingImage } });
+    }
+    if (state.pendingAudio) {
+      setVideoProgress(0, 'جارٍ رفع التسجيل…');
+      try {
+        await uploadAudio('scheduled', scheduledId, state.pendingAudio, (percent) =>
+          setVideoProgress(percent, `جارٍ رفع التسجيل… ${Math.round(percent)}٪`)
+        );
+      } finally {
+        setVideoProgress(null);
+      }
+      await clearAudioDraft();
+    }
+    if (state.pendingVideo) {
+      setVideoProgress(0, 'جارٍ رفع الفيديو…');
+      try {
+        await uploadVideo(
+          scheduledId,
+          state.pendingVideo,
+          (percent) => setVideoProgress(percent, `جارٍ رفع الفيديو… ${Math.round(percent)}٪`),
+          `/api/scheduled/${scheduledId}/video`
+        );
+      } finally {
+        setVideoProgress(null);
+      }
+    }
+    resetComposer();
+    closeSchedulePanel();
+    await loadScheduled();
+    toast(`تمت الجدولة: ${scheduleText(publishAt)}`);
+  } catch (error) {
+    setScheduleError(error.message);
+  } finally {
+    button.disabled = false;
+  }
+});
+
+async function loadScheduled() {
+  const box = $('#scheduled-list');
+  const items = $('#scheduled-items');
+  if (!box || !items) return;
+  if (!state.me) {
+    box.hidden = true;
+    return;
+  }
+  let data = { items: [] };
+  try {
+    data = await api('/api/scheduled');
+  } catch {
+    box.hidden = true;
+    return;
+  }
+  const list = data.items || [];
+  box.hidden = list.length === 0;
+  items.replaceChildren(...list.map((item) => scheduledRow(item)));
+}
+
+function scheduledRow(item) {
+  const row = el('div', { class: 'scheduled-item' });
+  const main = el('div', { class: 'scheduled-main' });
+  const head = el('div', { class: 'scheduled-head' });
+  const seriesLabel = [item.series_title, item.chapter_title].filter(Boolean).join(' — ');
+  if (seriesLabel) head.append(el('span', { class: 'scheduled-tag', text: seriesLabel }));
+  const media = [];
+  if (item.has_image) media.push('صورة');
+  if (item.has_video) media.push('فيديو');
+  if (item.has_audio) media.push('تسجيل صوتي');
+  if (media.length) head.append(el('span', { class: 'scheduled-tag', text: `مع ${media.join(' و ')}` }));
+  if (head.childNodes.length) main.append(head);
+  main.append(el('p', { class: 'scheduled-text', dir: 'auto', text: item.text || '' }));
+  const failed = item.status === 'failed' || Boolean(item.error);
+  main.append(
+    el('span', {
+      class: failed ? 'scheduled-when scheduled-failed' : 'scheduled-when',
+      text: failed
+        ? `تعذّر النشر: ${item.error || 'سبب غير معروف'}. ألغِه و جرّب منشورًا جديدًا.`
+        : `يُنشر ${scheduleText(item.publish_at)} بتوقيت القاهرة`,
+    })
+  );
+  const actions = el('div', { class: 'scheduled-actions' });
+  const edit = el('button', { class: 'btn ghost small', type: 'button', text: 'تعديل' });
+  edit.addEventListener('click', () => editScheduledRow(row, item));
+  const cancel = el('button', { class: 'btn ghost small', type: 'button', text: 'إلغاء الجدولة' });
+  cancel.addEventListener('click', async () => {
+    cancel.disabled = true;
+    try {
+      await api(`/api/scheduled/${item.id}`, { method: 'DELETE' });
+      await loadScheduled();
+      toast('أُلغيت الجدولة');
+    } catch (error) {
+      toast(error.message, true);
+      cancel.disabled = false;
+    }
+  });
+  actions.append(edit, cancel);
+  row.append(main, actions);
+  return row;
+}
+
+function editScheduledRow(row, item) {
+  row.replaceChildren();
+  const form = el('div', { class: 'scheduled-edit' });
+  const area = el('textarea', {
+    class: 'composer-input',
+    rows: '3',
+    maxlength: '20000',
+    dir: 'auto',
+    'aria-label': 'نص المنشور المجدول',
+  });
+  area.value = item.text || '';
+  const fields = el('div', { class: 'schedule-fields' });
+  const dateInput = el('input', {
+    type: 'text',
+    inputmode: 'numeric',
+    dir: 'ltr',
+    placeholder: 'يوم/شهر/سنة',
+    'aria-label': 'تاريخ النشر',
+  });
+  const timeInput = el('input', {
+    type: 'text',
+    inputmode: 'numeric',
+    dir: 'ltr',
+    placeholder: 'الساعة 24',
+    'aria-label': 'ساعة النشر',
+  });
+  dateInput.value = cairoDateValue(item.publish_at);
+  timeInput.value = cairoTimeValue(item.publish_at);
+  fields.append(
+    el('label', { class: 'schedule-field' }, 'التاريخ', dateInput),
+    el('label', { class: 'schedule-field' }, 'الساعة', timeInput)
+  );
+  const actions = el('div', { class: 'schedule-actions' });
+  const save = el('button', { class: 'btn primary small', type: 'button', text: 'حفظ' });
+  const back = el('button', { class: 'btn ghost small', type: 'button', text: 'إلغاء' });
+  save.addEventListener('click', async () => {
+    const publishAt = cairoToUtc(dateInput.value, timeInput.value);
+    if (!Number.isFinite(publishAt)) {
+      toast('التاريخ أو الساعة غير مقروءين. اكتب التاريخ يوم/شهر/سنة، و الساعة بنظام 24 ساعة.', true);
+      return;
+    }
+    if (publishAt <= Date.now()) {
+      toast('هذا الوقت فات. اختر وقتًا بعد الآن.', true);
+      return;
+    }
+    save.disabled = true;
+    try {
+      await api(`/api/scheduled/${item.id}`, {
+        method: 'PUT',
+        body: { text: area.value.trim(), publish_at: publishAt },
+      });
+      await loadScheduled();
+      toast('حُفظ التعديل');
+    } catch (error) {
+      toast(error.message, true);
+      save.disabled = false;
+    }
+  });
+  back.addEventListener('click', () => loadScheduled());
+  actions.append(save, back);
+  form.append(area, fields, actions);
+  row.append(form);
+}
 
 /* ---------------- الخط الزمني ---------------- */
 
@@ -3081,7 +3429,9 @@ function uploadAudio(kind, ownerId, clip, onProgress) {
         ? `/api/replies/${ownerId}/audio`
         : kind === 'dm'
           ? `/api/dm/messages/${ownerId}/audio`
-          : `/api/posts/${ownerId}/audio`;
+          : kind === 'scheduled'
+            ? `/api/scheduled/${ownerId}/audio`
+            : `/api/posts/${ownerId}/audio`;
     const xhr = new XMLHttpRequest();
     xhr.open('PUT', `${path}?${params}`);
     xhr.setRequestHeader('content-type', clip.blob.type || 'audio/webm');
@@ -5413,11 +5763,8 @@ function openRoom(code) {
   client.addEventListener('peer-failed', () => {
     showRoomNotice('تعذّر الاتصال الصوتي بأحد المشاركين. اخرج ثم ادخل مرة أخرى.');
   });
-  client.addEventListener('sfu', (event) => {
-    if (event.detail.mode === 'mesh') {
-      showRoomNotice('جودة الصوت قد تكون أقل على الشبكات المقيّدة.');
-    }
-  });
+  // ملاحظة: مفيش إشعار للمستخدم لما الغرفة تنزل من SFU لـmesh.
+  // ده تفصيل نقل داخلي مش المستخدم يقدر يعمل حاجة فيه، و إشعار «الجودة أقل» ضوضاء.
   client.addEventListener('speaker-cap', (event) => {
     toast(`عدد المتحدثين في الغرفة: ${event.detail.value}`);
   });
