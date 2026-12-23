@@ -898,31 +898,38 @@ textarea { resize: vertical; min-height: 72px; }
 
 /* تذييل الموقع */
 .site-footer {
-  margin: .6rem auto 0;
-  padding: .15rem .5rem .35rem;
+  margin: .5rem auto 0;
+  padding: .2rem .5rem .3rem;
   border-top: 1px solid var(--line);
   display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
   justify-content: center;
+  gap: 0;
   max-width: 680px;
   width: 100%;
+  line-height: 1.2;
 }
-.site-footer-links { display: flex; flex-wrap: wrap; gap: 0 .45rem; justify-content: center; align-items: center; }
+.site-footer-links { display: flex; flex-wrap: nowrap; gap: 0 .4rem; justify-content: center; align-items: center; }
+@media (max-width: 420px) { .site-footer a, .site-footer-link { font-size: .8125rem; } .site-footer-links { gap: 0 .3rem; } }
 .site-footer a, .site-footer-link {
   color: var(--muted);
   text-decoration: none;
   font-size: .875rem;
   background: none;
   border: 0;
-  padding: .1rem .1rem;
-  min-height: 44px;
+  padding: 0;
+  min-height: 0;
   display: inline-flex;
   align-items: center;
+  white-space: nowrap;
   cursor: pointer;
 }
 .site-footer a:hover, .site-footer-link:hover { color: var(--brand-dark); text-decoration: underline; }
 .site-footer-top {
-  width: 44px;
-  height: 44px;
+  width: 28px;
+  height: 28px;
+  margin-inline-start: .35rem;
   border-radius: 50%;
   border: 1px solid var(--line);
   background: var(--card);
@@ -936,7 +943,9 @@ textarea { resize: vertical; min-height: 72px; }
   padding: 0;
 }
 .site-footer-line { margin: 0; color: var(--muted); font-size: .875rem; }
-.site-footer-tagline { margin: .45rem 0 0; text-align: center; color: var(--muted); font-size: .875rem; }
+.site-footer-tagline { margin: 0 0 0 .5rem; color: var(--muted); font-size: .8125rem; white-space: nowrap; }
+.site-footer-tagline::before { content: '· '; }
+@media (max-width: 640px) { .site-footer-tagline { display: none; } }
 /* الفوتر في الصفحة الرئيسية بس؛ باقي الشاشات بتسيب مساحة شريط التبويبات فقط */
 body:not(.view-timeline) .site-footer { display: none; }
 body:not(.view-timeline) #app { padding-bottom: calc(64px + env(safe-area-inset-bottom, 0px)); }
@@ -1539,3 +1548,7 @@ body:not(.view-timeline) #app { padding-bottom: calc(64px + env(safe-area-inset-
 .notify-row { display: flex; align-items: center; gap: .45rem; font-size: .92rem; }
 .mute-list { display: flex; flex-direction: column; gap: .4rem; }
 .mute-row { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+
+/* الفوتر سطر واحد: يستخدم عرض الشاشة كامل، و زر التحديث العائم في مكانه */
+.site-footer { margin-inline: 0; padding-inline: .4rem 3rem; max-width: none; }
+.site-footer-top { display: none; }

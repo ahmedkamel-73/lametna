@@ -2842,8 +2842,28 @@ function editStamp(ts) {
   }
 }
 
+async function fillEditThreadOptions(post) {
+  const select = $('#edit-thread');
+  if (!select) return;
+  select.replaceChildren(el('option', { value: '', text: 'منشور مستقل' }));
+  try {
+    const data = await api('/api/me/posts');
+    const candidates = (data.posts || []).filter(
+      (p) => p.id !== post.id && !p.parent_id && !p.repost_of
+    );
+    for (const candidate of candidates.slice(0, 20)) {
+      const label = (candidate.text || 'منشور').replace(/\s+/g, ' ').slice(0, 50);
+      select.append(el('option', { value: candidate.id, text: `${label} (#${candidate.short_code || ''})` }));
+    }
+    select.value = post.parent_id || '';
+  } catch {
+    /* لو فشل التحميل، الاختيار يفضل «منشور مستقل» */
+  }
+}
+
 function openEditSheet(post) {
   editingPost = post;
+  fillEditThreadOptions(post);
   const box = $('#edit-text');
   box.value = post.text || '';
   updateEditCount();
@@ -2910,6 +2930,10 @@ $('#edit-save').addEventListener('click', async () => {
   button.disabled = true;
   button.textContent = 'جارٍ الحفظ…';
   try {
+    const wantedParent = $('#edit-thread') ? $('#edit-thread').value : (post.parent_id || '');
+    if (String(wantedParent || '') !== String(post.parent_id || '')) {
+      await api(`/api/posts/${post.id}/thread`, { method: 'PUT', body: { parent_id: wantedParent || null } });
+    }
     const data = await api(`/api/posts/${post.id}`, { method: 'PUT', body: { text } });
     const updated = data.post;
     for (const p of state.posts) if (p.id === updated.id) Object.assign(p, updated);

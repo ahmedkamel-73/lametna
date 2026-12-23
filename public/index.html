@@ -27,7 +27,7 @@
   <link rel="apple-touch-icon" href="/icons/icon-192.png">
   <style>html{background:#fef7ec}html[data-theme="dark"]{background:#141210}</style>
   <script src="/theme.js?v=3.28"></script>
-  <link rel="stylesheet" href="/styles.css?v=3.89">
+  <link rel="stylesheet" href="/styles.css?v=3.94">
 </head>
 <body>
   <div id="push-ask" class="push-ask" hidden>
@@ -159,7 +159,7 @@
               <button id="composer-photo" class="btn ghost small" type="button" title="صورة من الجهاز">صورة</button>
               <button id="composer-video" class="btn ghost small" type="button" title="فيديو حتى 60 ثانية">فيديو</button>
               <button id="composer-audio" class="btn ghost small" type="button" title="تسجيل صوتي حتى 3 دقائق">تسجيل صوتي</button>
-              <button id="thread-add" class="btn ghost small" type="button" title="إضافة تكملة للسلسلة" aria-label="إضافة تكملة للسلسلة">+ تكملة</button>
+              <button id="thread-add" class="btn ghost small" type="button" title="أضف منشور للتسلسل" aria-label="أضف منشور للتسلسل">+ سلسلة</button>
               <span id="composer-count" class="counter" dir="ltr" hidden></span>
             </div>
             <button id="post-submit" class="btn primary" type="button">نشر</button>
@@ -430,7 +430,7 @@
         </div>
 
         <div class="card">
-          <h2 class="card-title">الناس</h2>
+          <h2 class="card-title">الأشخاص</h2>
           <input id="people-search" type="search" placeholder="ابحث عن شخص" dir="auto">
           <div id="people-list" class="people-list"></div>
         </div>
@@ -538,11 +538,11 @@
 
     <footer class="site-footer" id="site-footer">
       <nav class="site-footer-links" aria-label="روابط الموقع">
-        <a href="/about.html">من نحن</a>
-        <a href="/terms.html">شروط الاستخدام</a>
-        <a href="/rules.html">قواعد النشر</a>
-        <a href="/privacy.html">الخصوصية</a>
-        <a href="/contact.html">اتصل بنا</a>
+        <a href="/about.html" aria-label="من نحن">من نحن</a>
+        <a href="/terms.html" aria-label="شروط الاستخدام">الشروط</a>
+        <a href="/rules.html" aria-label="قواعد النشر">القواعد</a>
+        <a href="/privacy.html" aria-label="الخصوصية">الخصوصية</a>
+        <a href="/contact.html" aria-label="اتصل بنا">اتصل بنا</a>
         <button id="footer-top" class="site-footer-top" type="button" aria-label="إلى الأعلى" title="إلى الأعلى">↑</button>
       </nav>
       <p class="site-footer-tagline">لمتنا - مساحتك الحرة</p>
@@ -730,6 +730,11 @@
       <div class="edit-foot">
         <span id="edit-count" class="counter" dir="ltr" hidden></span>
       </div>
+      <label class="edit-thread-label" for="edit-thread">السلسلة</label>
+      <select id="edit-thread" class="edit-thread">
+        <option value="">منشور مستقل</option>
+      </select>
+      <p id="edit-thread-hint" class="hint">اختر منشورًا من منشوراتك لتصبح هذه تكملة له في سلسلة.</p>
       <p id="edit-error" class="hint bad" hidden></p>
       <button id="edit-save" class="btn primary wide" type="button">حفظ التعديل</button>
       <button id="edit-cancel" class="btn ghost wide" type="button">إلغاء</button>
@@ -782,6 +787,6 @@
       <button id="user-card-close" class="btn ghost" type="button">إغلاق</button>
     </div>
   </div>
-  <script type="module" src="/app.js?v=7.20"></script>
+  <script type="module" src="/app.js?v=7.23"></script>
 </body>
 </html>

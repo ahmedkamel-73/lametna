@@ -1412,6 +1412,49 @@ async function deletePost(request, env, postId) {
 }
 
 /* تعديل المنشور: لصاحبه فقط، والفرض على السيرفر قبل أي حاجة في الواجهة. */
+/** ضم منشور لسلسلة أو فصله عنها بعد النشر. */
+async function setPostThread(request, env, postId) {
+  const user = await requireActiveUser(request, env);
+  await rate(user, env, `thread:${user.id}`, 30, 10 * 60 * 1000, 'تعديل سلاسل كثير في وقت قصير.');
+  const body = await readJson(request);
+  const post = await env.DB.prepare(
+    'SELECT id, user_id, parent_id, repost_of FROM posts WHERE id = ? AND deleted_at IS NULL'
+  )
+    .bind(postId)
+    .first();
+  if (!post) throw new HttpError(404, 'not_found', 'المنشور غير موجود.');
+  if (post.user_id !== user.id) throw new HttpError(403, 'forbidden', 'لا يمكنك تعديل سلسلة منشور ليس لك.');
+  if (post.repost_of) throw new HttpError(400, 'cannot_thread', 'إعادة النشر لا تُضاف لسلسلة.');
+
+  const rawParent = body.parent_id === null || body.parent_id === '' ? null : String(body.parent_id || '');
+  if (rawParent === postId) throw new HttpError(400, 'bad_parent', 'المنشور لا يكون سلسلة لنفسه.');
+
+  if (rawParent) {
+    const parent = await env.DB.prepare(
+      'SELECT id, user_id, parent_id FROM posts WHERE id = ? AND deleted_at IS NULL'
+    )
+      .bind(rawParent)
+      .first();
+    if (!parent) throw new HttpError(404, 'bad_parent', 'المنشور الذي تريد الانضمام إليه غير موجود.');
+    if (parent.user_id !== user.id) throw new HttpError(403, 'bad_parent', 'يمكنك الانضمام لسلاسلك فقط.');
+    if (parent.parent_id) throw new HttpError(400, 'bad_parent', 'اختر أول منشور في السلسلة.');
+    // منع الحلقات: نمشي لفوق من الأب و نتأكد إننا ما نرجعش للمنشور نفسه
+    let cursor = parent.parent_id;
+    let guard = 0;
+    while (cursor && guard < 30) {
+      if (cursor === postId) throw new HttpError(400, 'cycle', 'هذه الإضافة ستُنشئ حلقة في السلسلة.');
+      const up = await env.DB.prepare('SELECT parent_id FROM posts WHERE id = ?').bind(cursor).first();
+      cursor = up?.parent_id || null;
+      guard += 1;
+    }
+  }
+
+  await env.DB.prepare('UPDATE posts SET parent_id = ? WHERE id = ? AND deleted_at IS NULL')
+    .bind(rawParent, postId)
+    .run();
+  return json({ ok: true, post: await fetchPost(env, postId, user.id) });
+}
+
 async function editPost(request, env, postId) {
   const user = await requireActiveUser(request, env);
   await rate(user, env, `edit:${user.id}`, 20, 10 * 60 * 1000, 'تعديل كثير في وقت قصير.');
@@ -4479,6 +4522,8 @@ export async function handleApi(request, env, ctx, url) {
     if (path === '/api/wall' && method === 'GET') return await getWall(request, env, url);
     if (path === '/api/posts' && method === 'POST') return await createPost(request, env);
 
+    const threadMatch = /^\/api\/posts\/([\w-]{8,64})\/thread$/.exec(path);
+    if (threadMatch && method === 'PUT') return await setPostThread(request, env, threadMatch[1]);
     const byCodeMatch = /^\/api\/posts\/by-code\/([a-z0-9]{6,12})$/.exec(path);
     if (byCodeMatch && method === 'GET') return await getPostByCode(request, env, byCodeMatch[1]);
     if (path === '/api/link-preview' && method === 'GET') return await linkPreview(request, env, url);
