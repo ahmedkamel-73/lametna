@@ -106,6 +106,81 @@ async function ensureFirstAdmin(env) {
 
 const isHttps = (request) => new URL(request.url).protocol === 'https:';
 
+/* ------------------------------------------------------------------ */
+/* رابط الدعوة                                                          */
+/* ------------------------------------------------------------------ */
+
+const INVITE_ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789';
+
+function makeInviteCode() {
+  const bytes = crypto.getRandomValues(new Uint8Array(8));
+  let out = '';
+  for (const b of bytes) out += INVITE_ALPHABET[b % INVITE_ALPHABET.length];
+  return out;
+}
+
+/** كود الدعوة بيتعمل مرة واحدة و بيفضل ثابت للمستخدم. */
+async function ensureInviteCode(env, userId) {
+  const row = await env.DB.prepare('SELECT invite_code FROM users WHERE id = ?').bind(userId).first();
+  if (row?.invite_code) return row.invite_code;
+  for (let i = 0; i < 6; i++) {
+    const code = makeInviteCode();
+    try {
+      await env.DB.prepare('UPDATE users SET invite_code = ? WHERE id = ? AND invite_code IS NULL')
+        .bind(code, userId)
+        .run();
+    } catch {
+      continue; // تصادم نادر جدًا: كود تاني
+    }
+    const after = await env.DB.prepare('SELECT invite_code FROM users WHERE id = ?').bind(userId).first();
+    if (after?.invite_code) return after.invite_code;
+  }
+  throw new HttpError(500, 'invite_failed', 'مش قادر أعمل رابط دعوة دلوقتي.');
+}
+
+/** كود الدعوة من رابط حد: بيرجع صاحب الكود لو موجود و نشط، و إلا null. */
+async function inviteOwner(env, code) {
+  const clean = String(code || '').trim().toLowerCase();
+  if (!/^[a-z0-9]{6,16}$/.test(clean)) return null;
+  const row = await env.DB.prepare(
+    "SELECT id FROM users WHERE invite_code = ? AND deleted_at IS NULL AND status = 'active'"
+  )
+    .bind(clean)
+    .first();
+  return row?.id || null;
+}
+
+async function myInvite(request, env) {
+  const user = await requireUser(request, env);
+  const code = await ensureInviteCode(env, user.id);
+  const origin = new URL(request.url).origin;
+  const total = await env.DB.prepare(
+    'SELECT count(*) AS c FROM users WHERE referred_by = ? AND deleted_at IS NULL'
+  )
+    .bind(user.id)
+    .first();
+  const { results } = await env.DB.prepare(
+    `SELECT u.id, u.display_name, u.username, u.created_at, u.referred_at,
+            (SELECT '/api/avatar/' || u.id || '?v=' || a.updated_at FROM avatars a WHERE a.user_id = u.id) AS avatar_url
+     FROM users u WHERE u.referred_by = ? AND u.deleted_at IS NULL
+     ORDER BY u.created_at DESC LIMIT 100`
+  )
+    .bind(user.id)
+    .all();
+  return json({
+    code,
+    link: `${origin}/?ref=${code}`,
+    count: total?.c || 0,
+    invitees: (results || []).map((row) => ({
+      id: row.id,
+      name: row.display_name,
+      username: row.username,
+      joined_at: row.created_at,
+      avatar: row.avatar_url || null,
+    })),
+  });
+}
+
 async function login(request, env) {
   // من غير أي بيانات عن الجهاز أو العنوان: حد عام لمحاولات الدخول بس
   await requireRate(env, 'login:all', 200, 10 * 60 * 1000, 'محاولات دخول كثيرة. انتظر 10 دقائق.');
@@ -157,6 +232,7 @@ async function login(request, env) {
   } else {
     const displayName = validName(body.name);
     const username = validUsername(body.username);
+    const invitedBy = await inviteOwner(env, body.invite);
     const taken = await env.DB.prepare('SELECT id FROM users WHERE username = ?').bind(username).first();
     if (taken) throw new HttpError(409, 'username_taken', 'اسم المستخدم هذا مستخدم بالفعل. جرّب اسمًا غيره.');
     const id = newId();
@@ -164,10 +240,21 @@ async function login(request, env) {
     const codeHash = await hashCode(code);
     const isFirst = !(await env.DB.prepare('SELECT id FROM users LIMIT 1').first());
     await env.DB.prepare(
-      `INSERT INTO users (id, handle, username, display_name, bio, code_hash, created_at, last_seen_at, role)
-       VALUES (?, ?, ?, ?, '', ?, ?, ?, ?)`
+      `INSERT INTO users (id, handle, username, display_name, bio, code_hash, created_at, last_seen_at, role, referred_by, referred_at)
+       VALUES (?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?)`
     )
-      .bind(id, normalizeHandle(displayName), username, displayName, codeHash, ts, ts, isFirst ? 'admin' : 'user')
+      .bind(
+        id,
+        normalizeHandle(displayName),
+        username,
+        displayName,
+        codeHash,
+        ts,
+        ts,
+        isFirst ? 'admin' : 'user',
+        invitedBy && invitedBy !== id ? invitedBy : null,
+        invitedBy && invitedBy !== id ? ts : null
+      )
       .run();
     user = {
       id,
@@ -3228,6 +3315,7 @@ export async function handleApi(request, env, ctx, url) {
     if (path === '/api/me/posts' && method === 'GET') return await myPosts(request, env);
     if (path === '/api/me/saved' && method === 'GET') return await listSaved(request, env);
     if (path === '/api/me/blocks' && method === 'GET') return await listBlocks(request, env);
+    if (path === '/api/me/invite' && method === 'GET') return await myInvite(request, env);
 
     const avatarMatch = /^\/api\/avatar\/([\w-]{8,64})$/.exec(path);
     if (avatarMatch && method === 'GET') return await getAvatar(env, avatarMatch[1], request);

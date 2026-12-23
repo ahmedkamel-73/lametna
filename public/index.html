@@ -284,6 +284,21 @@
           <div id="my-blocks" class="mini-list"></div>
         </div>
 
+        <div class="card" id="invite-card">
+          <div class="panel-head">
+            <h2 class="card-title">رابط الدعوة</h2>
+            <span id="invite-count" class="verify-flag">0</span>
+          </div>
+          <p class="hint">اللي يسجّل من الرابط ده يتحسب إنه جه عن طريقك.</p>
+          <div class="row">
+            <input id="invite-link" type="text" readonly dir="ltr" placeholder="جارٍ التحميل…">
+            <button id="invite-copy" class="btn small" type="button">نسخ</button>
+            <button id="invite-share" class="btn ghost small" type="button">مشاركة</button>
+          </div>
+          <button id="invite-people-toggle" class="btn ghost small" type="button" hidden>عرض اللي انضموا</button>
+          <div id="invite-people" class="mini-list" hidden></div>
+        </div>
+
         <div class="card" id="push-card">
           <div class="panel-head">
             <h2 class="card-title">إشعارات على التليفون</h2>
@@ -509,6 +524,6 @@
       <button id="user-card-close" class="btn ghost" type="button">إغلاق</button>
     </div>
   </div>
-  <script type="module" src="/app.js?v=3.67"></script>
+  <script type="module" src="/app.js?v=3.68"></script>
 </body>
 </html>

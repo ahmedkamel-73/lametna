@@ -136,6 +136,30 @@ const state = {
 
 const isAdmin = () => state.me?.role === 'admin';
 
+/* رابط الدعوة: بنحفظ الكود من الرابط في الجهاز لحد ما التسجيل يتم */
+const INVITE_KEY = 'lametna_invite_ref';
+
+function readInviteRef() {
+  try {
+    return localStorage.getItem(INVITE_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+function captureInviteRef() {
+  try {
+    const ref = new URL(location.href).searchParams.get('ref');
+    if (ref && /^[a-z0-9]{6,16}$/i.test(ref)) localStorage.setItem(INVITE_KEY, ref.toLowerCase());
+  } catch {
+    /* الرابط مش مفهوم: نتجاهل */
+  }
+}
+
+captureInviteRef();
+
+
+
 /* ---------------- الدخول ---------------- */
 
 function showLogin(message) {
@@ -173,8 +197,16 @@ $('#login-form').addEventListener('submit', async (event) => {
         username: $('#login-username').value,
         name: $('#login-name').value || undefined,
         code: $('#login-code').value,
+        invite: readInviteRef() || undefined,
       },
     });
+    if (data.new_account) {
+      try {
+        localStorage.removeItem(INVITE_KEY);
+      } catch {
+        /* التخزين ممنوع: مفيش مشكلة */
+      }
+    }
     state.me = data.user;
     showApp();
     applySharedPayload();
@@ -1979,9 +2011,49 @@ async function loadProfile() {
     loadPeople('');
     loadProfilePanels();
     loadVerification();
+    loadInvite();
   } catch (error) {
     if (error.status === 401) showLogin('انتهت الجلسة، سجّل الدخول مرة أخرى.');
     else toast(error.message, true);
+  }
+}
+
+/* رابط الدعوة: الرابط + عدد اللي انضموا + أسماؤهم */
+async function loadInvite() {
+  const link = $('#invite-link');
+  const countBox = $('#invite-count');
+  if (!link || !countBox) return;
+  try {
+    const data = await api('/api/me/invite');
+    link.value = data.link;
+    countBox.textContent = data.count ? `${data.count}` : '0';
+    const toggle = $('#invite-people-toggle');
+    const list = $('#invite-people');
+    if (data.count && data.invitees.length) {
+      toggle.hidden = false;
+      toggle.textContent = `عرض اللي انضموا (${data.count})`;
+      list.replaceChildren(
+        ...data.invitees.map((person) =>
+          el(
+            'div',
+            { class: 'person' },
+            avatarNode({ name: person.name, avatar_url: person.avatar }, 'tiny'),
+            el(
+              'div',
+              { class: 'person-name' },
+              el('span', { text: person.name }),
+              el('span', { class: 'post-time', text: ` · ${notifStamp(person.joined_at)}` })
+            )
+          )
+        )
+      );
+    } else {
+      toggle.hidden = true;
+      list.hidden = true;
+    }
+  } catch (error) {
+    link.value = '';
+    countBox.textContent = '—';
   }
 }
 
@@ -2175,6 +2247,37 @@ async function loadPeople(query) {
     /* صامت */
   }
 }
+
+$('#invite-copy').addEventListener('click', async () => {
+  const link = $('#invite-link');
+  if (!link.value) return;
+  try {
+    await navigator.clipboard.writeText(link.value);
+    toast('رابط الدعوة اتنسخ');
+  } catch {
+    link.select();
+    toast('انسخ الرابط من الخانة', true);
+  }
+});
+
+$('#invite-share').addEventListener('click', async () => {
+  const link = $('#invite-link');
+  if (!link.value) return;
+  if (navigator.share) {
+    try {
+      await navigator.share({ title: 'لمتنا', text: 'تعالى على لمتنا', url: link.value });
+      return;
+    } catch {
+      /* المستخدم قفل قائمة المشاركة */
+    }
+  }
+  $('#invite-copy').click();
+});
+
+$('#invite-people-toggle').addEventListener('click', () => {
+  const list = $('#invite-people');
+  list.hidden = !list.hidden;
+});
 
 $('#profile-save').addEventListener('click', async () => {
   const button = $('#profile-save');
