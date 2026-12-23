@@ -230,75 +230,16 @@ export async function getNewsSettings(env) {
   };
 }
 
-/** الترندات العالمية: Bluesky + Mastodon (APIs عامة مجانية، بدون مفتاح). */
-async function fetchBluesky() {
-  try {
-    const res = await fetch('https://public.api.bsky.app/xrpc/app.bsky.unspecced.getTrendingTopics?limit=15', {
-      headers: { accept: 'application/json' },
-    });
-    if (!res.ok) return [];
-    const data = await res.json();
-    return (data.topics || []).map((t) => ({
-      tag: String(t.displayName || t.topic || '').trim(),
-      platform: 'Bluesky',
-      description: t.description || '',
-    })).filter((t) => t.tag);
-  } catch {
-    return [];
-  }
-}
-
-async function fetchMastodon() {
-  try {
-    const res = await fetch('https://mastodon.social/api/v1/trends/tags?limit=15', {
-      headers: { accept: 'application/json' },
-    });
-    if (!res.ok) return [];
-    const data = await res.json();
-    return (Array.isArray(data) ? data : []).map((t) => {
-      const today = (t.history || [])[0] || {};
-      return { tag: `#${t.name}`, platform: 'Mastodon', uses: Number(today.uses || 0) };
-    }).filter((t) => t.tag.length > 1);
-  } catch {
-    return [];
-  }
-}
-
-export async function refreshTrends(env) {
-  const [bluesky, mastodon] = await Promise.all([fetchBluesky(), fetchMastodon()]);
-  const payload = JSON.stringify({ bluesky, mastodon, fetched_at: Date.now() });
-  await env.DB.prepare(
-    'INSERT INTO news_cache (id, payload, fetched_at) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET payload = excluded.payload, fetched_at = excluded.fetched_at'
-  ).bind('trends', payload, Date.now()).run();
-  return { bluesky: bluesky.length, mastodon: mastodon.length };
-}
-
-export async function getTrends(env, background = null) {
+/** «الأكثر قراءة عندنا» فقط: من نقرات مستخدمينا، بدون أي مصدر خارجي. */
+export async function getTrends(env) {
   const settings = await getNewsSettings(env);
-  if (!settings.enabled || !settings.trend_enabled) return { disabled: true, bluesky: [], mastodon: [], most_read: [] };
-  let row = await env.DB.prepare("SELECT payload, fetched_at FROM news_cache WHERE id = 'trends'").first();
-  if (!row || Date.now() - row.fetched_at > TTL_MS) {
-    if (background) background(refreshTrends(env).catch(() => {}));
-    else await refreshTrends(env).catch(() => {});
-    row = await env.DB.prepare("SELECT payload, fetched_at FROM news_cache WHERE id = 'trends'").first();
-  }
-  let data = { bluesky: [], mastodon: [] };
-  try {
-    data = { ...data, ...JSON.parse(row?.payload || '{}') };
-  } catch {
-    /* payload تالف: نرجّع فاضي بدل ما نكسر الصفحة */
-  }
+  if (!settings.enabled || !settings.trend_enabled) return { disabled: true, most_read: [] };
   const cutoff = Date.now() - 24 * 60 * 60 * 1000;
   const { results } = await env.DB.prepare(
     `SELECT link, title, source, COUNT(*) AS reads FROM news_clicks
      WHERE created_at > ? GROUP BY link ORDER BY reads DESC LIMIT 10`
   ).bind(cutoff).all();
-  return {
-    fetched_at: row?.fetched_at || null,
-    bluesky: data.bluesky || [],
-    mastodon: data.mastodon || [],
-    most_read: results || [],
-  };
+  return { most_read: results || [] };
 }
 
 export async function recordNewsClick(env, userId, body) {

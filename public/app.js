@@ -3209,7 +3209,6 @@ async function renderTrends(list, data) {
     return;
   }
   const frag = document.createDocumentFragment();
-  const all = [...(data.bluesky || []), ...(data.mastodon || [])];
   // 1) الرائج عندنا من منشورات المنصة (عدد المستخدمين المختلفين)
   frag.append(el('h3', { class: 'trend-title', text: 'الرائج عندنا' }));
   try {
@@ -3231,21 +3230,6 @@ async function renderTrends(list, data) {
     }
   } catch {
     frag.append(el('p', { class: 'hint', text: 'تعذّر تحميل الرائج عندنا.' }));
-  }
-  // 3) الرائج عالميًا — يظهر بس لو فيه داتا فعلية
-  if (all.length) {
-    frag.append(el('h3', { class: 'trend-title', text: 'الرائج عالميًا الآن' }));
-    const tags = el('div', { class: 'trend-tags' });
-    for (const item of all) {
-      const chip = el('button', { class: 'trend-tag', type: 'button' });
-      chip.append(el('span', { text: item.tag }));
-      chip.append(el('span', { class: 'trend-platform', text: item.platform }));
-      chip.addEventListener('click', () => {
-        openTrendSearch(item.tag);
-      });
-      tags.append(chip);
-    }
-    frag.append(tags);
   }
   const reads = data.most_read || [];
   if (reads.length) {
