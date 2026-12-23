@@ -24,6 +24,14 @@ export const NEWS_SOURCES = [
   { id: 'cnn-ar', name: 'CNN عربية', lang: 'ar', url: 'https://arabic.cnn.com/api/v1/rss/rss.xml', cats: ['top', 'world'] },
   { id: 'france24-ar', name: 'France 24 عربية', lang: 'ar', url: 'https://www.france24.com/ar/rss', cats: ['world'] },
   { id: 'almasryalyoum', name: 'المصري اليوم', lang: 'ar', url: 'https://www.almasryalyoum.com/rss/rssfeed', cats: ['egypt', 'top'] },
+  { id: 'alsharq', name: 'الشرق', lang: 'ar', url: 'https://al-sharq.com/rss/latestNews', cats: ['world', 'top'] },
+  { id: 'alsharq-world', name: 'الشرق - عربي و دولي', lang: 'ar', url: 'https://al-sharq.com/category/%D8%B9%D8%B1%D8%A8%D9%8A-%D9%88%D8%AF%D9%88%D9%84%D9%8A/feed', cats: ['world'] },
+  // مصادر مصرية و عربية معارضة — قسم مصر و السياسة فقط
+  { id: 'madamasr', name: 'مدى مصر', lang: 'ar', url: 'https://www.madamasr.com/feed/', cats: ['egypt', 'politics'] },
+  { id: 'arabi21', name: 'عربي 21', lang: 'ar', url: 'https://arabi21.com/feed', cats: ['egypt', 'politics'] },
+  { id: 'alquds', name: 'القدس العربي', lang: 'ar', url: 'https://www.alquds.co.uk/feed/', cats: ['egypt', 'politics'] },
+  { id: 'arab48', name: 'عرب 48', lang: 'ar', url: 'https://www.arab48.com/rss', cats: ['egypt', 'politics'] },
+  { id: 'alsharq-politics', name: 'الشرق - سياسة', lang: 'ar', url: 'https://al-sharq.com/rss/latestNews', cats: ['politics'] },
   { id: 'dw-cul-ar', name: 'DW ثقافة', lang: 'ar', url: 'https://rss.dw.com/rdf/rss-ar-cul', cats: ['arts'] },
   { id: 'dw-sci-ar', name: 'DW علوم', lang: 'ar', url: 'https://rss.dw.com/rdf/rss-ar-sci', cats: ['tech', 'health'] },
 
@@ -46,11 +54,14 @@ export const NEWS_SOURCES = [
   { id: 'thr', name: 'Hollywood Reporter', lang: 'en', url: 'https://www.hollywoodreporter.com/feed/', cats: ['arts'] },
   { id: 'bbc-health', name: 'BBC Health', lang: 'en', url: 'https://feeds.bbci.co.uk/news/health/rss.xml', cats: ['health'] },
   { id: 'sciencedaily', name: 'ScienceDaily Health', lang: 'en', url: 'https://www.sciencedaily.com/rss/health_medicine.xml', cats: ['health'] },
+  { id: 'nyt-world', name: 'New York Times World', lang: 'en', url: 'https://rss.nytimes.com/services/xml/rss/nyt/World.xml', cats: ['world', 'politics'] },
+  { id: 'nyt-home', name: 'New York Times', lang: 'en', url: 'https://rss.nytimes.com/services/xml/rss/nyt/HomePage.xml', cats: ['world', 'top'] },
 ];
 
 const TTL_MS = 10 * 60 * 1000;       // الكاش 10 دقائق
 const PER_SOURCE_MAX = 10;
 const MAX_AGE_MS = 3 * 24 * 60 * 60 * 1000;   // لا نعرض أقدم من 3 أيام
+const PER_SOURCE_IN_FEED = 5;                 // حد أقصى لكل مصدر داخل التصنيف
 const FETCH_TIMEOUT_MS = 15000;
 
 function decodeEntities(text) {
@@ -147,10 +158,15 @@ function dedupe(items) {
   const seen = new Set();
   const out = [];
   const cutoff = Date.now() - MAX_AGE_MS;
+  const perSource = new Map();
   for (const item of items.sort((a, b) => b.published_at - a.published_at)) {
     if (item.published_at < cutoff) continue;
     const key = item.link.replace(/[?#].*$/, '');
     if (seen.has(key)) continue;
+    // حد أقصى لكل مصدر في التصنيف الواحد عشان ما يغرقش باقي المصادر.
+    const used = perSource.get(item.source_id) || 0;
+    if (used >= PER_SOURCE_IN_FEED) continue;
+    perSource.set(item.source_id, used + 1);
     seen.add(key);
     out.push(item);
   }
@@ -158,11 +174,22 @@ function dedupe(items) {
 }
 
 /** يجلب كل المصادر و يبني كاش لكل تصنيف. */
+async function disabledSources(env) {
+  try {
+    const { results } = await env.DB.prepare('SELECT id FROM news_source_off').all();
+    return new Set((results || []).map((r) => r.id));
+  } catch {
+    return new Set();
+  }
+}
+
 export async function refreshNews(env) {
   const now = Date.now();
-  const results = await Promise.all(NEWS_SOURCES.map((s) => fetchSource(s)));
+  const off = await disabledSources(env);
+  const active = NEWS_SOURCES.filter((s) => !off.has(s.id));
+  const results = await Promise.all(active.map((s) => fetchSource(s)));
   const byCat = new Map(NEWS_CATEGORIES.map((c) => [c.id, []]));
-  NEWS_SOURCES.forEach((source, index) => {
+  active.forEach((source, index) => {
     for (const item of results[index] || []) {
       for (const cat of source.cats) {
         if (byCat.has(cat)) byCat.get(cat).push(item);
@@ -182,8 +209,93 @@ export async function refreshNews(env) {
 }
 
 export async function getNewsSettings(env) {
-  const row = await env.DB.prepare('SELECT enabled, politics_enabled FROM news_settings WHERE id = 1').first();
-  return { enabled: !row || !!row.enabled, politics_enabled: !row || !!row.politics_enabled };
+  const row = await env.DB.prepare('SELECT enabled, politics_enabled, trend_enabled FROM news_settings WHERE id = 1').first();
+  return {
+    enabled: !row || !!row.enabled,
+    politics_enabled: !row || !!row.politics_enabled,
+    trend_enabled: !row || row.trend_enabled === undefined || !!row.trend_enabled,
+  };
+}
+
+/** الترندات العالمية: Bluesky + Mastodon (APIs عامة مجانية، بدون مفتاح). */
+async function fetchBluesky() {
+  try {
+    const res = await fetch('https://public.api.bsky.app/xrpc/app.bsky.unspecced.getTrendingTopics?limit=15', {
+      headers: { accept: 'application/json' },
+    });
+    if (!res.ok) return [];
+    const data = await res.json();
+    return (data.topics || []).map((t) => ({
+      tag: String(t.displayName || t.topic || '').trim(),
+      platform: 'Bluesky',
+      description: t.description || '',
+    })).filter((t) => t.tag);
+  } catch {
+    return [];
+  }
+}
+
+async function fetchMastodon() {
+  try {
+    const res = await fetch('https://mastodon.social/api/v1/trends/tags?limit=15', {
+      headers: { accept: 'application/json' },
+    });
+    if (!res.ok) return [];
+    const data = await res.json();
+    return (Array.isArray(data) ? data : []).map((t) => {
+      const today = (t.history || [])[0] || {};
+      return { tag: `#${t.name}`, platform: 'Mastodon', uses: Number(today.uses || 0) };
+    }).filter((t) => t.tag.length > 1);
+  } catch {
+    return [];
+  }
+}
+
+export async function refreshTrends(env) {
+  const [bluesky, mastodon] = await Promise.all([fetchBluesky(), fetchMastodon()]);
+  const payload = JSON.stringify({ bluesky, mastodon, fetched_at: Date.now() });
+  await env.DB.prepare(
+    'INSERT INTO news_cache (id, payload, fetched_at) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET payload = excluded.payload, fetched_at = excluded.fetched_at'
+  ).bind('trends', payload, Date.now()).run();
+  return { bluesky: bluesky.length, mastodon: mastodon.length };
+}
+
+export async function getTrends(env, background = null) {
+  const settings = await getNewsSettings(env);
+  if (!settings.enabled || !settings.trend_enabled) return { disabled: true, bluesky: [], mastodon: [], most_read: [] };
+  let row = await env.DB.prepare("SELECT payload, fetched_at FROM news_cache WHERE id = 'trends'").first();
+  if (!row || Date.now() - row.fetched_at > TTL_MS) {
+    if (background) background(refreshTrends(env).catch(() => {}));
+    else await refreshTrends(env).catch(() => {});
+    row = await env.DB.prepare("SELECT payload, fetched_at FROM news_cache WHERE id = 'trends'").first();
+  }
+  let data = { bluesky: [], mastodon: [] };
+  try {
+    data = { ...data, ...JSON.parse(row?.payload || '{}') };
+  } catch {
+    /* payload تالف: نرجّع فاضي بدل ما نكسر الصفحة */
+  }
+  const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+  const { results } = await env.DB.prepare(
+    `SELECT link, title, source, COUNT(*) AS reads FROM news_clicks
+     WHERE created_at > ? GROUP BY link ORDER BY reads DESC LIMIT 10`
+  ).bind(cutoff).all();
+  return {
+    fetched_at: row?.fetched_at || null,
+    bluesky: data.bluesky || [],
+    mastodon: data.mastodon || [],
+    most_read: results || [],
+  };
+}
+
+export async function recordNewsClick(env, userId, body) {
+  const link = String(body.link || '').slice(0, 500);
+  const title = String(body.title || '').slice(0, 300);
+  if (!/^https:\/\//.test(link) || !title) return { ok: false };
+  await env.DB.prepare('INSERT INTO news_clicks (id, link, title, source, user_id, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+    .bind(crypto.randomUUID(), link, title, String(body.source || '').slice(0, 80), userId || null, Date.now())
+    .run();
+  return { ok: true };
 }
 
 export async function newsFor(env, category, background = null) {

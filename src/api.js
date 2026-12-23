@@ -25,7 +25,7 @@ import {
   sessionCookie,
   clearCookie,
 } from './auth.js';
-import { NEWS_CATEGORIES, getNewsSettings, newsFor, refreshNews } from './news.js';
+import { NEWS_CATEGORIES, NEWS_SOURCES, getNewsSettings, getTrends, newsFor, recordNewsClick, refreshNews } from './news.js';
 
 const POST_MAX = 1000;            // أقصى طول منشور
 // D1 بحد 2,000,000 بايت للصف، و base64 بياخد 1.37 من حجم الصورة تقريباً.
@@ -758,22 +758,70 @@ async function saveTags(env, postId, text, ts) {
   return tags;
 }
 
-async function postsByTag(request, env, tag) {
+async function postsByTag(request, env, tag, url) {
   const user = await requireUser(request, env);
   const normalized = normalizeUsername(String(tag || '').replace(/^#+/, ''));
   if (normalized.length < 2) throw new HttpError(400, 'bad_tag', 'الوسم غير صالح.');
+  const page = Math.max(1, Number(url?.searchParams.get('page') || 1) || 1);
+  const perPage = 20;
+  const offset = (page - 1) * perPage;
+  const countRow = await env.DB.prepare(
+    `SELECT (SELECT COUNT(*) FROM post_tags t JOIN posts p ON p.id = t.post_id
+              WHERE t.tag = ?1 AND p.deleted_at IS NULL AND p.hidden = 0) AS posts,
+            (SELECT COUNT(*) FROM reply_tags r JOIN replies q ON q.id = r.reply_id
+              WHERE r.tag = ?1 AND q.deleted_at IS NULL) AS replies`
+  ).bind(normalized).first();
   const { results } = await env.DB.prepare(
     `SELECT ${POST_COLUMNS} FROM post_tags t
      JOIN posts p ON p.id = t.post_id
      JOIN users u ON u.id = p.user_id
      WHERE t.tag = ?2 AND p.deleted_at IS NULL AND p.hidden = 0
-     ORDER BY p.created_at DESC LIMIT 40`
+     ORDER BY p.created_at DESC LIMIT ?3 OFFSET ?4`
   )
-    .bind(user.id, normalized)
+    .bind(user.id, normalized, perPage, offset)
     .all();
   const posts = [];
   for (const row of results || []) posts.push(await enrichPost(env, row, user.id));
-  return json({ tag: normalized, posts });
+  const replyRows = await env.DB.prepare(
+    `SELECT q.id, q.text, q.created_at, q.post_id, u.display_name AS author_name, u.username AS author_username,
+            (SELECT count(*) FROM avatars a WHERE a.user_id = q.user_id) AS has_avatar
+     FROM reply_tags r JOIN replies q ON q.id = r.reply_id JOIN users u ON u.id = q.user_id
+     WHERE r.tag = ? AND q.deleted_at IS NULL
+     ORDER BY q.created_at DESC LIMIT 10`
+  ).bind(normalized).all();
+  const total = (countRow?.posts || 0) + (countRow?.replies || 0);
+  return json({
+    tag: normalized,
+    posts,
+    replies: (replyRows.results || []).map((r) => ({
+      id: r.id, text: r.text, created_at: r.created_at, post_id: r.post_id,
+      author: { name: r.author_name, username: r.author_username || null, avatar: r.has_avatar ? `/api/avatar/${r.id}` : null },
+    })),
+    total,
+    page,
+    pages: Math.max(1, Math.ceil((countRow?.posts || 0) / perPage)),
+  });
+}
+
+/** الرائج عندنا: أكتر الهاشتاجات استخدامًا في آخر 24 ساعة و آخر 7 أيام. */
+async function trendingHashtags(request, env) {
+  await requireUser(request, env);
+  const nowTs = now();
+  const hiddenRows = await env.DB.prepare('SELECT tag FROM hidden_tags').all();
+  const hidden = new Set((hiddenRows.results || []).map((r) => r.tag));
+  const window = async (ms) => {
+    const since = nowTs - ms;
+    const { results } = await env.DB.prepare(
+      `SELECT tag, SUM(c) AS uses FROM (
+         SELECT tag, COUNT(*) AS c FROM post_tags WHERE created_at > ?1 GROUP BY tag
+         UNION ALL
+         SELECT tag, COUNT(*) AS c FROM reply_tags WHERE created_at > ?1 GROUP BY tag
+       ) GROUP BY tag ORDER BY uses DESC LIMIT 60`
+    ).bind(since).all();
+    return (results || []).filter((r) => !hidden.has(r.tag)).slice(0, 20)
+      .map((r) => ({ tag: r.tag, uses: r.uses }));
+  };
+  return json({ day: await window(24 * 60 * 60 * 1000), week: await window(7 * 24 * 60 * 60 * 1000) });
 }
 
 async function createPost(request, env) {
@@ -1467,6 +1515,12 @@ async function createReply(request, env, postId) {
   if (!post) throw new HttpError(404, 'not_found', 'المنشور غير موجود.');
   const id = newId();
   const ts = now();
+  const replyTags = extractTags(text);
+  for (const tag of replyTags) {
+    await env.DB.prepare('INSERT OR IGNORE INTO reply_tags (reply_id, tag, created_at) VALUES (?, ?, ?)')
+      .bind(id, tag, ts)
+      .run();
+  }
   await env.DB.prepare('INSERT INTO replies (id, post_id, user_id, text, created_at) VALUES (?, ?, ?, ?, ?)')
     .bind(id, postId, user.id, text, ts)
     .run();
@@ -4284,8 +4338,9 @@ export async function handleApi(request, env, ctx, url) {
     if (path === '/api/link-preview' && method === 'GET') return await linkPreview(request, env, url);
 
     if (path === '/api/search' && method === 'GET') return await searchAll(request, env, url);
+    if (path === '/api/hashtags/trending' && method === 'GET') return await trendingHashtags(request, env);
     const tagMatch = /^\/api\/tags\/([^/]{2,60})$/.exec(path);
-    if (tagMatch && method === 'GET') return await postsByTag(request, env, decodeURIComponent(tagMatch[1]));
+    if (tagMatch && method === 'GET') return await postsByTag(request, env, decodeURIComponent(tagMatch[1]), url);
     if (path === '/api/notifications' && method === 'GET') return await listNotifications(request, env);
     if (path === '/api/notifications/unread' && method === 'GET') return await notificationsUnread(request, env);
     if (path === '/api/notifications/read' && method === 'POST') return await markNotificationsRead(request, env);
@@ -4352,11 +4407,94 @@ export async function handleApi(request, env, ctx, url) {
       const data = await newsFor(env, url.searchParams.get('category') || 'top', (p) => ctx.waitUntil(p));
       return json({ ...data, categories: NEWS_CATEGORIES.map((c) => ({ id: c.id, label: c.label })), viewer: user.id });
     }
+    if (path === '/api/news/img' && method === 'GET') {
+      await requireUser(request, env);
+      const src = url.searchParams.get('u') || '';
+      if (!/^https:\/\//.test(src)) return new Response('', { status: 400 });
+      try {
+        const upstream = await fetch(src, {
+          headers: { 'user-agent': 'LametnaNewsBot/1.0 (+https://lametna.us.ci)', accept: 'image/*' },
+          cf: { image: { width: 600, quality: 72, format: 'webp' } },
+        });
+        const type = upstream.headers.get('content-type') || '';
+        if (!upstream.ok || !type.startsWith('image/')) return new Response('', { status: 404 });
+        return new Response(upstream.body, {
+          headers: {
+            'content-type': type,
+            'cache-control': 'public, max-age=604800, immutable',
+            'x-content-type-options': 'nosniff',
+          },
+        });
+      } catch {
+        return new Response('', { status: 404 });
+      }
+    }
+    if (path === '/api/news/image' && method === 'GET') {
+      await requireUser(request, env);
+      const target = url.searchParams.get('u') || '';
+      if (!/^https:\/\//.test(target)) return new Response('', { status: 400 });
+      const cached = await env.DB.prepare('SELECT image_url, fetched_at FROM news_images WHERE url = ?').bind(target).first();
+      const fresh = cached && Date.now() - cached.fetched_at < 7 * 24 * 60 * 60 * 1000;
+      let image = cached ? cached.image_url : null;
+      if (!fresh) {
+        try {
+          const res = await fetch(target, { headers: { 'user-agent': 'LametnaNewsBot/1.0 (+https://lametna.us.ci)' } });
+          const html = res.ok ? (await res.text()).slice(0, 400000) : '';
+          const m = /<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i.exec(html)
+            || /<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']/i.exec(html)
+            || /<meta[^>]+name=["']twitter:image["'][^>]+content=["']([^"']+)["']/i.exec(html);
+          image = m ? m[1] : null;
+          if (image && image.startsWith('//')) image = `https:${image}`;
+        } catch {
+          image = cached ? cached.image_url : null;
+        }
+        await env.DB.prepare(
+          'INSERT INTO news_images (url, image_url, fetched_at) VALUES (?, ?, ?) ON CONFLICT(url) DO UPDATE SET image_url = excluded.image_url, fetched_at = excluded.fetched_at'
+        ).bind(target, image, Date.now()).run();
+      }
+      if (!image) return new Response('', { status: 404 });
+      return new Response('', {
+        status: 302,
+        headers: { location: `/api/news/img?u=${encodeURIComponent(image)}`, 'cache-control': 'public, max-age=86400' },
+      });
+    }
+    if (path === '/api/news/trends' && method === 'GET') {
+      await requireUser(request, env);
+      return json(await getTrends(env, (p) => ctx.waitUntil(p)));
+    }
+    if (path === '/api/news/click' && method === 'POST') {
+      const user = await requireUser(request, env);
+      return json(await recordNewsClick(env, user.id, await readJson(request)));
+    }
+    if (path === '/api/admin/hashtags' && method === 'GET') {
+      await requireAdmin(request, env);
+      const rows = await env.DB.prepare('SELECT tag, created_at FROM hidden_tags ORDER BY created_at DESC').all();
+      return json({ hidden: rows.results || [] });
+    }
+    if (path === '/api/admin/hashtags' && method === 'POST') {
+      await requireAdmin(request, env);
+      const body = await readJson(request);
+      const tag = normalizeUsername(String(body.tag || '').replace(/^#+/, ''));
+      if (tag.length < 2) throw new HttpError(400, 'bad_tag', 'الوسم غير صالح.');
+      if (body.hidden) {
+        await env.DB.prepare('INSERT OR IGNORE INTO hidden_tags (tag, created_at) VALUES (?, ?)').bind(tag, now()).run();
+      } else {
+        await env.DB.prepare('DELETE FROM hidden_tags WHERE tag = ?').bind(tag).run();
+      }
+      return json({ tag, hidden: !!body.hidden });
+    }
     if (path === '/api/admin/news' && method === 'GET') {
       await requireAdmin(request, env);
       const settings = await getNewsSettings(env);
       const rows = await env.DB.prepare('SELECT id, fetched_at FROM news_cache').all();
-      return json({ settings, categories: NEWS_CATEGORIES, cached: rows.results || [] });
+      const offRows = await env.DB.prepare('SELECT id FROM news_source_off').all();
+      const off = new Set((offRows.results || []).map((r) => r.id));
+      return json({
+        settings,
+        categories: NEWS_CATEGORIES,
+        cached: rows.results || [],
+        sources: NEWS_SOURCES.map((s) => ({ id: s.id, name: s.name, lang: s.lang, cats: s.cats, enabled: !off.has(s.id) })),
+      });
     }
     if (path === '/api/admin/news' && method === 'POST') {
       await requireAdmin(request, env);
@@ -4365,8 +4503,18 @@ export async function handleApi(request, env, ctx, url) {
       const values = [];
       if (body.enabled !== undefined) { fields.push('enabled = ?'); values.push(body.enabled ? 1 : 0); }
       if (body.politics_enabled !== undefined) { fields.push('politics_enabled = ?'); values.push(body.politics_enabled ? 1 : 0); }
+      if (body.trend_enabled !== undefined) { fields.push('trend_enabled = ?'); values.push(body.trend_enabled ? 1 : 0); }
       if (fields.length) {
         await env.DB.prepare(`UPDATE news_settings SET ${fields.join(', ')} WHERE id = 1`).bind(...values).run();
+      }
+      if (body.source_id !== undefined) {
+        const sourceId = String(body.source_id || '');
+        if (!NEWS_SOURCES.some((s) => s.id === sourceId)) throw new HttpError(400, 'bad_source', 'مصدر غير معروف.');
+        if (body.source_enabled) {
+          await env.DB.prepare('DELETE FROM news_source_off WHERE id = ?').bind(sourceId).run();
+        } else {
+          await env.DB.prepare('INSERT OR IGNORE INTO news_source_off (id, created_at) VALUES (?, ?)').bind(sourceId, now()).run();
+        }
       }
       if (body.refresh) await refreshNews(env);
       return json({ settings: await getNewsSettings(env) });

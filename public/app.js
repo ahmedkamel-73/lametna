@@ -1668,19 +1668,49 @@ function textNodes(text) {
   return nodes.length ? nodes : [document.createTextNode(value)];
 }
 
+let tagState = { tag: '', page: 1, pages: 1 };
+
 async function openTag(tag) {
+  tagState = { tag, page: 1, pages: 1 };
   switchView('tag');
   const box = $('#tag-posts');
   $('#tag-title').textContent = `#${tag}`;
   box.replaceChildren(el('p', { class: 'hint', text: 'جارٍ التحميل…' }));
+  await loadTagPage(1, true);
+}
+
+async function loadTagPage(page, replace = false) {
+  const box = $('#tag-posts');
   try {
-    const data = await api(`/api/tags/${encodeURIComponent(tag)}`);
-    $('#tag-title').textContent = `#${data.tag}`;
-    if (!data.posts.length) {
+    const data = await api(`/api/tags/${encodeURIComponent(tagState.tag)}?page=${page}`);
+    tagState.page = data.page || page;
+    tagState.pages = data.pages || 1;
+    $('#tag-title').textContent = `#${data.tag} · ${data.total} منشور`;
+    const parts = [];
+    for (const post of data.posts || []) parts.push(renderPost(post));
+    for (const reply of data.replies || []) {
+      parts.push(el('div', { class: 'tag-reply' },
+        el('div', { class: 'hint', text: `${reply.author.name} · ${timeAgo(reply.created_at)}` }),
+        el('p', { class: 'post-text', text: reply.text })
+      ));
+    }
+    if (!parts.length) {
       box.replaceChildren(el('p', { class: 'hint', text: 'لا توجد منشورات بهذا الوسم.' }));
       return;
     }
-    box.replaceChildren(...data.posts.map((post) => renderPost(post)));
+    if (replace) box.replaceChildren(...parts);
+    else {
+      box.querySelector('.tag-more')?.remove();
+      box.append(...parts);
+    }
+    if (tagState.page < tagState.pages) {
+      box.append(el('button', {
+        class: 'btn ghost small tag-more',
+        type: 'button',
+        text: 'تحميل المزيد',
+        onclick: (event) => { event.currentTarget.disabled = true; loadTagPage(tagState.page + 1); },
+      }));
+    }
   } catch (error) {
     box.replaceChildren(el('p', { class: 'hint', text: error.message }));
   }
@@ -3057,6 +3087,18 @@ async function loadNews(force = false) {
   if (NEWS_STATE.loading && !force) return;
   NEWS_STATE.loading = true;
   list.replaceChildren(el('p', { class: 'hint', text: 'جارٍ تحميل الأخبار…' }));
+  if (NEWS_STATE.category === 'trend') {
+    try {
+      const t = await api('/api/news/trends');
+      paintNewsCategories(cats);
+      await renderTrends(list, t);
+    } catch (error) {
+      list.replaceChildren(el('p', { class: 'hint', text: error.message }));
+    } finally {
+      NEWS_STATE.loading = false;
+    }
+    return;
+  }
   try {
     const data = await api(`/api/news?category=${encodeURIComponent(NEWS_STATE.category)}`);
     NEWS_STATE.categories = data.categories || [];
@@ -3077,11 +3119,32 @@ async function loadNews(force = false) {
       return;
     }
     const frag = document.createDocumentFragment();
+    frag.append(el('p', { class: 'news-disclaimer', text: 'الأخبار مجمّعة من مصادر متعددة و تعبّر عن أصحابها. لا تتبنى المنصة أي وجهة نظر.' }));
     for (const item of data.items) {
       const link = el('a', { class: 'news-card', href: item.link, target: '_blank', rel: 'noopener noreferrer' });
+      link.addEventListener('click', () => trackNewsClick(item.link, item.title, item.source));
+      const badge = () => sourceBadge(item.source, item.source_id);
       if (item.image) {
-        const img = el('img', { class: 'news-thumb', src: item.image, alt: '', loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer' });
-        img.addEventListener('error', () => img.remove());
+        // كل الصور عبر وسيط عندنا: مفيش hotlink و لا Referer للمصدر.
+        const img = el('img', {
+          class: 'news-thumb',
+          src: `/api/news/img?u=${encodeURIComponent(item.image)}`,
+          alt: '',
+          loading: 'lazy',
+          decoding: 'async',
+        });
+        img.addEventListener('error', () => img.replaceWith(badge()));
+        link.append(img);
+      } else {
+        // مفيش صورة في الـfeed: نجيب og:image من المقال (مخزّنة في D1)، و لو فشلت نعرض شعار المصدر.
+        const img = el('img', {
+          class: 'news-thumb',
+          src: `/api/news/image?u=${encodeURIComponent(item.link)}`,
+          alt: '',
+          loading: 'lazy',
+          decoding: 'async',
+        });
+        img.addEventListener('error', () => img.replaceWith(badge()));
         link.append(img);
       }
       link.append(
@@ -3108,6 +3171,20 @@ async function loadNews(force = false) {
 function paintNewsCategories(box) {
   if (!box) return;
   box.replaceChildren();
+  const trendChip = el('button', {
+    class: `news-chip${NEWS_STATE.category === 'trend' ? ' active' : ''}`,
+    type: 'button',
+    role: 'tab',
+    text: 'تريند',
+    'aria-selected': NEWS_STATE.category === 'trend' ? 'true' : 'false',
+  });
+  trendChip.addEventListener('click', () => {
+    if (NEWS_STATE.category === 'trend') return;
+    NEWS_STATE.category = 'trend';
+    paintNewsCategories(box);
+    loadNews(true);
+  });
+  box.append(trendChip);
   for (const cat of NEWS_STATE.categories) {
     const btn = el('button', {
       class: `news-chip${cat.id === NEWS_STATE.category ? ' active' : ''}`,
@@ -3124,6 +3201,112 @@ function paintNewsCategories(box) {
     });
     box.append(btn);
   }
+}
+
+async function renderTrends(list, data) {
+  if (data.disabled) {
+    list.replaceChildren(el('p', { class: 'hint', text: 'قسم تريند متوقف حاليًا.' }));
+    return;
+  }
+  const frag = document.createDocumentFragment();
+  const all = [...(data.bluesky || []), ...(data.mastodon || [])];
+  // 1) الرائج عندنا من منشورات المنصة
+  frag.append(el('h3', { class: 'trend-title', text: 'الرائج عندنا' }));
+  try {
+    const local = await api('/api/hashtags/trending');
+    const day = local.day || [];
+    const week = local.week || [];
+    if (!day.length && !week.length) {
+      frag.append(el('p', { class: 'hint', text: 'لا توجد هاشتاجات رائجة على المنصة بعد.' }));
+    } else {
+      const box = el('div', { class: 'trend-tags' });
+      for (const item of day) {
+        const chip = el('button', { class: 'trend-tag', type: 'button' });
+        chip.append(el('span', { text: `#${item.tag}` }));
+        chip.append(el('span', { class: 'trend-platform', text: `${item.uses} · 24 ساعة` }));
+        chip.addEventListener('click', () => openTag(item.tag));
+        box.append(chip);
+      }
+      frag.append(box);
+      if (week.length) {
+        const weekBox = el('div', { class: 'trend-tags' });
+        for (const item of week.slice(0, 10)) {
+          const chip = el('button', { class: 'trend-tag', type: 'button' });
+          chip.append(el('span', { text: `#${item.tag}` }));
+          chip.append(el('span', { class: 'trend-platform', text: `${item.uses} · 7 أيام` }));
+          chip.addEventListener('click', () => openTag(item.tag));
+          weekBox.append(chip);
+        }
+        frag.append(el('h3', { class: 'trend-title', text: 'الرائج هذا الأسبوع' }), weekBox);
+      }
+    }
+  } catch {
+    frag.append(el('p', { class: 'hint', text: 'تعذّر تحميل الرائج عندنا.' }));
+  }
+  // 2) الرائج عالميًا
+  frag.append(el('h3', { class: 'trend-title', text: 'الرائج عالميًا الآن' }));
+  if (!all.length) {
+    frag.append(el('p', { class: 'hint', text: 'لا توجد ترندات الآن. جرّب التحديث بعد قليل.' }));
+  } else {
+    const tags = el('div', { class: 'trend-tags' });
+    for (const item of all) {
+      const chip = el('button', { class: 'trend-tag', type: 'button' });
+      chip.append(el('span', { text: item.tag }));
+      chip.append(el('span', { class: 'trend-platform', text: item.platform }));
+      chip.addEventListener('click', () => {
+        openTrendSearch(item.tag);
+      });
+      tags.append(chip);
+    }
+    frag.append(tags);
+  }
+  frag.append(el('h3', { class: 'trend-title', text: 'الأكثر قراءة عندنا' }));
+  const reads = data.most_read || [];
+  if (!reads.length) {
+    frag.append(el('p', { class: 'hint', text: 'لا توجد قراءات مسجلة في آخر 24 ساعة.' }));
+  } else {
+    for (const row of reads) {
+      const link = el('a', { class: 'news-card', href: row.link, target: '_blank', rel: 'noopener noreferrer' });
+      link.append(el('div', { class: 'news-body' },
+        el('div', { class: 'news-headline', text: row.title }),
+        el('div', { class: 'news-meta' },
+          el('span', { class: 'news-source', text: row.source || 'لمتنا' }),
+          el('span', { text: '·' }),
+          el('span', { text: `${row.reads} قراءة` })
+        )
+      ));
+      link.addEventListener('click', () => trackNewsClick(row.link, row.title, row.source));
+      frag.append(link);
+    }
+  }
+  list.replaceChildren(frag);
+}
+
+function openTrendSearch(tag) {
+  const term = tag.replace(/^#/, '');
+  state.searchTerm = term;
+  switchView('search');
+  const input = $('#search-input');
+  if (input) {
+    input.value = term;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+}
+
+const SOURCE_COLORS = ['#1d6ff2', '#b8860b', '#d33b3b', '#1f9d55', '#6d4bd1', '#0f8b8d', '#b4521d', '#3d5a80'];
+function sourceBadge(name, id) {
+  const label = String(name || '').replace(/[^\p{L}\p{N}]/gu, '').slice(0, 2) || '؟';
+  let hash = 0;
+  for (const ch of String(id || name || '')) hash = (hash * 31 + ch.codePointAt(0)) % 997;
+  const color = SOURCE_COLORS[hash % SOURCE_COLORS.length];
+  const box = el('div', { class: 'news-thumb news-badge', title: name || '' });
+  box.style.background = color;
+  box.append(el('span', { text: label }));
+  return box;
+}
+
+function trackNewsClick(link, title, source) {
+  api('/api/news/click', { method: 'POST', body: { link, title, source } }).catch(() => {});
 }
 
 $('#news-refresh')?.addEventListener('click', () => loadNews(true));
@@ -3153,6 +3336,7 @@ $('#news-refresh')?.addEventListener('click', () => loadNews(true));
 })();
 
 async function renderAdminNews(body) {
+  const data0 = await api('/api/admin/news');
   const data = await api('/api/admin/news');
   body.replaceChildren();
   const row = (label, key, value) => {
@@ -3177,8 +3361,39 @@ async function renderAdminNews(body) {
   body.append(
     row('قسم الأخبار كله', 'enabled', data.settings.enabled),
     row('قسم السياسة', 'politics_enabled', data.settings.politics_enabled),
-    el('p', { class: 'hint', text: 'التحديث التلقائي كل 15 دقيقة من مصادر RSS رسمية. إيقاف قسم السياسة يخفيه فورًا بدون حذف الأخبار.' })
+    row('قسم تريند', 'trend_enabled', data.settings.trend_enabled),
+    el('p', { class: 'hint', text: 'كل مصدر له مفتاح مستقل. إيقاف مصدر يخفيه من التحديث القادم بدون حذف الأخبار الحالية.' })
   );
+  for (const source of data0.sources || []) {
+    const btn = el('button', {
+      class: `btn small ${source.enabled ? '' : 'ghost'}`,
+      type: 'button',
+      text: source.enabled ? 'مفعّل' : 'متوقف',
+      onclick: async () => {
+        btn.disabled = true;
+        try {
+          await api('/api/admin/news', { method: 'POST', body: { source_id: source.id, source_enabled: !source.enabled } });
+          toast('تم الحفظ');
+          renderAdminNews(body);
+        } catch (error) {
+          toast(error.message, true);
+          btn.disabled = false;
+        }
+      },
+    });
+    body.append(
+      el('div', { class: 'admin-row' },
+        el('div', { class: 'admin-row-main' },
+          el('div', { class: 'admin-row-title' },
+            el('span', { class: 'news-lang', text: source.lang === 'en' ? 'EN' : 'ع' }),
+            el('span', { text: source.name })
+          ),
+          el('div', { class: 'hint', text: (source.cats || []).join(' · ') })
+        ),
+        btn
+      )
+    );
+  }
 }
 
 /* ---------------- بروفايل مستخدم آخر ---------------- */
