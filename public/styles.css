@@ -860,31 +860,47 @@ textarea { resize: vertical; }
 
 /* تذييل الموقع */
 .site-footer {
-  margin: 1.5rem auto 0;
-  padding: 1rem 1rem 1.5rem;
+  margin: .6rem auto 0;
+  padding: .15rem .5rem .35rem;
   border-top: 1px solid var(--line);
   display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: .35rem;
+  justify-content: center;
   max-width: 680px;
   width: 100%;
 }
-.site-footer-links { display: flex; flex-wrap: wrap; gap: .35rem 1rem; justify-content: center; align-items: center; }
+.site-footer-links { display: flex; flex-wrap: wrap; gap: 0 .45rem; justify-content: center; align-items: center; }
 .site-footer a, .site-footer-link {
-  color: var(--brand-dark);
+  color: var(--muted);
   text-decoration: none;
-  font-size: .875rem;
+  font-size: .68rem;
   background: none;
   border: 0;
-  padding: .55rem .35rem;
-  min-height: 40px;
+  padding: .1rem .1rem;
+  min-height: 24px;
   display: inline-flex;
   align-items: center;
   cursor: pointer;
 }
-.site-footer a:hover, .site-footer-link:hover { text-decoration: underline; }
+.site-footer a:hover, .site-footer-link:hover { color: var(--brand-dark); text-decoration: underline; }
+.site-footer-top {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--muted);
+  font-size: .8rem;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+}
 .site-footer-line { margin: 0; color: var(--muted); font-size: .78rem; }
+/* الفوتر في الصفحة الرئيسية بس؛ باقي الشاشات بتسيب مساحة شريط التبويبات فقط */
+body:not(.view-timeline) .site-footer { display: none; }
+body:not(.view-timeline) #app { padding-bottom: calc(64px + env(safe-area-inset-bottom, 0px)); }
 
 /* رسوم الأعمدة في الإحصاءات */
 .bars { display: flex; align-items: flex-end; gap: 2px; height: 96px; padding-top: .4rem; overflow: hidden; }
@@ -1231,3 +1247,67 @@ textarea { resize: vertical; }
   opacity: .65;
 }
 .dm-del:active { opacity: 1; }
+
+/* ===== مرفقات المحادثة ===== */
+.dm-image { max-width: 220px; width: 100%; border-radius: 12px; display: block; cursor: zoom-in; background: #0001; }
+.dm-video-wrap { position: relative; max-width: 240px; }
+.dm-video { width: 100%; border-radius: 12px; display: block; background: #000; }
+.dm-media-dur {
+  position: absolute;
+  bottom: .35rem;
+  left: .35rem;
+  padding: .05rem .35rem;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, .6);
+  color: #fff;
+  font-size: .72rem;
+}
+.dm-bubble.deleted { opacity: .8; }
+.dm-deleted { font-style: italic; color: var(--muted); }
+.dm-media-card { gap: .6rem; max-width: 100%; min-width: 0; }
+.dm-media-preview { display: flex; justify-content: center; align-items: center; width: 100%; min-width: 0; max-width: 100%; overflow: hidden; }
+.dm-media-preview img, .dm-media-preview video { max-width: 100% !important; max-height: 46vh; width: auto; height: auto; border-radius: 12px; display: block; min-width: 0; }
+.dm-media-thumb { min-width: 0; }
+.image-viewer {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: rgba(0, 0, 0, .92);
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+}
+.image-viewer img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 8px; }
+.image-viewer-close {
+  position: absolute;
+  top: 1rem;
+  inset-inline-end: 1rem;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 0;
+  background: rgba(255, 255, 255, .18);
+  color: #fff;
+  font-size: 1.2rem;
+  cursor: pointer;
+}
+.dm-media-card .composer-progress { margin: .2rem 0; }
+
+/* منع أي مرفق من توسيع الصفحة أوسع من الشاشة */
+.dm-media-card, .dm-media-card * { max-width: 100%; box-sizing: border-box; }
+
+/* ===== تاب الشعار ===== */
+.topbar-spacer { flex: 1 1 auto; }
+.bottom-nav .tab-home { flex: 0 0 auto; padding: .35rem .5rem; }
+.tab-home-logo { display: inline-flex; align-items: center; gap: .3rem; }
+.tab-home-logo img { width: 26px; height: 26px; border-radius: 8px; display: block; }
+.tab-home-word { font-size: .8rem; font-weight: 700; color: inherit; }
+.bottom-nav .tab-home.active { color: var(--brand-dark); }
+.bottom-nav .tab-home.active .tab-home-logo img { box-shadow: 0 0 0 2px var(--brand-soft); }
+@media (max-width: 400px) {
+  .bottom-nav { gap: .1rem; }
+  .bottom-nav .tab { padding: .4rem .35rem; }
+  .bottom-nav .tab-label { font-size: .64rem; }
+  .bottom-nav .tab-ic svg { width: 20px; height: 20px; }
+  .tab-home-word { font-size: .72rem; }
+}

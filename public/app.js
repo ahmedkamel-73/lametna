@@ -94,7 +94,10 @@ const avatarVersions = new Map();
 const initial = (name = '?') => (name.trim()[0] || '?').toUpperCase();
 
 function fillAvatar(target, user, size = '') {
-  target.className = `avatar ${size}`.trim();
+  if (!target) return;
+  // ما نمسحش كلاسات العنصر (زي pf-avatar) عشان التنسيق ما يضيعش
+  target.classList.add('avatar');
+  if (size) target.classList.add(size);
   target.replaceChildren();
   const version = avatarVersions.get(user.id);
   if (user.avatar) {
@@ -258,6 +261,7 @@ function switchView(view) {
   setViewHash(view);
   for (const tab of $$('.tab')) tab.classList.toggle('active', tab.dataset.view === view);
   for (const section of $$('.view')) section.hidden = section.id !== `view-${view}`;
+  document.body.classList.toggle('view-timeline', view === 'timeline');
   if (view === 'timeline') { loadWall(true); loadStories(); }
   if (view === 'rooms') loadRooms();
   if (view === 'messages') loadDm();
@@ -275,7 +279,7 @@ $('#tabs').addEventListener('click', (event) => {
   if (tab) switchView(tab.dataset.view);
 });
 // اسم «لمتنا» فوق يرجّع للخط الزمني
-$('#home-link').addEventListener('click', () => switchView('timeline'));
+$('#home-link')?.addEventListener('click', () => switchView('timeline'));
 
 /* ---------------- الكتابة ---------------- */
 
@@ -4888,32 +4892,70 @@ function dmStatusNode(message) {
   });
 }
 
+function dmMediaNode(message) {
+  if (message.media_kind === 'video' || (message.media_mime || '').startsWith('video/')) {
+    const wrap = el('div', { class: 'dm-video-wrap' });
+    wrap.append(el('video', { class: 'dm-video', src: message.media, controls: '', preload: 'metadata', playsinline: '' }));
+    if (message.media_ms) {
+      wrap.append(el('span', { class: 'dm-media-dur', dir: 'ltr', text: fmtClock(message.media_ms) }));
+    }
+    return wrap;
+  }
+  const img = el('img', {
+    class: 'dm-image',
+    src: message.media,
+    alt: 'صورة في المحادثة',
+    loading: 'lazy',
+    decoding: 'async',
+  });
+  img.addEventListener('click', (event) => {
+    event.stopPropagation();
+    openImageViewer(message.media);
+  });
+  return img;
+}
+
+function openImageViewer(src) {
+  const box = $('#image-viewer');
+  if (!box) return;
+  $('#image-viewer-img').src = src;
+  box.hidden = false;
+}
+
 function dmBubble(message) {
   const bubble = el('div', { class: `dm-bubble${message.mine ? ' mine' : ''}${message.status === 'failed' ? ' failed' : ''}` });
+  if (message.deleted) {
+    bubble.classList.add('deleted');
+    bubble.append(el('span', { class: 'dm-text dm-deleted', text: 'حُذفت الرسالة' }));
+  }
   if (message.body) bubble.append(el('span', { class: 'dm-text', text: message.body }));
   if (message.audio) bubble.append(audioCard(message.audio, message.audio_ms, message.audio_peaks));
+  if (message.media) bubble.append(dmMediaNode(message));
   const meta = el('span', { class: 'dm-meta' });
   meta.append(el('span', { class: 'dm-time', text: timeAgo(message.created_at) }));
   const status = dmStatusNode(message);
   if (status) meta.append(status);
-  // حذف الرسالة الصوتية بعد إرسالها، عشان الغلط يبقى سهل يتصلح
-  if (message.mine && message.audio && !String(message.id).startsWith('tmp-')) {
+  // حذف أي رسالة خاصة بعد إرسالها
+  if (message.mine && !message.deleted && !String(message.id).startsWith('tmp-')) {
     const remove = el('button', {
       class: 'dm-del',
       type: 'button',
-      title: 'حذف الرسالة الصوتية',
-      'aria-label': 'حذف الرسالة الصوتية',
+      title: 'حذف الرسالة',
+      'aria-label': 'حذف الرسالة',
       text: '🗑',
     });
     remove.addEventListener('click', async (event) => {
       event.stopPropagation();
-      if (!confirm('حذف الرسالة الصوتية؟')) return;
+      if (!confirm('حذف الرسالة؟')) return;
       try {
         await api(`/api/dm/messages/${message.id}`, { method: 'DELETE' });
-        dmState.thread.messages = (dmState.thread.messages || []).filter((m) => m.id !== message.id);
+        // الرسالة بتفضل مكانها كأثر «حُذفت الرسالة» عند الطرفين
+        dmState.thread.messages = (dmState.thread.messages || []).map((m) =>
+          m.id === message.id ? { ...m, deleted: true, body: '', audio: null, media: null } : m
+        );
         dmRenderSig = '';
         renderDmMessages(true);
-        toast('حُذفت الرسالة الصوتية');
+        toast('حُذفت الرسالة');
       } catch (error) {
         toast(error.message, true);
       }
@@ -4995,7 +5037,8 @@ async function sendDmBody(body) {
 
 function retryDmMessage(message) {
   dmState.pending = (dmState.pending || []).filter((m) => m !== message);
-  if (message.clip) sendDmVoice(message.clip);
+  if (message.clip && message.clip.kind) sendDmMedia(message.clip);
+  else if (message.clip) sendDmVoice(message.clip);
   else sendDmBody(message.body);
 }
 
@@ -5079,6 +5122,236 @@ async function renderDmVoiceDraft() {
     await clearAudioDraft(key);
   });
 }
+
+/* ---------- مرفقات المحادثة: صورة أو فيديو ---------- */
+
+const dmMedia = { file: null, kind: '', blob: null, mime: '', width: 0, height: 0, durationMs: 0, url: '' };
+
+function dmMediaReset() {
+  if (dmMedia.url) URL.revokeObjectURL(dmMedia.url);
+  dmMedia.file = null;
+  dmMedia.blob = null;
+  dmMedia.url = '';
+  dmMedia.kind = '';
+  dmMedia.durationMs = 0;
+  const sheet = $('#dm-media-sheet');
+  if (sheet) sheet.hidden = true;
+  const preview = $('#dm-media-preview');
+  if (preview) preview.replaceChildren();
+  const progress = $('#dm-media-progress');
+  if (progress) progress.hidden = true;
+}
+
+/** صورة المحادثة: تصغير في المتصفح حتى 1600 بكسل و ضغط JPEG. */
+function shrinkDmImage(file) {
+  return new Promise((resolve, reject) => {
+    if (!file.type.startsWith('image/')) return reject(new Error('اختر صورة.'));
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('لم أتمكن من قراءة الصورة.'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('الصورة غير صالحة.'));
+      img.onload = () => {
+        const encode = (maxSide, quality) =>
+          new Promise((done) => {
+            const scale = Math.min(1, maxSide / img.width, maxSide / img.height);
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.round(img.width * scale);
+            canvas.height = Math.round(img.height * scale);
+            canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+            canvas.toBlob(
+              (blob) => done({ blob, width: canvas.width, height: canvas.height }),
+              'image/jpeg',
+              quality
+            );
+          });
+        (async () => {
+          let out = await encode(1600, 0.82);
+          if (!out.blob || out.blob.size > 5 * 1024 * 1024) out = await encode(1200, 0.7);
+          if (!out.blob || out.blob.size > 5 * 1024 * 1024) out = await encode(900, 0.6);
+          if (!out.blob) return reject(new Error('تعذّر تجهيز الصورة.'));
+          resolve(out);
+        })();
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+async function dmMediaPick(file) {
+  if (!file) return;
+  const isImage = (file.type || '').startsWith('image/');
+  const isVideo = (file.type || '').startsWith('video/');
+  if (!isImage && !isVideo) {
+    toast('اختر صورة أو فيديو.', true);
+    return;
+  }
+  const sheet = $('#dm-media-sheet');
+  const preview = $('#dm-media-preview');
+  const note = $('#dm-media-note');
+  const title = $('#dm-media-title');
+  try {
+    if (isImage) {
+      const out = await shrinkDmImage(file);
+      dmMedia.kind = 'image';
+      dmMedia.blob = out.blob;
+      dmMedia.mime = 'image/jpeg';
+      dmMedia.width = out.width;
+      dmMedia.height = out.height;
+      dmMedia.durationMs = 0;
+      dmMedia.url = URL.createObjectURL(out.blob);
+      title.textContent = 'إرسال صورة';
+      preview.replaceChildren(el('img', { class: 'dm-media-thumb', src: dmMedia.url, alt: 'معاينة الصورة' }));
+      note.textContent = `${Math.max(1, Math.round(out.blob.size / 1024))} كيلوبايت`;
+    } else {
+      const meta = await videoMeta(file);
+      if (!meta.duration || meta.duration > VIDEO_MAX_MS + 500) {
+        toast('أقصى مدة للفيديو 60 ثانية. اقتطعه ثم أعد المحاولة.', true);
+        return;
+      }
+      title.textContent = 'جارٍ تجهيز الفيديو…';
+      sheet.hidden = false;
+      note.textContent = '';
+      preview.replaceChildren();
+      const shrunk = await shrinkVideo(file);
+      dmMedia.kind = 'video';
+      dmMedia.blob = shrunk;
+      dmMedia.mime = shrunk.type || 'video/webm';
+      dmMedia.width = meta.width || 0;
+      dmMedia.height = meta.height || 0;
+      dmMedia.durationMs = Math.round(meta.duration);
+      dmMedia.url = URL.createObjectURL(shrunk);
+      title.textContent = 'إرسال فيديو';
+      preview.replaceChildren(
+        el('video', { class: 'dm-media-thumb', src: dmMedia.url, controls: '', playsinline: '' })
+      );
+      note.textContent = `${fmtClock(dmMedia.durationMs)} · ${Math.max(1, Math.round(shrunk.size / 1024))} كيلوبايت`;
+    }
+    dmMedia.file = file;
+    sheet.hidden = false;
+  } catch (error) {
+    toast(error.message || 'تعذّر تجهيز المرفق.', true);
+    dmMediaReset();
+  }
+}
+
+function dmMediaUpload(messageId, clip, onProgress) {
+  return new Promise((resolve, reject) => {
+    const params = new URLSearchParams({
+      kind: clip.kind,
+      duration_ms: String(clip.durationMs || 0),
+      width: String(clip.width || 0),
+      height: String(clip.height || 0),
+    });
+    const xhr = new XMLHttpRequest();
+    xhr.open('PUT', `/api/dm/messages/${messageId}/media?${params}`);
+    xhr.setRequestHeader('content-type', clip.mime || 'application/octet-stream');
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable && onProgress) onProgress((event.loaded / event.total) * 100);
+    };
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        try {
+          resolve(JSON.parse(xhr.responseText));
+        } catch {
+          resolve({});
+        }
+      } else {
+        let message = 'فشل رفع المرفق.';
+        try {
+          message = JSON.parse(xhr.responseText).message || message;
+        } catch {
+          /* ignore */
+        }
+        reject(new Error(message));
+      }
+    };
+    xhr.onerror = () => reject(new Error('فشل رفع المرفق. أعد المحاولة.'));
+    xhr.send(clip.blob);
+  });
+}
+
+async function sendDmMedia(existing) {
+  const thread = dmState.thread;
+  const clip = existing || { ...dmMedia };
+  if (!thread || !clip.blob) return;
+  dmState.pending = dmState.pending || [];
+  const temp = {
+    id: `tmp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    body: '',
+    deleted: false,
+    media: clip.url,
+    media_kind: clip.kind,
+    media_mime: clip.mime,
+    media_ms: clip.durationMs,
+    created_at: Date.now(),
+    mine: true,
+    status: 'sending',
+    clip,
+  };
+  dmState.pending.push(temp);
+  if (!existing) dmMediaReset();
+  renderDmMessages();
+  const box = $('#dm-messages');
+  if (box) box.scrollTop = box.scrollHeight;
+  try {
+    const data = await api(`/api/dm/threads/${thread.id}/messages`, {
+      method: 'POST',
+      body: { body: '', media_only: true },
+    });
+    temp.id = data.message?.id || temp.id;
+    temp.created_at = data.message?.created_at || temp.created_at;
+    let uploaded;
+    try {
+      uploaded = await dmMediaUpload(temp.id, clip, (percent) => {
+        const fill = $('#dm-media-fill');
+        if (fill) fill.style.width = `${Math.round(percent)}%`;
+      });
+    } catch (error) {
+      temp.status = 'failed';
+      renderDmMessages();
+      toast(`لم يُرسل المرفق: ${error.message}`, true);
+      return;
+    }
+    temp.status = 'sent';
+    temp.media = uploaded.media;
+    temp.media_kind = uploaded.kind;
+    temp.media_mime = uploaded.mime;
+    temp.media_ms = uploaded.duration_ms;
+    const saved = { ...temp };
+    delete saved.clip;
+    dmState.thread.messages = [...(dmState.thread.messages || []), saved];
+    dmState.pending = dmState.pending.filter((m) => m !== temp);
+    renderDmMessages();
+  } catch (error) {
+    temp.status = 'failed';
+    renderDmMessages();
+    toast(error.message, true);
+  }
+}
+
+$('#dm-attach')?.addEventListener('click', () => {
+  if (!dmState.thread) return;
+  const input = $('#dm-media-file');
+  if (input) {
+    input.value = '';
+    input.click();
+  }
+});
+$('#dm-media-file')?.addEventListener('change', (event) => {
+  const file = event.target.files && event.target.files[0];
+  dmMediaPick(file);
+});
+$('#dm-media-send')?.addEventListener('click', () => sendDmMedia());
+$('#dm-media-cancel')?.addEventListener('click', () => dmMediaReset());
+$('#dm-media-sheet')?.addEventListener('click', (event) => {
+  if (event.target.id === 'dm-media-sheet') dmMediaReset();
+});
+$('#image-viewer')?.addEventListener('click', () => {
+  $('#image-viewer').hidden = true;
+  $('#image-viewer-img').removeAttribute('src');
+});
 
 $('#dm-mic')?.addEventListener('click', () => {
   if (!dmState.thread) return;
