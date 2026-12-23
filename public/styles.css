@@ -442,7 +442,7 @@ input[type=checkbox], input[type=radio] { accent-color: #c8791f; }
 .msg-head { display: flex; align-items: center; gap: .35rem; }
 .msg-avatar { width: 24px; height: 24px; border-radius: 50%; object-fit: cover; flex: none; background: var(--soft); }
 .msg-avatar-initial { display: inline-flex; align-items: center; justify-content: center; font-size: .75rem; font-weight: 700; color: var(--brand-dark); }
-.msg { max-width: 85%; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: .35rem .7rem; font-size: .92rem; }
+.msg { align-self: flex-start; width: fit-content; max-width: 85%; min-width: 0; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: .35rem .7rem; font-size: .92rem; }
 .msg.mine { align-self: flex-start; background: var(--soft-strong); }
 .msg .who { font-size: .875rem; color: var(--muted); }
 .msg .body { white-space: pre-wrap; overflow-wrap: anywhere; }
