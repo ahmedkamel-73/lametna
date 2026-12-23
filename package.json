@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "dev": "wrangler dev",
-    "deploy": "node scripts/check-msa.mjs && node scripts/check-dupes.mjs && node scripts/check-exports.mjs && wrangler deploy",
+    "deploy": "node scripts/check-msa.mjs && node scripts/check-dupes.mjs && node scripts/check-exports.mjs && wrangler deploy && sh scripts/smoke.sh",
     "db:local": "wrangler d1 migrations apply lametna --local",
     "db:remote": "wrangler d1 migrations apply lametna --remote",
     "test:local": "node test/e2e.mjs --base http://127.0.0.1:8787",
