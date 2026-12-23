@@ -817,24 +817,24 @@ function renderCardPreview() {
     });
     canvas.append(el('div', { class: 'card-author', text: `${author} · لمتنا` }));
   } else {
-    // بدون غلاف: نفس الكارت الكريمي
+    // بدون غلاف: نفس شبكة الكارت، بخلفية كريمي و ألوان غامقة
     canvas.style.background = '#fef7ec';
     canvas.append(el('div', { class: 'card-topbar' }));
-    canvas.append(el('div', { class: 'card-brand', text: 'لمتنا' }));
-    const lines = wrapCardText(cardText(chapterTitle), 24, 3);
-    const size = lines.length >= 3 ? 62 : lines.length === 2 ? 72 : 84;
-    const lineHeight = Math.round(size * 1.42);
-    const startY = 250 - ((lines.length - 1) * lineHeight) / 2;
+    if (seriesTitle && seriesTitle !== 'اسم السلسلة') {
+      canvas.append(el('div', { class: 'card-series cream-dark', text: seriesTitle }));
+    }
+    const lines = wrapCardText(cardText(chapterTitle), 14, 3);
+    const size = lines.length >= 3 ? 64 : lines.length === 2 ? 80 : 100;
+    const lineHeight = Math.round(size * 1.32);
+    const startY = 330 - ((lines.length - 1) * lineHeight) / 2 + size * 0.34;
     lines.forEach((line, i) => {
       canvas.append(el('div', {
-        class: 'card-title cream',
+        class: 'card-title dark',
         text: line,
         style: `font-size:${size}px;top:${Math.round(startY + i * lineHeight - size * 0.72)}px`,
       }));
     });
-    canvas.append(el('div', { class: 'card-rule' }));
-    canvas.append(el('div', { class: 'card-series cream', text: seriesTitle }));
-    canvas.append(el('div', { class: 'card-author cream', text: author }));
+    canvas.append(el('div', { class: 'card-author cream', text: `${author} · لمتنا` }));
   }
   scaleCardPreview();
 }

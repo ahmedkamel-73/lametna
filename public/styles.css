@@ -1624,10 +1624,10 @@ body:not(.view-timeline) #app { padding-bottom: calc(64px + env(safe-area-inset-
 .card-canvas .card-author { position: absolute; right: 60px; top: 490px; font-size: 28px; color: #9a9a9a; text-align: right; }
 .card-canvas .card-topbar { position: absolute; inset: 0 0 auto 0; height: 16px; background: #f59e0b; }
 .card-canvas .card-brand { position: absolute; right: 70px; top: 68px; font-size: 40px; font-weight: 700; color: #b45309; }
-.card-canvas .card-title.cream { left: 0; right: 0; color: #241c12; text-align: center; max-width: none; }
+.card-canvas .card-title.dark { color: #241c12; }
 .card-canvas .card-rule { position: absolute; left: 510px; top: 468px; width: 180px; height: 4px; background: #f0e2cd; }
-.card-canvas .card-series.cream { left: 0; right: 0; top: 500px; font-size: 40px; font-weight: 700; color: #b45309; text-align: center; }
-.card-canvas .card-author.cream { left: 0; right: 0; top: 560px; font-size: 32px; color: #7a6a56; text-align: center; }
+.card-canvas .card-series.cream-dark { color: #b45309; }
+.card-canvas .card-author.cream { color: #7a6a56; }
 .card-clear { margin-top: .4rem; align-self: flex-start; }
 .card-preview-note { margin: .35rem 0 0; }
 .card-preview-note[hidden] { display: none; }

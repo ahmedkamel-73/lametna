@@ -65,25 +65,28 @@ function buildCoverSvg({ title, series, author, cover }) {
   </svg>`;
 }
 
+// الكارت من غير غلاف: نفس شبكة كارت الغلاف بالظبط، بس بخلفية كريمي و ألوان غامقة
 function buildSvg({ title, series, author }) {
   const clean = String(title || '').replace(/\s+([:،.؛!؟])/g, '$1');
-  const titleLines = wrapText(clean, 24, 3);
-  const titleSize = titleLines.length >= 3 ? 62 : titleLines.length === 2 ? 72 : 84;
-  const lineHeight = Math.round(titleSize * 1.42);
-  const startY = 250 - ((titleLines.length - 1) * lineHeight) / 2;
-  const titleSvg = titleLines
-    .map((line, i) => `<text x="${W / 2}" y="${startY + i * lineHeight}" text-anchor="middle" font-family="Cairo" font-weight="700" font-size="${titleSize}" fill="#241c12">${escapeXml(line)}</text>`)
+  const lines = wrapText(clean, 14, 3);
+  const size = lines.length >= 3 ? 64 : lines.length === 2 ? 80 : 100;
+  const lineHeight = Math.round(size * 1.32);
+  const centerY = 330;
+  const startY = centerY - ((lines.length - 1) * lineHeight) / 2 + size * 0.34;
+  const textRight = 1140;
+  const titleSvg = lines
+    .map((line, i) => `<text x="${textRight}" y="${startY + i * lineHeight}" text-anchor="end" font-family="Cairo" font-weight="700" font-size="${size}" fill="#241c12">${escapeXml(line)}</text>`)
     .join('\n    ');
-  const seriesText = series ? escapeXml(series) : '';
-  const authorText = author ? escapeXml(author) : '';
+  const seriesSvg = series
+    ? `<text x="${textRight}" y="150" text-anchor="end" font-family="Cairo" font-weight="700" font-size="42" fill="#b45309">${escapeXml(series)}</text>`
+    : '';
+  const authorLine = author ? `${author} · لمتنا` : 'لمتنا';
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
     <rect width="${W}" height="${H}" fill="#fef7ec"/>
     <rect width="${W}" height="16" fill="#f59e0b"/>
-    <text x="${W - 70}" y="104" text-anchor="end" font-family="Cairo" font-weight="700" font-size="40" fill="#b45309">لمتنا</text>
+    ${seriesSvg}
     ${titleSvg}
-    <line x1="${W / 2 - 90}" y1="470" x2="${W / 2 + 90}" y2="470" stroke="#f0e2cd" stroke-width="4"/>
-    <text x="${W / 2}" y="536" text-anchor="middle" font-family="Cairo" font-weight="700" font-size="40" fill="#b45309">${seriesText}</text>
-    <text x="${W / 2}" y="590" text-anchor="middle" font-family="Cairo" font-weight="400" font-size="32" fill="#7a6a56">${authorText}</text>
+    <text x="${textRight}" y="520" text-anchor="end" font-family="Cairo" font-weight="400" font-size="28" fill="#7a6a56">${escapeXml(authorLine)}</text>
   </svg>`;
 }
 
@@ -101,7 +104,7 @@ async function loadFonts(env) {
 
 /** بيرسم كارت السلسلة و يخزنه في R2 عشان ما يترسمش كل مرة */
 export async function seriesCardPng(env, key, data) {
-  const cacheKey = `cards/v4-${key}.png`;
+  const cacheKey = `cards/v6-${key}.png`;
   const cached = await env.MEDIA.get(cacheKey);
   if (cached) return new Uint8Array(await cached.arrayBuffer());
 
