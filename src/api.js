@@ -1785,7 +1785,12 @@ async function getVerifyPlans(request, env) {
   await requireUser(request, env);
   const plans = await listVerifyPlans(env, true);
   return json({
-    plans: plans.map((p) => ({ months: p.months, label: p.label, price_egp: p.price_egp })),
+    plans: plans.map((p) => ({
+      months: p.months,
+      // الأرقام دائمًا لاتينية في الواجهة، حتى لو النص محفوظ بأرقام هندية
+      label: String(p.label || '').replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))),
+      price_egp: p.price_egp,
+    })),
   });
 }
 
