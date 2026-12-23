@@ -363,6 +363,11 @@ textarea { resize: vertical; min-height: 72px; }
 .rooms-list { display: flex; flex-direction: column; gap: .5rem; margin-top: .5rem; }
 .room-item { display: flex; justify-content: space-between; align-items: center; gap: .6rem; border: 1px solid var(--line); border-radius: 12px; padding: .6rem .8rem; }
 .room-item .code { font-family: ui-monospace, monospace; color: var(--brand-dark); letter-spacing: 1px; }
+.room-item > div:first-child { min-width: 0; }
+.room-item-actions { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; min-width: 0; }
+.room-item-actions .code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.room-item-actions .btn { flex: 0 0 auto; white-space: nowrap; }
+input[type=checkbox], input[type=radio] { accent-color: #c8791f; }
 
 /* ---------- الملف ---------- */
 .profile-card { display: flex; gap: 1rem; align-items: flex-start; flex-wrap: wrap; }
@@ -1399,9 +1404,8 @@ body:not(.view-timeline) #app { padding-bottom: calc(64px + env(safe-area-inset-
   border: 1px solid var(--line);
   border-radius: 999px;
   cursor: pointer;
-  min-height: 38px;
 }
-.vis-opt input { accent-color: var(--brand); width: 18px; height: 18px; }
+.vis-opt input { accent-color: #c8791f; width: 18px; height: 18px; }
 .room-create-row { flex-wrap: wrap; }
 
 /* شريط الغرف المباشرة في التايملاين */

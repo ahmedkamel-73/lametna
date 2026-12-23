@@ -5248,7 +5248,8 @@ function openRoom(code) {
       client.setQuality(on);
     };
   }
-  client.on('quality', ({ mode, by }) => {
+  client.addEventListener('quality', (event) => {
+    const { mode } = event.detail;
     const on = mode === 'performance';
     if (qualityBtn) {
       qualityBtn.setAttribute('aria-pressed', String(on));
@@ -5288,6 +5289,7 @@ function openRoom(code) {
     }
     const recButton = $('#rec-toggle');
     recButton.hidden = !client.isHost();
+    if (qualityBtn) qualityBtn.hidden = !client.isHost();
     const endButton = $('#room-end');
     if (endButton) endButton.hidden = !client.isHost();
     recButton.setAttribute('aria-pressed', 'false');
