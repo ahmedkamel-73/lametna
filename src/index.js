@@ -120,10 +120,105 @@ function descriptionFromText(text, max = 180) {
   return flat.length <= max ? flat : `${flat.slice(0, max).trim()}…`;
 }
 
-/** صفحة السلسلة /s/<code>: معاينة كاملة لفيسبوك + قشرة التطبيق تفتح السلسلة جوه التطبيق. */
-async function renderSeriesPage(request, env, code) {
+
+/* ===== صفحات القراءة العامة: /p/<code> و /s/<code> — تُقرأ من غير حساب ===== */
+function paragraphsHtml(text) {
+  const blocks = String(text || '')
+    .split(/\n{2,}/)
+    .map((chunk) => chunk.trim())
+    .filter(Boolean);
+  return blocks.map((chunk) => `<p>${escapeHtml(chunk).replace(/\n/g, '<br>')}</p>`).join('\n      ');
+}
+
+function readerShell({ origin, url, title, description, image, heading, sub, author, posts, cta }) {
+  const body = posts
+    .map((post, index) => {
+      const nav =
+        posts.length > 1
+          ? `<nav class="chain-nav">
+        ${index > 0 ? `<a href="#c${index - 1}">السابق</a>` : '<span></span>'}
+        ${index < posts.length - 1 ? `<a href="#c${index + 1}">التالي</a>` : '<span></span>'}
+      </nav>`
+          : '';
+      return `<article class="chapter" id="c${index}">
+      ${posts.length > 1 ? `<div class="chapter-no">الفصل ${index + 1} من ${posts.length}</div>` : ''}
+      ${paragraphsHtml(post.text)}
+      ${post.image_at ? `<img class="chapter-img" src="${origin}/api/post-image/${post.id}?v=${post.image_at}" alt="">` : ''}
+      ${nav}
+    </article>`;
+    })
+    .join('\n    ');
+
+  return `<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>${escapeHtml(title)} — لمتنا</title>
+  <meta name="description" content="${escapeHtml(description)}">
+  <link rel="canonical" href="${escapeHtml(url)}">
+  <meta property="og:url" content="${escapeHtml(url)}">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="لمتنا">
+  <meta property="og:title" content="${escapeHtml(title)}">
+  <meta property="og:description" content="${escapeHtml(description)}">
+  <meta property="og:image" content="${escapeHtml(image)}">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:locale" content="ar_EG">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="${escapeHtml(title)}">
+  <meta name="twitter:description" content="${escapeHtml(description)}">
+  <meta name="twitter:image" content="${escapeHtml(image)}">
+  <meta name="theme-color" content="#f59e0b">
+  <link rel="icon" href="/icons/icon-192.png">
+  <style>
+    :root { --bg:#fef7ec; --card:#fff; --ink:#241c12; --muted:#7a6a56; --brand:#f59e0b; --brand-dark:#b45309; --line:#f0e2cd; }
+    * { box-sizing:border-box; }
+    body { margin:0; background:radial-gradient(1200px 600px at 50% -10%, #fff3dc 0%, var(--bg) 55%); color:var(--ink);
+      font-family:"Segoe UI",Tahoma,"Noto Naskh Arabic",Arial,sans-serif; font-size:17px; line-height:2; }
+    .wrap { width:min(680px,100%); margin:0 auto; padding:1.4rem 1.15rem 3rem; }
+    .top { display:flex; align-items:center; justify-content:space-between; gap:.6rem; margin-bottom:1rem; }
+    .brand { font-weight:700; color:var(--brand-dark); text-decoration:none; font-size:1.05rem; }
+    .join { font-size:.9375rem; color:var(--brand-dark); text-decoration:none; border:1px solid var(--line-strong,#e6d5bb);
+      border-radius:999px; padding:.35rem .9rem; background:var(--card); }
+    h1 { font-size:1.5rem; line-height:1.5; margin:.4rem 0 .2rem; }
+    .sub { color:var(--muted); font-size:.9375rem; margin:0 0 1.2rem; }
+    .chapter { background:var(--card); border:1px solid var(--line); border-radius:18px; padding:1.15rem 1.1rem; margin:0 0 1rem; }
+    .chapter-no { color:var(--brand-dark); font-size:.875rem; margin-bottom:.5rem; }
+    .chapter p { margin:0 0 1rem; }
+    .chapter p:last-child { margin-bottom:0; }
+    .chapter-img { width:100%; border-radius:14px; display:block; margin:.6rem 0; }
+    .chain-nav { display:flex; justify-content:space-between; gap:.6rem; margin-top:1.1rem; padding-top:.8rem; border-top:1px dashed var(--line); }
+    .chain-nav a { color:var(--brand-dark); text-decoration:none; border:1px solid var(--line); border-radius:999px; padding:.35rem .95rem; background:var(--bg); }
+    .cta { margin-top:1.4rem; text-align:center; color:var(--muted); font-size:.9375rem; }
+    .cta a { display:inline-block; margin-top:.6rem; background:var(--brand); color:#241c12; font-weight:700;
+      text-decoration:none; border-radius:999px; padding:.6rem 1.3rem; }
+    footer { margin-top:2rem; color:var(--muted); font-size:.875rem; text-align:center; }
+    footer a { color:var(--muted); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="top">
+      <a class="brand" href="${origin}/">لمتنا</a>
+      <a class="join" href="${origin}/">دخول</a>
+    </div>
+    <h1>${escapeHtml(heading)}</h1>
+    ${sub ? `<p class="sub">${escapeHtml(sub)}</p>` : ''}
+    ${body}
+    <div class="cta">${escapeHtml(cta)}<br><a href="${origin}/">اعمل حساب</a></div>
+    <footer>لمتنا - مساحتك الحرة · <a href="${origin}/about.html">من نحن</a> · <a href="${origin}/rules.html">القواعد</a> · <a href="${origin}/privacy.html">الخصوصية</a></footer>
+  </div>
+</body>
+</html>`;
+}
+
+/** منشور واحد أو سلسلة: نص كامل للزائر بلا حساب. بيرجع null لو المنشور مش موجود أو لصاحبه حساب خاص. */
+async function renderReaderPage(request, env, code) {
+  const origin = new URL(request.url).origin;
   const row = await env.DB.prepare(
-    `SELECT p.id, p.text, p.created_at, p.parent_id, p.short_code, u.display_name,
+    `SELECT p.id, p.text, p.created_at, p.parent_id, p.short_code, u.display_name, u.private_account,
             (SELECT pi.updated_at FROM post_images pi WHERE pi.post_id = p.id) AS image_at
      FROM posts p JOIN users u ON u.id = p.user_id
      WHERE p.short_code = ? AND p.deleted_at IS NULL AND p.hidden = 0`
@@ -131,129 +226,53 @@ async function renderSeriesPage(request, env, code) {
     .bind(code)
     .first();
   if (!row) return null;
+  if (row.private_account) return null;   // الحسابات الخاصة ما تتعرضش لزائر
 
-  // نوصل لأول منشور في السلسلة (الجذر)، و بنحمي من الحلقات
   let root = row;
   let guard = 0;
   while (root.parent_id && guard < 60) {
     const parent = await env.DB.prepare(
-      `SELECT p.id, p.text, p.created_at, p.parent_id, p.short_code, u.display_name,
+      `SELECT p.id, p.text, p.created_at, p.parent_id, p.short_code, u.display_name, u.private_account,
               (SELECT pi.updated_at FROM post_images pi WHERE pi.post_id = p.id) AS image_at
        FROM posts p JOIN users u ON u.id = p.user_id
        WHERE p.id = ? AND p.deleted_at IS NULL AND p.hidden = 0`
     )
       .bind(root.parent_id)
       .first();
-    if (!parent) break;
+    if (!parent || parent.private_account) break;
     root = parent;
     guard += 1;
   }
 
   const chain = await env.DB.prepare(
-    `SELECT p.id, p.text, p.created_at, u.display_name,
+    `SELECT p.id, p.text, p.created_at, u.display_name, u.private_account,
             (SELECT pi.updated_at FROM post_images pi WHERE pi.post_id = p.id) AS image_at
      FROM posts p JOIN users u ON u.id = p.user_id
-     WHERE (p.id = ? OR p.parent_id = ?) AND p.deleted_at IS NULL AND p.hidden = 0
+     WHERE (p.id = ? OR p.parent_id = ?) AND p.deleted_at IS NULL AND p.hidden = 0 AND u.private_account = 0
      ORDER BY p.created_at ASC`
   )
     .bind(root.id, root.id)
     .all();
+  const posts = (chain.results || []).filter((item) => item.text && item.text.trim());
+  if (!posts.length) return null;
 
-  const posts = chain.results || [];
-  const origin = new URL(request.url).origin;
+  const isSeries = posts.length > 1;
   const rootCode = root.short_code || code;
-  const url = `${origin}/s/${rootCode}`;
-  const first = posts[0] || root;
-  const title = titleFromText(first.text, 90);
-  const description = descriptionFromText(first.text, 180) || `سلسلة من ${root.display_name} على لمتنا`;
+  const url = isSeries ? `${origin}/s/${rootCode}` : `${origin}/p/${code}`;
+  const first = posts[0];
+  const heading = isSeries ? titleFromText(first.text, 90) : titleFromText(first.text, 120);
+  const description = descriptionFromText(first.text, 180);
   const withImage = posts.find((item) => item.image_at);
   const image = withImage
     ? `${origin}/api/post-image/${withImage.id}?v=${withImage.image_at}`
     : `${origin}/api/series/card?c=${rootCode}`;
+  const sub = `${first.display_name} · ${posts.length > 1 ? `${posts.length} فصلًا` : 'منشور'} على لمتنا`;
+  const cta = 'عايز ترد أو تتابع؟ اعمل حساب.';
 
-  const asset = await env.ASSETS.fetch(new Request(`${origin}/index.html`, { headers: request.headers }));
-  let html = await asset.text();
-
-  const tags = [
-    `<title>${escapeHtml(title)} — لمتنا</title>`,
-    `<meta name="description" content="${escapeHtml(description)}">`,
-    `<link rel="canonical" href="${escapeHtml(url)}">`,
-    `<meta property="og:url" content="${escapeHtml(url)}">`,
-    `<meta property="og:type" content="article">`,
-    `<meta property="og:site_name" content="لمتنا">`,
-    `<meta property="og:title" content="${escapeHtml(title)}">`,
-    `<meta property="og:description" content="${escapeHtml(description)}">`,
-    `<meta property="og:image" content="${escapeHtml(image)}">`,
-    `<meta property="og:image:width" content="1200">`,
-    `<meta property="og:image:height" content="630">`,
-    `<meta name="twitter:card" content="summary_large_image">`,
-    `<meta name="twitter:title" content="${escapeHtml(title)}">`,
-    `<meta name="twitter:description" content="${escapeHtml(description)}">`,
-    `<meta name="twitter:image" content="${escapeHtml(image)}">`,
-  ].join('\n    ');
-
-  html = html.replace(/<title>[^<]*<\/title>/i, '').replace(/<meta\s+(?:name|property)="(?:description|og:[a-z_:]+|twitter:[a-z_:]+)"[^>]*>\s*/gi, '');
-  html = html.replace('</head>', `    ${tags}\n  </head>`);
-
-  return new Response(html, {
-    headers: {
-      'content-type': 'text/html; charset=utf-8',
-      'cache-control': 'no-cache, must-revalidate',
-      'cdn-cache-control': 'no-cache',
-    },
-  });
-}
-
-async function renderPostPage(request, env, code) {
-  const row = await env.DB.prepare(
-    `SELECT p.id, p.text, p.created_at, u.display_name,
-            (SELECT pi.updated_at FROM post_images pi WHERE pi.post_id = p.id) AS image_at
-     FROM posts p JOIN users u ON u.id = p.user_id
-     WHERE p.short_code = ? AND p.deleted_at IS NULL AND p.hidden = 0`
-  )
-    .bind(code)
-    .first();
-  if (!row) return null;
-
-  const origin = new URL(request.url).origin;
-  const url = `${origin}/p/${code}`;
-  const title = titleFromText(row.text);
-  const description = descriptionFromText(row.text) || `منشور من ${row.display_name} على لمتنا`;
-  const image = row.image_at ? `${origin}/api/post-image/${row.id}?v=${row.image_at}` : '';
-
-  const asset = await env.ASSETS.fetch(new Request(`${origin}/index.html`, { headers: request.headers }));
-  let html = await asset.text();
-
-  const tags = [
-    `<title>${escapeHtml(title)} — لمتنا</title>`,
-    `<meta name="description" content="${escapeHtml(description)}">`,
-    `<link rel="canonical" href="${escapeHtml(url)}">`,
-    `<meta property="og:url" content="${escapeHtml(url)}">`,
-    `<meta property="og:type" content="article">`,
-    `<meta property="og:site_name" content="لمتنا">`,
-    `<meta property="og:title" content="${escapeHtml(title)}">`,
-    `<meta property="og:description" content="${escapeHtml(description)}">`,
-    image ? `<meta property="og:image" content="${escapeHtml(image)}">` : '',
-    `<meta name="twitter:card" content="${image ? 'summary_large_image' : 'summary'}">`,
-    `<meta name="twitter:title" content="${escapeHtml(title)}">`,
-    `<meta name="twitter:description" content="${escapeHtml(description)}">`,
-    image ? `<meta name="twitter:image" content="${escapeHtml(image)}">` : '',
-  ]
-    .filter(Boolean)
-    .join('\n    ');
-
-  html = html.replace(/<title>[\s\S]*?<\/title>/i, '');
-  html = html.replace(/<meta\s+(?:name|property)="(?:description|og:[a-z_:]+|twitter:[a-z_:]+)"[^>]*>\s*/gi, '');
-  html = html.replace(/<link rel="canonical"[^>]*>\s*/gi, '');
-  html = html.replace('</head>', `    ${tags}\n  </head>`);
-
-  return new Response(html, {
-    status: 200,
-    headers: {
-      'content-type': 'text/html; charset=utf-8',
-      'cache-control': 'public, max-age=60, s-maxage=3600',
-    },
-  });
+  return new Response(
+    readerShell({ origin, url, title: heading, description, image, heading, sub, posts, cta }),
+    { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'public, max-age=60' } }
+  );
 }
 
 async function redirectLegacyThread(env, request, id) {
@@ -317,14 +336,9 @@ export default {
     if (path === '/nadwa' || path === '/nadwa/') {
       return withHeaders(await renderNadwaPage(request, env));
     }
-    const seriesPage = /^\/s\/([a-z0-9]{6,12})$/.exec(path);
+    const seriesPage = /^\/(?:s|p)\/([a-z0-9]{6,12})$/.exec(path);
     if (seriesPage) {
-      const page = await renderSeriesPage(request, env, seriesPage[1]);
-      if (page) return withHeaders(page);
-    }
-    const postPage = /^\/p\/([a-z0-9]{6,12})$/.exec(path);
-    if (postPage) {
-      const page = await renderPostPage(request, env, postPage[1]);
+      const page = await renderReaderPage(request, env, seriesPage[1]);
       if (page) return withHeaders(page);
     }
     // صفحات ثابتة (الخصوصية، الشروط، القواعد، من نحن، اتصل بنا): لازم تتقدّم على مسار التطبيق
