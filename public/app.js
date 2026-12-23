@@ -438,6 +438,29 @@ function setComposerVideo(video) {
   }
 }
 
+$('#composer-audio').addEventListener('click', () => {
+  openAudioSheet('post', (clip) => {
+    state.pendingAudio = clip;
+    $('#composer-audio-preview').hidden = false;
+    $('#composer-audio-dur').textContent = fmtClock(clip.durationMs);
+    const player = $('#composer-audio-el');
+    if (player) {
+      player.src = URL.createObjectURL(clip.blob);
+    }
+    toast(`التسجيل جاهز (${fmtClock(clip.durationMs)})`);
+  });
+});
+$('#composer-audio-clear')?.addEventListener('click', () => {
+  state.pendingAudio = null;
+  const preview = $('#composer-audio-preview');
+  if (preview) preview.hidden = true;
+  const player = $('#composer-audio-el');
+  if (player) {
+    player.pause?.();
+    player.removeAttribute('src');
+  }
+  clearAudioDraft();
+});
 $('#composer-video').addEventListener('click', () => $('#composer-video-file').click());
 $('#composer-video-clear').addEventListener('click', () => {
   setComposerVideo(null);
@@ -543,6 +566,9 @@ $('#thread-add').addEventListener('click', () => {
 });
 
 function resetComposer() {
+  state.pendingAudio = null;
+  const audioPreview = $('#composer-audio-preview');
+  if (audioPreview) audioPreview.hidden = true;
   const fields = $('#composer-fields');
   fields.replaceChildren(
     el('textarea', {
@@ -595,9 +621,9 @@ $('#post-submit').addEventListener('click', async () => {
   const texts = composerBoxes()
     .map((box) => box.value.trim())
     .filter(Boolean);
-  const hasMedia = !!(state.pendingVideo || state.pendingImage);
+  const hasMedia = !!(state.pendingVideo || state.pendingImage || state.pendingAudio);
   if (!texts.length && !hasMedia) {
-    toast('اكتب نصًا أو أضف صورة أو فيديو قبل النشر.', true);
+    toast('اكتب نصًا أو أضف صورة أو فيديو أو تسجيلًا صوتيًا قبل النشر.', true);
     return;
   }
   button.disabled = true;
@@ -623,6 +649,22 @@ $('#post-submit').addEventListener('click', async () => {
       } catch (error) {
         throw new Error(`لم تُحفظ الصورة: ${error.message}`);
       }
+    }
+    if (state.pendingAudio && last) {
+      setVideoProgress(0, 'جارٍ رفع التسجيل…');
+      try {
+        const uploaded = await uploadAudio('post', last.id, state.pendingAudio, (percent) =>
+          setVideoProgress(percent, `جارٍ رفع التسجيل… ${Math.round(percent)}٪`)
+        );
+        last.audio = uploaded.audio;
+        last.audio_ms = uploaded.duration_ms;
+        last.audio_peaks = uploaded.peaks;
+      } catch (error) {
+        throw new Error(`لم يُرفع التسجيل: ${error.message}`);
+      } finally {
+        setVideoProgress(null);
+      }
+      await clearAudioDraft();
     }
     if (state.pendingVideo && last) {
       setVideoProgress(0, 'جارٍ رفع الفيديو…');
@@ -1349,6 +1391,7 @@ function renderPost(post, { compact = false, chain = null } = {}) {
     });
     parts.push(video);
   }
+  if (post.audio) parts.push(audioCard(post.audio, post.audio_ms, post.audio_peaks));
   const linkPart = renderLinkPart(post.text);
   if (linkPart) parts.push(linkPart);
   if (post.image) {
@@ -1865,7 +1908,8 @@ function renderReply(reply) {
         reply.author.verified ? iconEl('verified', 'verified') : null,
         el('span', { class: 'post-time', text: ` · ${timeAgo(reply.created_at)}` })
       ),
-      el('div', { class: 'reply-text', text: reply.text })
+      reply.text ? el('div', { class: 'reply-text', text: reply.text }) : null,
+      reply.audio ? audioCard(reply.audio, reply.audio_ms, reply.audio_peaks) : null
     )
   );
 }
@@ -1873,17 +1917,63 @@ function renderReply(reply) {
 function replyForm(post, box) {
   const input = el('input', { type: 'text', maxlength: '500', placeholder: 'اكتب رداً', dir: 'auto' });
   const button = el('button', { class: 'btn primary small', type: 'button', text: 'رد' });
+  const mic = el('button', {
+    class: 'btn ghost small',
+    type: 'button',
+    title: 'تعليق صوتي',
+    'aria-label': 'تعليق صوتي',
+    text: '🎙️',
+  });
+  let clip = null;
+  const chip = el('div', { class: 'reply-audio-chip', hidden: '' });
+  mic.addEventListener('click', () => {
+    openAudioSheet('reply', (recorded) => {
+      clip = recorded;
+      chip.hidden = false;
+      chip.replaceChildren(
+        el('span', { class: 'audio-chip-icon', text: '🎙️' }),
+        el('span', { class: 'audio-chip-dur', dir: 'ltr', text: fmtClock(recorded.durationMs) }),
+        el('button', {
+          class: 'btn ghost small',
+          type: 'button',
+          text: 'إزالة',
+          onclick: () => {
+            clip = null;
+            chip.hidden = true;
+            chip.replaceChildren();
+          },
+        })
+      );
+    });
+  });
   const send = async () => {
     const text = input.value.trim();
-    if (!text) return;
+    if (!text && !clip) return;
     button.disabled = true;
     try {
-      const data = await api(`/api/posts/${post.id}/replies`, { method: 'POST', body: { text } });
+      const data = await api(`/api/posts/${post.id}/replies`, {
+        method: 'POST',
+        body: { text, audio_only: !!clip && !text },
+      });
+      if (clip) {
+        try {
+          const uploaded = await uploadAudio('reply', data.reply.id, clip);
+          data.reply.audio = uploaded.audio;
+          data.reply.audio_ms = uploaded.duration_ms;
+          data.reply.audio_peaks = uploaded.peaks;
+        } catch (error) {
+          toast(`لم يُرفع التعليق الصوتي: ${error.message}`, true);
+        }
+        clip = null;
+      }
       input.value = '';
+      chip.hidden = true;
+      chip.replaceChildren();
       box.querySelector('.hint')?.remove();
       box.insertBefore(renderReply(data.reply), box.lastElementChild);
       post.replies += 1;
       refreshPost(post);
+      await clearAudioDraft();
     } catch (error) {
       toast(error.message, true);
     } finally {
@@ -1894,7 +1984,404 @@ function replyForm(post, box) {
   input.addEventListener('keydown', (event) => {
     if (event.key === 'Enter') send();
   });
-  return el('div', { class: 'reply-form' }, input, button);
+  return el('div', { class: 'reply-form' }, chip, input, mic, button);
+}
+
+/* ---------------- التسجيل الصوتي (منشور و رد) ---------------- */
+
+const AUDIO_MAX_MS = 3 * 60 * 1000;
+const AUDIO_DRAFT_KEY = 'lametna_audio_draft';
+
+/** مسودة لكل وضع: المنشور، و كل محادثة على حدة. */
+function audioDraftKey(mode, threadId) {
+  if (mode === 'dm' && threadId) return `${AUDIO_DRAFT_KEY}_dm_${threadId}`;
+  return AUDIO_DRAFT_KEY;
+}
+
+const audioRec = {
+  mode: 'post',      // post أو reply أو dm
+  draftKey: AUDIO_DRAFT_KEY,
+  on: false,
+  recorder: null,
+  stream: null,
+  ctx: null,
+  chunks: [],
+  startedAt: 0,
+  timer: null,
+  peaks: [],
+  blob: null,
+  durationMs: 0,
+  onDone: null,
+};
+
+function fmtClock(ms) {
+  const total = Math.max(0, Math.round(ms / 1000));
+  const m = Math.floor(total / 60);
+  const sec = total % 60;
+  return `${m}:${String(sec).padStart(2, '0')}`;
+}
+
+/** مسودة التسجيل في IndexedDB: لو الصفحة اتقفلت في نص التسجيل ما يضيعش. */
+function openDraftDb() {
+  return new Promise((resolve) => {
+    try {
+      const req = indexedDB.open('lametna-audio', 1);
+      req.onupgradeneeded = () => req.result.createObjectStore('drafts');
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+async function saveAudioDraft(blob, durationMs, peaks, mode, key = AUDIO_DRAFT_KEY) {
+  const db = await openDraftDb();
+  if (!db) return;
+  try {
+    const tx = db.transaction('drafts', 'readwrite');
+    tx.objectStore('drafts').put({ blob, durationMs, peaks, mode, at: Date.now() }, key);
+  } catch {
+    /* المسودة مساعدة، مش حرجة */
+  }
+}
+
+async function readAudioDraft(key = AUDIO_DRAFT_KEY) {
+  const db = await openDraftDb();
+  if (!db) return null;
+  return new Promise((resolve) => {
+    try {
+      const req = db.transaction('drafts', 'readonly').objectStore('drafts').get(key);
+      req.onsuccess = () => resolve(req.result || null);
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+async function clearAudioDraft(key = AUDIO_DRAFT_KEY) {
+  const db = await openDraftDb();
+  if (!db) return;
+  try {
+    db.transaction('drafts', 'readwrite').objectStore('drafts').delete(key);
+  } catch {
+    /* ignore */
+  }
+}
+
+function audioMime() {
+  if (typeof MediaRecorder === 'undefined') return '';
+  for (const type of ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus']) {
+    try {
+      if (MediaRecorder.isTypeSupported(type)) return type;
+    } catch {
+      /* جرّب اللي بعده */
+    }
+  }
+  return '';
+}
+
+function setAudioRecState() {
+  const button = $('#audio-rec-btn');
+  const label = $('#audio-rec-label');
+  const timer = $('#audio-rec-timer');
+  const live = $('#audio-rec-live');
+  const preview = $('#audio-preview-el');
+  const redo = $('#audio-redo');
+  const use = $('#audio-use');
+  if (!button) return;
+  button.classList.toggle('on', audioRec.on);
+  button.setAttribute('aria-pressed', String(audioRec.on));
+  label.textContent = audioRec.on ? 'إيقاف التسجيل' : audioRec.blob ? 'تسجيل جديد' : 'ابدأ التسجيل';
+  timer.textContent = `${fmtClock(audioRec.on ? Date.now() - audioRec.startedAt : audioRec.durationMs)} / 3:00`;
+  live.hidden = !audioRec.on;
+  const hasClip = !!audioRec.blob;
+  preview.hidden = !hasClip || audioRec.on;
+  redo.hidden = !hasClip || audioRec.on;
+  use.hidden = !hasClip || audioRec.on;
+  if (hasClip && !audioRec.on && preview.src !== audioRec.url) {
+    audioRec.url = URL.createObjectURL(audioRec.blob);
+    preview.src = audioRec.url;
+  }
+}
+
+async function openAudioSheet(mode, onDone, options = {}) {
+  audioRec.mode = mode;
+  audioRec.onDone = onDone;
+  audioRec.draftKey = options.draftKey || audioDraftKey(mode, options.threadId);
+  audioRec.blob = null;
+  audioRec.url = '';
+  audioRec.durationMs = 0;
+  audioRec.peaks = [];
+  $('#audio-sheet-title').textContent = mode === 'reply' ? 'تعليق صوتي' : mode === 'dm' ? 'رسالة صوتية' : 'تسجيل صوتي';
+  setAudioRecState();
+  $('#audio-sheet').hidden = false;
+  const draft = await readAudioDraft(audioRec.draftKey);
+  if (draft && draft.mode === mode && Date.now() - (draft.at || 0) < 24 * 60 * 60 * 1000) {
+    audioRec.blob = draft.blob;
+    audioRec.durationMs = draft.durationMs || 0;
+    audioRec.peaks = draft.peaks || [];
+    audioRec.url = '';
+    setAudioRecState();
+    toast(`استعدنا تسجيلًا محفوظًا (${fmtClock(audioRec.durationMs)})`);
+  }
+}
+
+function closeAudioSheet() {
+  stopAudioRecording(true);
+  const preview = $('#audio-preview-el');
+  if (preview) {
+    preview.pause?.();
+    preview.removeAttribute('src');
+  }
+  $('#audio-sheet').hidden = true;
+}
+
+async function startAudioRecording() {
+  if (audioRec.on) return;
+  if (!navigator.mediaDevices?.getUserMedia) {
+    toast('المتصفح لا يدعم التسجيل.', true);
+    return;
+  }
+  const mime = audioMime();
+  if (!mime) {
+    toast('هذا المتصفح لا يدعم تسجيل الصوت.', true);
+    return;
+  }
+  try {
+    audioRec.stream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      video: false,
+    });
+  } catch (error) {
+    const denied = error && (error.name === 'NotAllowedError' || error.name === 'SecurityError');
+    toast(
+      denied
+        ? 'الميكروفون مرفوض. اسمح للمتصفح باستخدام الميكروفون من إعدادات الموقع، ثم أعد المحاولة.'
+        : 'تعذّر الوصول إلى الميكروفون. تأكد أنه متصل و غير مستخدم في تطبيق آخر.',
+      true
+    );
+    return;
+  }
+  audioRec.chunks = [];
+  audioRec.peaks = [];
+  audioRec.blob = null;
+  audioRec.url = '';
+  audioRec.startedAt = Date.now();
+  const recorder = new MediaRecorder(audioRec.stream, { mimeType: mime, audioBitsPerSecond: 32000 });
+  audioRec.recorder = recorder;
+  recorder.addEventListener('dataavailable', (event) => {
+    if (event.data && event.data.size) audioRec.chunks.push(event.data);
+  });
+  recorder.addEventListener('error', () => {
+    toast('حدثت مشكلة في التسجيل.', true);
+    stopAudioRecording(true);
+  });
+  recorder.start(1000);
+  audioRec.on = true;
+  setAudioRecState();
+  // مقياس مستوى حي عشان المستخدم يشوف إن الصوت واصل
+  try {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    audioRec.ctx = new Ctx();
+    audioRec.ctx.resume().catch(() => {});
+    const source = audioRec.ctx.createMediaStreamSource(audioRec.stream);
+    const analyser = audioRec.ctx.createAnalyser();
+    analyser.fftSize = 512;
+    source.connect(analyser);
+    const data = new Uint8Array(analyser.fftSize);
+    audioRec.timer = setInterval(() => {
+      analyser.getByteTimeDomainData(data);
+      let sum = 0;
+      for (const value of data) {
+        const diff = (value - 128) / 128;
+        sum += diff * diff;
+      }
+      const level = Math.min(100, Math.round(Math.sqrt(sum / data.length) * 320));
+      audioRec.peaks.push(level);
+      const live = $('#audio-rec-live');
+      if (live) {
+        live.replaceChildren(
+          ...audioRec.peaks.slice(-40).map((value) => el('span', { class: 'audio-bar', style: `height:${Math.max(6, value)}%` }))
+        );
+      }
+      const timer = $('#audio-rec-timer');
+      if (timer) timer.textContent = `${fmtClock(Date.now() - audioRec.startedAt)} / 3:00`;
+      if (Date.now() - audioRec.startedAt >= AUDIO_MAX_MS) {
+        toast('وصلت للحد الأقصى 3 دقائق، و قفلنا التسجيل.');
+        stopAudioRecording();
+      }
+    }, 150);
+  } catch {
+    /* المقياس تحسين، مش أساسي */
+  }
+  // مسودة كل 5 ثوانٍ عشان لو الصفحة اتقفلت ما يضيعش التسجيل
+  audioRec.draftTimer = setInterval(() => {
+    if (!audioRec.on || !audioRec.chunks.length) return;
+    saveAudioDraft(
+      new Blob(audioRec.chunks, { type: mime }),
+      Date.now() - audioRec.startedAt,
+      audioRec.peaks.slice(-64),
+      audioRec.mode,
+      audioRec.draftKey
+    );
+  }, 5000);
+}
+
+function stopAudioRecording(discard = false) {
+  if (!audioRec.on) return;
+  audioRec.on = false;
+  clearInterval(audioRec.timer);
+  clearInterval(audioRec.draftTimer);
+  try {
+    if (audioRec.recorder && audioRec.recorder.state !== 'inactive') audioRec.recorder.stop();
+  } catch {
+    /* ignore */
+  }
+  try {
+    audioRec.stream?.getTracks().forEach((track) => track.stop());
+  } catch {
+    /* ignore */
+  }
+  try {
+    audioRec.ctx?.close();
+  } catch {
+    /* ignore */
+  }
+  audioRec.ctx = null;
+  const durationMs = Date.now() - audioRec.startedAt;
+  setTimeout(async () => {
+    if (discard) {
+      audioRec.chunks = [];
+      audioRec.blob = null;
+      setAudioRecState();
+      return;
+    }
+    if (!audioRec.chunks.length) {
+      toast('لم يُسجَّل أي صوت. تأكد من الميكروفون و جرّب مرة أخرى.', true);
+      setAudioRecState();
+      return;
+    }
+    audioRec.blob = new Blob(audioRec.chunks, { type: audioMime() || 'audio/webm' });
+    audioRec.durationMs = Math.min(AUDIO_MAX_MS, durationMs);
+    audioRec.url = '';
+    setAudioRecState();
+    await saveAudioDraft(audioRec.blob, audioRec.durationMs, audioRec.peaks.slice(-64), audioRec.mode, audioRec.draftKey);
+  }, 400);
+}
+
+$('#audio-rec-btn')?.addEventListener('click', () => {
+  if (audioRec.on) stopAudioRecording();
+  else startAudioRecording();
+});
+$('#audio-redo')?.addEventListener('click', () => {
+  audioRec.blob = null;
+  audioRec.url = '';
+  audioRec.durationMs = 0;
+  setAudioRecState();
+  startAudioRecording();
+});
+$('#audio-cancel')?.addEventListener('click', () => closeAudioSheet());
+$('#audio-use')?.addEventListener('click', () => {
+  const done = audioRec.onDone;
+  const clip = { blob: audioRec.blob, durationMs: audioRec.durationMs, peaks: audioRec.peaks.slice(-64) };
+  closeAudioSheet();
+  if (done) done(clip);
+});
+
+/** رفع الصوت لنفس مسار الفيديو: R2 + صف في قاعدة البيانات. */
+function uploadAudio(kind, ownerId, clip, onProgress) {
+  return new Promise((resolve, reject) => {
+    const params = new URLSearchParams({
+      duration_ms: String(Math.round(clip.durationMs)),
+      peaks: (clip.peaks || []).join(','),
+    });
+    const path =
+      kind === 'reply'
+        ? `/api/replies/${ownerId}/audio`
+        : kind === 'dm'
+          ? `/api/dm/messages/${ownerId}/audio`
+          : `/api/posts/${ownerId}/audio`;
+    const xhr = new XMLHttpRequest();
+    xhr.open('PUT', `${path}?${params}`);
+    xhr.setRequestHeader('content-type', clip.blob.type || 'audio/webm');
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable && onProgress) onProgress((event.loaded / event.total) * 100);
+    };
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        try {
+          resolve(JSON.parse(xhr.responseText));
+        } catch {
+          resolve({});
+        }
+      } else {
+        let message = 'فشل رفع التسجيل.';
+        try {
+          message = JSON.parse(xhr.responseText).message || message;
+        } catch {
+          /* ignore */
+        }
+        reject(new Error(message));
+      }
+    };
+    xhr.onerror = () => reject(new Error('فشل رفع التسجيل. أعد المحاولة.'));
+    xhr.send(clip.blob);
+  });
+}
+
+/** مشغل الصوت في التايملاين و الردود: زرار تشغيل + مدة + موجة. */
+function audioCard(audioUrl, durationMs, peaksText) {
+  const peaks = String(peaksText || '')
+    .split(',')
+    .map((value) => Number(value) || 0)
+    .filter((_, index, arr) => arr.length <= 48 || index % Math.ceil(arr.length / 48) === 0);
+  const bars = peaks.length ? peaks : [30, 55, 40, 70, 45, 60, 35, 50, 65, 42, 58, 38];
+  const card = el('div', { class: 'audio-card' });
+  const audio = el('audio', { src: audioUrl, preload: 'metadata' });
+  const playBtn = el('button', { class: 'audio-play', type: 'button', 'aria-label': 'تشغيل التسجيل' });
+  playBtn.append(el('span', { class: 'audio-play-icon', text: '▶' }));
+  const wave = el('div', { class: 'audio-wave' });
+  for (const value of bars) {
+    wave.append(el('span', { class: 'audio-wave-bar', style: `height:${Math.max(12, Math.min(100, value))}%` }));
+  }
+  const time = el('span', { class: 'audio-dur', dir: 'ltr', text: fmtClock(durationMs || 0) });
+  playBtn.addEventListener('click', (event) => {
+    event.stopPropagation();
+    if (audio.paused) {
+      document.querySelectorAll('audio').forEach((other) => {
+        if (other !== audio) other.pause();
+      });
+      audio.play().catch(() => toast('تعذّر تشغيل التسجيل.', true));
+    } else {
+      audio.pause();
+    }
+  });
+  audio.addEventListener('play', () => {
+    playBtn.classList.add('playing');
+    playBtn.querySelector('.audio-play-icon').textContent = '❚❚';
+  });
+  audio.addEventListener('pause', () => {
+    playBtn.classList.remove('playing');
+    playBtn.querySelector('.audio-play-icon').textContent = '▶';
+  });
+  audio.addEventListener('timeupdate', () => {
+    const total = audio.duration && Number.isFinite(audio.duration) ? audio.duration * 1000 : durationMs || 0;
+    const done = audio.currentTime * 1000;
+    time.textContent = fmtClock(Math.max(0, total - done));
+    const ratio = total ? Math.min(1, done / total) : 0;
+    wave.style.setProperty('--progress', String(ratio));
+  });
+  audio.addEventListener('ended', () => {
+    playBtn.classList.remove('playing');
+    playBtn.querySelector('.audio-play-icon').textContent = '▶';
+    time.textContent = fmtClock(durationMs || 0);
+    wave.style.setProperty('--progress', '0');
+  });
+  card.append(playBtn, wave, time, audio);
+  card.addEventListener('click', (event) => event.stopPropagation());
+  return card;
 }
 
 /* ---------------- قائمة المنشور ---------------- */
@@ -4294,7 +4781,8 @@ async function loadDm() {
     const nameRow = el('div', { class: 'dm-row-name' });
     nameRow.append(el('span', { text: thread.other.name }));
     if (thread.other.verified) nameRow.append(iconEl('verified', 'tiny'));
-    main.append(nameRow, el('span', { class: 'dm-row-preview', text: thread.last_body || '—' }));
+    const preview = thread.last_body || (thread.last_has_audio ? '🎙️ رسالة صوتية' : '—');
+    main.append(nameRow, el('span', { class: 'dm-row-preview', text: preview }));
     row.append(main);
     if (thread.unread) row.append(el('span', { class: 'badge inline', text: String(thread.unread) }));
     row.addEventListener('click', () => openDm(thread));
@@ -4307,6 +4795,7 @@ async function openDm(thread) {
   dmState.thread = thread;
   dmState.pending = [];
   dmState.other = thread.other;
+  dmRenderSig = '';
   $('#dm-list-wrap').hidden = true;
   $('#dm-conversation').hidden = false;
   const title = $('#dm-title');
@@ -4314,6 +4803,7 @@ async function openDm(thread) {
   if (thread.other.verified) title.append(iconEl('verified', 'tiny'));
   $('#dm-messages').replaceChildren(el('p', { class: 'hint', text: 'جارٍ التحميل…' }));
   await loadDmMessages();
+  renderDmVoiceDraft();
   if (state.dmPrefill) {
     $('#dm-input').value = state.dmPrefill;
     state.dmPrefill = null;
@@ -4331,6 +4821,7 @@ function closeDm() {
   clearInterval(dmState.timer);
   dmState.timer = null;
   dmState.thread = null;
+  dmRenderSig = '';
   $('#dm-conversation').hidden = true;
   $('#dm-list-wrap').hidden = false;
   loadDm();
@@ -4360,7 +4851,8 @@ function dmStatusNode(message) {
 
 function dmBubble(message) {
   const bubble = el('div', { class: `dm-bubble${message.mine ? ' mine' : ''}${message.status === 'failed' ? ' failed' : ''}` });
-  bubble.append(el('span', { class: 'dm-text', text: message.body }));
+  if (message.body) bubble.append(el('span', { class: 'dm-text', text: message.body }));
+  if (message.audio) bubble.append(audioCard(message.audio, message.audio_ms, message.audio_peaks));
   const meta = el('span', { class: 'dm-meta' });
   meta.append(el('span', { class: 'dm-time', text: timeAgo(message.created_at) }));
   const status = dmStatusNode(message);
@@ -4369,11 +4861,19 @@ function dmBubble(message) {
   return bubble;
 }
 
-function renderDmMessages() {
+let dmRenderSig = '';
+
+function renderDmMessages(force = false) {
   const box = $('#dm-messages');
   if (!box) return;
-  const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
   const all = [...(dmState.thread?.messages || []), ...(dmState.pending || [])];
+  // نفس المحتوى؟ ما نعيدش الرسم: إعادة الرسم بتقطع تشغيل الرسالة الصوتية
+  const sig = all
+    .map((m) => `${m.id}:${m.status || ''}:${m.audio || ''}:${(m.body || '').length}:${m.read ? 1 : 0}`)
+    .join('|');
+  if (!force && sig === dmRenderSig) return;
+  dmRenderSig = sig;
+  const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
   box.replaceChildren();
   if (!all.length) box.append(el('p', { class: 'hint', text: 'لا توجد رسائل. ابدأ أنت.' }));
   for (const message of all) box.append(dmBubble(message));
@@ -4432,8 +4932,101 @@ async function sendDmBody(body) {
 
 function retryDmMessage(message) {
   dmState.pending = (dmState.pending || []).filter((m) => m !== message);
-  sendDmBody(message.body);
+  if (message.clip) sendDmVoice(message.clip);
+  else sendDmBody(message.body);
 }
+
+/** رسالة صوتية: تظهر في نفس اللحظة، و الصوت بيترفع بعد ما السيرفر يرجع معرّف الرسالة. */
+async function sendDmVoice(clip) {
+  const thread = dmState.thread;
+  if (!thread || !clip) return;
+  dmState.pending = dmState.pending || [];
+  const temp = {
+    id: `tmp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    body: '',
+    audio: URL.createObjectURL(clip.blob),
+    audio_ms: clip.durationMs,
+    audio_peaks: (clip.peaks || []).join(','),
+    created_at: Date.now(),
+    mine: true,
+    status: 'sending',
+    clip,
+  };
+  dmState.pending.push(temp);
+  renderDmMessages();
+  const box = $('#dm-messages');
+  if (box) box.scrollTop = box.scrollHeight;
+  try {
+    const data = await api(`/api/dm/threads/${thread.id}/messages`, { method: 'POST', body: { body: '', audio_only: true } });
+    temp.id = data.message?.id || temp.id;
+    temp.created_at = data.message?.created_at || temp.created_at;
+    let uploaded;
+    try {
+      uploaded = await uploadAudio('dm', temp.id, clip);
+    } catch (error) {
+      temp.status = 'failed';
+      renderDmMessages();
+      toast(`لم تُرسل الرسالة الصوتية: ${error.message}`, true);
+      return;
+    }
+    temp.status = 'sent';
+    temp.audio = uploaded.audio;
+    temp.audio_ms = uploaded.duration_ms;
+    temp.audio_peaks = uploaded.peaks;
+    const saved = { ...temp };
+    delete saved.clip;
+    dmState.thread.messages = [...(dmState.thread.messages || []), saved];
+    dmState.pending = dmState.pending.filter((m) => m !== temp);
+    renderDmMessages();
+    await clearAudioDraft(audioDraftKey('dm', thread.id));
+  } catch (error) {
+    temp.status = 'failed';
+    renderDmMessages();
+    toast(error.message, true);
+  }
+}
+
+/** لو فيه تسجيل محفوظ لهذه المحادثة، يظهر شريط لاستخدامه أو حذفه. */
+async function renderDmVoiceDraft() {
+  const box = $('#dm-audio-draft');
+  if (!box) return;
+  box.replaceChildren();
+  box.hidden = true;
+  if (!dmState.thread) return;
+  const key = audioDraftKey('dm', dmState.thread.id);
+  const draft = await readAudioDraft(key);
+  if (!draft || !draft.blob || Date.now() - (draft.at || 0) > 24 * 60 * 60 * 1000) return;
+  const send = el('button', { class: 'btn primary small', type: 'button', text: 'إرسال' });
+  const remove = el('button', { class: 'btn ghost small', type: 'button', text: 'حذف' });
+  box.hidden = false;
+  box.append(
+    el('span', { class: 'audio-chip-icon', text: '🎙️' }),
+    el('span', { class: 'audio-chip-dur', dir: 'ltr', text: fmtClock(draft.durationMs || 0) }),
+    el('span', { class: 'hint', text: 'تسجيل محفوظ لم يُرسل' }),
+    send,
+    remove
+  );
+  send.addEventListener('click', async () => {
+    box.hidden = true;
+    await sendDmVoice({ blob: draft.blob, durationMs: draft.durationMs || 0, peaks: draft.peaks || [] });
+  });
+  remove.addEventListener('click', async () => {
+    box.hidden = true;
+    box.replaceChildren();
+    await clearAudioDraft(key);
+  });
+}
+
+$('#dm-mic')?.addEventListener('click', () => {
+  if (!dmState.thread) return;
+  openAudioSheet(
+    'dm',
+    (clip) => {
+      sendDmVoice(clip);
+    },
+    { threadId: dmState.thread.id }
+  );
+});
 
 $('#dm-form').addEventListener('submit', async (event) => {
   event.preventDefault();

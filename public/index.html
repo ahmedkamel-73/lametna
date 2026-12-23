@@ -13,7 +13,7 @@
   <link rel="apple-touch-icon" href="/icons/icon-192.png">
   <style>html{background:#fef7ec}html[data-theme="dark"]{background:#141210}</style>
   <script src="/theme.js?v=3.28"></script>
-  <link rel="stylesheet" href="/styles.css?v=3.48">
+  <link rel="stylesheet" href="/styles.css?v=3.50">
 </head>
 <body>
   <div id="push-ask" class="push-ask" hidden>
@@ -131,6 +131,7 @@
             <div class="composer-tools">
               <button id="composer-photo" class="btn ghost small" type="button" title="صورة من الجهاز">صورة</button>
               <button id="composer-video" class="btn ghost small" type="button" title="فيديو حتى 60 ثانية">فيديو</button>
+              <button id="composer-audio" class="btn ghost small" type="button" title="تسجيل صوتي حتى 3 دقائق">تسجيل صوتي</button>
               <button id="thread-add" class="btn ghost small" type="button" title="أضف منشور للتسلسل">+ سلسلة</button>
               <span id="composer-count" class="counter" dir="ltr">0 / 280</span>
             </div>
@@ -145,6 +146,12 @@
           <div id="composer-video-preview" class="composer-photo" hidden>
             <video id="composer-video-el" class="composer-video-thumb" playsinline muted></video>
             <button id="composer-video-clear" class="btn ghost small" type="button">إزالة الفيديو</button>
+          </div>
+          <div id="composer-audio-preview" class="composer-audio" hidden>
+            <span class="audio-chip-icon">🎙️</span>
+            <span id="composer-audio-dur" class="audio-chip-dur" dir="ltr">0:00</span>
+            <audio id="composer-audio-el" controls preload="metadata"></audio>
+            <button id="composer-audio-clear" class="btn ghost small" type="button">إزالة التسجيل</button>
           </div>
           <div id="composer-photo-preview" class="composer-photo" hidden>
             <img id="composer-photo-img" alt="">
@@ -197,7 +204,11 @@
               <div id="dm-title" class="dm-title"></div>
             </header>
             <div id="dm-messages" class="dm-messages" aria-live="polite"></div>
+            <div id="dm-audio-draft" class="dm-audio-draft" hidden></div>
             <form id="dm-form" class="dm-form">
+              <button id="dm-mic" class="dm-mic" type="button" aria-label="رسالة صوتية" title="رسالة صوتية">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.9V22h2v-3.1A7 7 0 0 0 19 12h-2z"/></svg>
+              </button>
               <input id="dm-input" type="text" maxlength="1000" placeholder="اكتب رسالة…" dir="auto" autocomplete="off">
               <button class="btn primary small" type="submit">إرسال</button>
             </form>
@@ -524,6 +535,27 @@
     </div>
     <div id="react-layer" class="react-layer" aria-hidden="true"></div>
     <p id="react-live" class="sr-only" role="status" aria-live="polite"></p>
+    <div id="audio-sheet" class="sheet" hidden>
+      <div class="sheet-card audio-sheet-card">
+        <h3 id="audio-sheet-title">تسجيل صوتي</h3>
+        <p id="audio-sheet-hint" class="hint">أقصى مدة 3 دقائق. يُحفظ التسجيل على جهازك حتى ترسله.</p>
+        <div class="audio-rec-row">
+          <button id="audio-rec-btn" class="audio-rec-btn" type="button" aria-pressed="false">
+            <span class="audio-rec-dot" aria-hidden="true"></span>
+            <span id="audio-rec-label">ابدأ التسجيل</span>
+          </button>
+          <span id="audio-rec-timer" class="audio-rec-timer" dir="ltr">0:00 / 3:00</span>
+        </div>
+        <div id="audio-rec-live" class="audio-live-bars" hidden></div>
+        <audio id="audio-preview-el" controls preload="metadata" hidden></audio>
+        <div class="row">
+          <button id="audio-redo" class="btn ghost small" type="button" hidden>إعادة التسجيل</button>
+          <button id="audio-use" class="btn primary small" type="button" hidden>استخدام التسجيل</button>
+          <button id="audio-cancel" class="btn ghost small" type="button">إلغاء</button>
+        </div>
+      </div>
+    </div>
+
     <div id="member-sheet" class="sheet" hidden>
       <div class="sheet-card">
         <h3 id="sheet-title">خيارات</h3>
@@ -619,6 +651,6 @@
       <button id="user-card-close" class="btn ghost" type="button">إغلاق</button>
     </div>
   </div>
-  <script type="module" src="/app.js?v=3.90"></script>
+  <script type="module" src="/app.js?v=3.94"></script>
 </body>
 </html>

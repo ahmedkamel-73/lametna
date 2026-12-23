@@ -30,6 +30,8 @@ const POST_MAX = 280;
 // D1 بحد 2,000,000 بايت للصف، و base64 بياخد 1.37 من حجم الصورة تقريباً.
 // فالسقف على طول النص المخزّن نفسه، مش على حجم الصورة بس.
 const POST_IMAGE_MAX_B64 = 1600000;      // ≈ 1.2 ميجا صورة بعد الترميز
+const AUDIO_MAX_MS = 3 * 60 * 1000;       // 3 دقائق: كفاية لتعليق صوتي كامل و حجمه صغير
+const AUDIO_MAX_BYTES = 6 * 1024 * 1024;  // 3 دقائق opus بحوالي 32 كيلوبت ≈ 0.7 ميجا
 const VIDEO_MAX_MS = 60 * 1000;          // أقصى مدة: 60 ثانية
 const VIDEO_MAX_BYTES = 9 * 1024 * 1024; // سقف السيرفر الصارم (المتصفح بيطلع 6-8 ميجا)
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -465,6 +467,9 @@ const POST_COLUMNS = `
   (SELECT '/api/post-image/' || p.id || '?v=' || pi.updated_at FROM post_images pi WHERE pi.post_id = p.id) AS image_url,
   (SELECT '/api/post-video/' || p.id || '?v=' || pv.created_at FROM post_videos pv WHERE pv.post_id = p.id) AS video_url,
   (SELECT pv.duration_ms FROM post_videos pv WHERE pv.post_id = p.id) AS video_ms,
+  (SELECT '/api/post-audio/' || p.id || '?v=' || pa.created_at FROM post_audio pa WHERE pa.post_id = p.id) AS audio_url,
+  (SELECT pa.duration_ms FROM post_audio pa WHERE pa.post_id = p.id) AS audio_ms,
+  (SELECT pa.peaks FROM post_audio pa WHERE pa.post_id = p.id) AS audio_peaks,
   (SELECT count(*) FROM avatars a WHERE a.user_id = p.user_id) AS has_avatar,
             (SELECT '/api/avatar/' || p.user_id || '?v=' || a.updated_at FROM avatars a WHERE a.user_id = p.user_id) AS avatar_url
 `;
@@ -591,6 +596,9 @@ function shapePost(row, viewerId, extra = {}) {
     image: row.image_url || null,
     video: row.video_url || null,
     video_ms: row.video_ms || null,
+    audio: row.audio_url || null,
+    audio_ms: row.audio_ms || null,
+    audio_peaks: row.audio_peaks || '',
     mine: row.user_id === viewerId,
     ...extra,
   };
@@ -972,6 +980,185 @@ async function putPostVideo(request, env, postId, url) {
 }
 
 /** تقديم الفيديو من R2 مع دعم Range (المتصفح محتاجه عشان يقدّم و يرجّع). */
+/** صوت مع منشور أو مع رد: نفس مسار الفيديو، الملف على R2 و البيانات في D1. */
+async function putAudioClip(request, env, kind, ownerId, url) {
+  const user = await requireActiveUser(request, env);
+  const table = kind === 'reply' ? 'replies' : 'posts';
+  const owner = await env.DB.prepare(`SELECT id, user_id FROM ${table} WHERE id = ? AND deleted_at IS NULL`)
+    .bind(ownerId)
+    .first();
+  if (!owner) throw new HttpError(404, 'not_found', kind === 'reply' ? 'الرد غير موجود.' : 'المنشور غير موجود.');
+  if (owner.user_id !== user.id) {
+    throw new HttpError(403, 'not_author', 'يمكنك إضافة صوت إلى ما كتبته أنت فقط.');
+  }
+
+  const durationMs = Math.round(Number(url.searchParams.get('duration_ms')) || 0);
+  if (!durationMs || durationMs > AUDIO_MAX_MS) {
+    throw new HttpError(400, 'audio_too_long', 'أقصى مدة للصوت 3 دقائق. جرّب تسجيلًا أقصر.');
+  }
+  const mime = (request.headers.get('content-type') || '').split(';')[0].trim();
+  if (!['audio/webm', 'audio/mp4', 'audio/ogg', 'audio/mpeg'].includes(mime)) {
+    throw new HttpError(400, 'bad_audio', 'الصوت غير مقروء. جرّب التسجيل مرة أخرى.');
+  }
+  const buf = await request.arrayBuffer();
+  if (!buf || buf.byteLength === 0) throw new HttpError(400, 'empty_audio', 'التسجيل فارغ.');
+  if (buf.byteLength > AUDIO_MAX_BYTES) {
+    throw new HttpError(413, 'audio_too_big', 'حجم التسجيل أكبر من المسموح. جرّب تسجيلًا أقصر.');
+  }
+
+  // موجة بسيطة: أرقام من 0 إلى 100 مفصولة بفواصل، للعرض بس
+  const peaks = String(url.searchParams.get('peaks') || '')
+    .split(',')
+    .map((value) => Math.max(0, Math.min(100, Math.round(Number(value) || 0))))
+    .slice(0, 64)
+    .join(',');
+
+  const ts = now();
+  const ext = mime === 'audio/mp4' ? 'm4a' : mime === 'audio/mpeg' ? 'mp3' : mime === 'audio/ogg' ? 'ogg' : 'webm';
+  const key = `audio/${kind}/${ownerId}/${ts}.${ext}`;
+  await env.MEDIA.put(key, buf, {
+    httpMetadata: { contentType: mime, cacheControl: 'private, max-age=0, must-revalidate' },
+  });
+
+  const tableAudio = kind === 'reply' ? 'reply_audio' : 'post_audio';
+  const idColumn = kind === 'reply' ? 'reply_id' : 'post_id';
+  const previous = await env.DB.prepare(`SELECT object_key FROM ${tableAudio} WHERE ${idColumn} = ?`)
+    .bind(ownerId)
+    .first();
+  await env.DB.prepare(
+    `INSERT INTO ${tableAudio} (${idColumn}, object_key, mime, bytes, duration_ms, peaks, created_at)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+     ON CONFLICT(${idColumn}) DO UPDATE SET object_key = ?2, mime = ?3, bytes = ?4, duration_ms = ?5, peaks = ?6, created_at = ?7`
+  )
+    .bind(ownerId, key, mime, buf.byteLength, durationMs, peaks, ts)
+    .run();
+  if (previous?.object_key && previous.object_key !== key) {
+    await env.MEDIA.delete(previous.object_key).catch(() => {});
+  }
+  const base = kind === 'reply' ? `/api/reply-audio/${ownerId}` : `/api/post-audio/${ownerId}`;
+  return json({ audio: `${base}?v=${ts}`, bytes: buf.byteLength, duration_ms: durationMs, peaks });
+}
+
+/** رسالة صوتية في المحادثة: نفس حدود الصوت في المنشور، و تُخزَّن على R2. */
+async function putDmAudio(request, env, messageId, url) {
+  const user = await requireActiveUser(request, env);
+  const message = await env.DB.prepare('SELECT id, from_id, thread_id FROM dm_messages WHERE id = ? AND deleted_at IS NULL')
+    .bind(messageId)
+    .first();
+  if (!message) throw new HttpError(404, 'not_found', 'الرسالة غير موجودة.');
+  if (message.from_id !== user.id) {
+    throw new HttpError(403, 'not_author', 'يمكنك إضافة صوت إلى رسائلك أنت فقط.');
+  }
+
+  const durationMs = Math.round(Number(url.searchParams.get('duration_ms')) || 0);
+  if (!durationMs || durationMs > AUDIO_MAX_MS) {
+    throw new HttpError(400, 'audio_too_long', 'أقصى مدة للرسالة الصوتية 3 دقائق.');
+  }
+  const mime = (request.headers.get('content-type') || '').split(';')[0].trim();
+  if (!['audio/webm', 'audio/mp4', 'audio/ogg', 'audio/mpeg'].includes(mime)) {
+    throw new HttpError(400, 'bad_audio', 'الصوت غير مقروء. جرّب التسجيل مرة أخرى.');
+  }
+  const buf = await request.arrayBuffer();
+  if (!buf || buf.byteLength === 0) throw new HttpError(400, 'empty_audio', 'التسجيل فارغ.');
+  if (buf.byteLength > AUDIO_MAX_BYTES) {
+    throw new HttpError(413, 'audio_too_big', 'حجم التسجيل أكبر من المسموح.');
+  }
+  const peaks = String(url.searchParams.get('peaks') || '')
+    .split(',')
+    .map((value) => Math.max(0, Math.min(100, Math.round(Number(value) || 0))))
+    .slice(0, 64)
+    .join(',');
+
+  const ts = now();
+  const ext = mime === 'audio/mp4' ? 'm4a' : mime === 'audio/mpeg' ? 'mp3' : mime === 'audio/ogg' ? 'ogg' : 'webm';
+  const key = `audio/dm/${messageId}/${ts}.${ext}`;
+  await env.MEDIA.put(key, buf, {
+    httpMetadata: { contentType: mime, cacheControl: 'private, max-age=0, must-revalidate' },
+  });
+  const previous = await env.DB.prepare('SELECT object_key FROM dm_audio WHERE message_id = ?').bind(messageId).first();
+  await env.DB.prepare(
+    `INSERT INTO dm_audio (message_id, object_key, mime, bytes, duration_ms, peaks, created_at)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+     ON CONFLICT(message_id) DO UPDATE SET object_key = ?2, mime = ?3, bytes = ?4, duration_ms = ?5, peaks = ?6, created_at = ?7`
+  )
+    .bind(messageId, key, mime, buf.byteLength, durationMs, peaks, ts)
+    .run();
+  if (previous?.object_key && previous.object_key !== key) {
+    await env.MEDIA.delete(previous.object_key).catch(() => {});
+  }
+  return json({ audio: `/api/dm-audio/${messageId}?v=${ts}`, bytes: buf.byteLength, duration_ms: durationMs, peaks });
+}
+
+/** سماع الرسالة الصوتية: طرفا المحادثة فقط. */
+async function getDmAudio(request, env, messageId) {
+  const user = await requireUser(request, env);
+  const row = await env.DB.prepare(
+    `SELECT a.object_key, a.mime, a.created_at, t.user_a, t.user_b
+     FROM dm_audio a
+     JOIN dm_messages m ON m.id = a.message_id
+     JOIN dm_threads t ON t.id = m.thread_id
+     WHERE a.message_id = ? AND m.deleted_at IS NULL`
+  )
+    .bind(messageId)
+    .first();
+  if (!row) return fail(404, 'not_found', 'لا توجد رسالة صوتية.');
+  if (row.user_a !== user.id && row.user_b !== user.id) {
+    return fail(403, 'not_participant', 'هذه المحادثة ليست لك.');
+  }
+  const range = request.headers.get('range');
+  const object = await env.MEDIA.get(row.object_key, range ? { range: request.headers } : undefined);
+  if (!object) return fail(404, 'not_found', 'لا توجد رسالة صوتية.');
+  const headers = new Headers();
+  headers.set('content-type', row.mime || 'audio/webm');
+  headers.set('accept-ranges', 'bytes');
+  headers.set('cache-control', 'private, max-age=0, must-revalidate');
+  headers.set('etag', `"${row.created_at}"`);
+  headers.set('x-content-type-options', 'nosniff');
+  if (range && object.range) {
+    const start = object.range.offset || 0;
+    const length = object.range.length ?? object.size - start;
+    headers.set('content-range', `bytes ${start}-${start + length - 1}/${object.size}`);
+    headers.set('content-length', String(length));
+    return new Response(object.body, { status: 206, headers });
+  }
+  headers.set('content-length', String(object.size));
+  return new Response(object.body, { status: 200, headers });
+}
+
+async function getAudioClip(request, env, kind, ownerId) {
+  const tableAudio = kind === 'reply' ? 'reply_audio' : 'post_audio';
+  const idColumn = kind === 'reply' ? 'reply_id' : 'post_id';
+  const ownerTable = kind === 'reply' ? 'replies' : 'posts';
+  const row = await env.DB.prepare(
+    `SELECT a.object_key, a.mime, a.created_at FROM ${tableAudio} a
+     JOIN ${ownerTable} o ON o.id = a.${idColumn}
+     WHERE a.${idColumn} = ? AND o.deleted_at IS NULL`
+  )
+    .bind(ownerId)
+    .first();
+  if (!row) return fail(404, 'not_found', 'لا يوجد تسجيل.');
+
+  const range = request.headers.get('range');
+  const object = await env.MEDIA.get(row.object_key, range ? { range: request.headers } : undefined);
+  if (!object) return fail(404, 'not_found', 'لا يوجد تسجيل.');
+
+  const headers = new Headers();
+  headers.set('content-type', row.mime || 'audio/webm');
+  headers.set('accept-ranges', 'bytes');
+  headers.set('cache-control', 'private, max-age=0, must-revalidate');
+  headers.set('etag', `"${row.created_at}"`);
+  headers.set('x-content-type-options', 'nosniff');
+  if (range && object.range) {
+    const start = object.range.offset || 0;
+    const length = object.range.length ?? object.size - start;
+    headers.set('content-range', `bytes ${start}-${start + length - 1}/${object.size}`);
+    headers.set('content-length', String(length));
+    return new Response(object.body, { status: 206, headers });
+  }
+  headers.set('content-length', String(object.size));
+  return new Response(object.body, { status: 200, headers });
+}
+
 async function getPostVideo(request, env, postId) {
   const row = await env.DB.prepare(
     `SELECT pv.object_key, pv.mime, pv.bytes, pv.created_at FROM post_videos pv
@@ -1096,7 +1283,10 @@ async function getReplies(request, env, postId) {
     `SELECT r.id, r.text, r.created_at, r.user_id, u.display_name AS author_name, u.username AS author_username,
             ((u.is_owner = 1 OR u.verified = 1 OR EXISTS(SELECT 1 FROM verifications v WHERE v.user_id = u.id AND v.status = 'active' AND v.period_end > (strftime('%s','now') * 1000)))) AS author_verified,
             (SELECT count(*) FROM avatars a WHERE a.user_id = r.user_id) AS has_avatar,
-            (SELECT '/api/avatar/' || r.user_id || '?v=' || a.updated_at FROM avatars a WHERE a.user_id = r.user_id) AS avatar_url
+            (SELECT '/api/avatar/' || r.user_id || '?v=' || a.updated_at FROM avatars a WHERE a.user_id = r.user_id) AS avatar_url,
+            (SELECT '/api/reply-audio/' || r.id || '?v=' || ra.created_at FROM reply_audio ra WHERE ra.reply_id = r.id) AS audio_url,
+            (SELECT ra.duration_ms FROM reply_audio ra WHERE ra.reply_id = r.id) AS audio_ms,
+            (SELECT ra.peaks FROM reply_audio ra WHERE ra.reply_id = r.id) AS audio_peaks
      FROM replies r JOIN users u ON u.id = r.user_id
      WHERE r.post_id = ? AND r.deleted_at IS NULL
      ORDER BY r.created_at ASC LIMIT 200`
@@ -1108,6 +1298,9 @@ async function getReplies(request, env, postId) {
       id: r.id,
       text: r.text,
       created_at: r.created_at,
+      audio: r.audio_url || null,
+      audio_ms: r.audio_ms || null,
+      audio_peaks: r.audio_peaks || '',
       author: {
         id: r.user_id,
         name: r.author_name,
@@ -1123,7 +1316,8 @@ async function createReply(request, env, postId) {
   const user = await requireActiveUser(request, env);
   await rate(user, env, `reply:${user.id}`, 40, 10 * 60 * 1000, 'ردود كثيرة في وقت قصير.');
   const body = await readJson(request);
-  const text = cleanText(body.text, REPLY_MAX);
+  // رد صوتي ممكن يبقى بلا نص، زي المنشور الصوتي
+  const text = body.audio_only ? cleanTextOptional(body.text, REPLY_MAX) : cleanText(body.text, REPLY_MAX);
   const post = await env.DB.prepare('SELECT id, user_id, text FROM posts WHERE id = ? AND deleted_at IS NULL')
     .bind(postId)
     .first();
@@ -3048,6 +3242,9 @@ function shapeDmMessage(row, viewerId, otherReadAt = 0) {
   return {
     id: row.id,
     body: row.body,
+    audio: row.audio_url || null,
+    audio_ms: row.audio_ms || null,
+    audio_peaks: row.audio_peaks || '',
     created_at: row.created_at,
     mine,
     from_id: row.from_id,
@@ -3068,6 +3265,9 @@ async function listDmThreads(request, env) {
               ORDER BY m.created_at DESC LIMIT 1) AS last_body,
             (SELECT m.from_id FROM dm_messages m WHERE m.thread_id = t.id AND m.deleted_at IS NULL
               ORDER BY m.created_at DESC LIMIT 1) AS last_from,
+            (SELECT count(*) FROM dm_audio a JOIN dm_messages m ON m.id = a.message_id
+              WHERE m.thread_id = t.id AND m.deleted_at IS NULL
+                AND m.created_at = (SELECT max(m2.created_at) FROM dm_messages m2 WHERE m2.thread_id = t.id AND m2.deleted_at IS NULL)) AS last_has_audio,
             (SELECT count(*) FROM dm_messages m2
               WHERE m2.thread_id = t.id AND m2.deleted_at IS NULL AND m2.from_id <> ?1
                 AND m2.created_at > (CASE WHEN t.user_a = ?1 THEN t.a_read_at ELSE t.b_read_at END)) AS unread
@@ -3084,6 +3284,7 @@ async function listDmThreads(request, env) {
       id: row.id,
       last_message_at: row.last_message_at,
       last_body: row.last_body || '',
+      last_has_audio: !!row.last_has_audio,
       last_from_me: row.last_from === user.id,
       unread: row.unread || 0,
       other: {
@@ -3145,9 +3346,13 @@ async function getDmMessages(request, env, threadId) {
   const thread = await dmThreadFor(env, threadId, user.id);
   const { results } = await env.DB.prepare(
     `SELECT * FROM (
-       SELECT id, from_id, body, created_at FROM dm_messages
-       WHERE thread_id = ? AND deleted_at IS NULL
-       ORDER BY created_at DESC LIMIT 100
+       SELECT m.id, m.from_id, m.body, m.created_at,
+              (SELECT '/api/dm-audio/' || m.id || '?v=' || a.created_at FROM dm_audio a WHERE a.message_id = m.id) AS audio_url,
+              (SELECT a.duration_ms FROM dm_audio a WHERE a.message_id = m.id) AS audio_ms,
+              (SELECT a.peaks FROM dm_audio a WHERE a.message_id = m.id) AS audio_peaks
+       FROM dm_messages m
+       WHERE m.thread_id = ? AND m.deleted_at IS NULL
+       ORDER BY m.created_at DESC LIMIT 100
      ) ORDER BY created_at ASC`
   )
     .bind(thread.id)
@@ -3187,7 +3392,7 @@ async function sendDmMessage(request, env, threadId) {
   }
   await rate(user, env, `dm:${user.id}`, 40, 5 * 60 * 1000, 'رسائل كثيرة في وقت قصير. انتظر قليلًا.');
   const body = await readJson(request);
-  const text = cleanText(body.body, DM_MAX);
+  const text = body.audio_only ? cleanTextOptional(body.body, DM_MAX) : cleanText(body.body, DM_MAX);
   const ts = now();
   const id = newId();
   await env.DB.prepare('INSERT INTO dm_messages (id, thread_id, from_id, body, created_at) VALUES (?, ?, ?, ?, ?)')
@@ -3201,8 +3406,17 @@ async function sendDmMessage(request, env, threadId) {
   )
     .bind(user.id, ts, thread.id)
     .run();
-  await notify(env, { userId: otherId, actorId: user.id, kind: 'dm', threadId: thread.id, preview: text });
-  return json({ message: { id, body: text, created_at: ts, mine: true, from_id: user.id, read: false } }, 201);
+  await notify(env, {
+    userId: otherId,
+    actorId: user.id,
+    kind: 'dm',
+    threadId: thread.id,
+    preview: text || 'رسالة صوتية',
+  });
+  return json(
+    { message: { id, body: text, audio: null, audio_ms: null, audio_peaks: '', created_at: ts, mine: true, from_id: user.id, read: false } },
+    201
+  );
 }
 
 async function markDmRead(request, env, threadId) {
@@ -3795,6 +4009,14 @@ export async function handleApi(request, env, ctx, url) {
 
     const videoMatch = /^\/api\/posts\/([\w-]{8,64})\/video$/.exec(path);
     if (videoMatch && method === 'PUT') return await putPostVideo(request, env, videoMatch[1], url);
+    const postAudioMatch = /^\/api\/posts\/([\w-]{8,64})\/audio$/.exec(path);
+    if (postAudioMatch && method === 'PUT') return await putAudioClip(request, env, 'post', postAudioMatch[1], url);
+    const replyAudioMatch = /^\/api\/replies\/([\w-]{8,64})\/audio$/.exec(path);
+    if (replyAudioMatch && method === 'PUT') return await putAudioClip(request, env, 'reply', replyAudioMatch[1], url);
+    const postAudioGet = /^\/api\/post-audio\/([\w-]{8,64})$/.exec(path);
+    if (postAudioGet && method === 'GET') return await getAudioClip(request, env, 'post', postAudioGet[1]);
+    const replyAudioGet = /^\/api\/reply-audio\/([\w-]{8,64})$/.exec(path);
+    if (replyAudioGet && method === 'GET') return await getAudioClip(request, env, 'reply', replyAudioGet[1]);
     const videoGetMatch = /^\/api\/post-video\/([\w-]{8,64})$/.exec(path);
     if (videoGetMatch && method === 'GET') return await getPostVideo(request, env, videoGetMatch[1]);
 
@@ -3836,6 +4058,10 @@ export async function handleApi(request, env, ctx, url) {
     const dmMsgsMatch = /^\/api\/dm\/threads\/([\w-]{8,64})\/messages$/.exec(path);
     if (dmMsgsMatch && method === 'GET') return await getDmMessages(request, env, dmMsgsMatch[1]);
     if (dmMsgsMatch && method === 'POST') return await sendDmMessage(request, env, dmMsgsMatch[1]);
+    const dmAudioPut = /^\/api\/dm\/messages\/([\w-]{8,64})\/audio$/.exec(path);
+    if (dmAudioPut && method === 'PUT') return await putDmAudio(request, env, dmAudioPut[1], url);
+    const dmAudioGet = /^\/api\/dm-audio\/([\w-]{8,64})$/.exec(path);
+    if (dmAudioGet && method === 'GET') return await getDmAudio(request, env, dmAudioGet[1]);
     const dmReadMatch = /^\/api\/dm\/threads\/([\w-]{8,64})\/read$/.exec(path);
     if (dmReadMatch && method === 'POST') return await markDmRead(request, env, dmReadMatch[1]);
     if (dmThreadMatch && method === 'GET') return await getDmMessages(request, env, dmThreadMatch[1]);
