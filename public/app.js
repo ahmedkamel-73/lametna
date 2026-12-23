@@ -3210,59 +3210,27 @@ async function renderTrends(list, data) {
   }
   const frag = document.createDocumentFragment();
   const all = [...(data.bluesky || []), ...(data.mastodon || [])];
-  // 1) الرائج عندنا من منشورات المنصة
+  // 1) الرائج عندنا من منشورات المنصة (عدد المستخدمين المختلفين)
   frag.append(el('h3', { class: 'trend-title', text: 'الرائج عندنا' }));
   try {
     const local = await api('/api/hashtags/trending');
-    const day = local.day || [];
-    const week = local.week || [];
-    if (!day.length && !week.length) {
-      frag.append(el('p', { class: 'hint', text: 'لا توجد هاشتاجات رائجة على المنصة بعد.' }));
+    const items = local.items || [];
+    if (!items.length) {
+      frag.append(el('p', { class: 'hint', text: 'لسه محدش كتب هاشتاج. أول ما الناس تكتب هاشتاجات مشتركة هتظهر هنا.' }));
     } else {
       const box = el('div', { class: 'trend-tags' });
-      for (const item of day) {
+      for (const item of items) {
         const chip = el('button', { class: 'trend-tag', type: 'button' });
         chip.append(el('span', { text: `#${item.tag}` }));
-        chip.append(el('span', { class: 'trend-platform', text: `${item.uses} · 24 ساعة` }));
+        chip.append(el('span', { class: 'trend-platform', text: `${item.users} مستخدم · ${item.posts} بوست` }));
         chip.addEventListener('click', () => openTag(item.tag));
         box.append(chip);
       }
       frag.append(box);
-      if (week.length) {
-        const weekBox = el('div', { class: 'trend-tags' });
-        for (const item of week.slice(0, 10)) {
-          const chip = el('button', { class: 'trend-tag', type: 'button' });
-          chip.append(el('span', { text: `#${item.tag}` }));
-          chip.append(el('span', { class: 'trend-platform', text: `${item.uses} · 7 أيام` }));
-          chip.addEventListener('click', () => openTag(item.tag));
-          weekBox.append(chip);
-        }
-        frag.append(el('h3', { class: 'trend-title', text: 'الرائج هذا الأسبوع' }), weekBox);
-      }
+      if (local.window === '7d') frag.append(el('p', { class: 'hint', text: 'معروضة هاشتاجات آخر 7 أيام لعدم كفاية هاشتاجات اليوم.' }));
     }
   } catch {
     frag.append(el('p', { class: 'hint', text: 'تعذّر تحميل الرائج عندنا.' }));
-  }
-  // 2) الأكثر تداولًا عربيًا من تحليل عناوين أخبارنا
-  frag.append(el('h3', { class: 'trend-title', text: 'الأكثر تداولًا عربيًا' }));
-  try {
-    const ar = await api('/api/news/arabic-trends');
-    const list = ar.items || [];
-    if (!list.length) {
-      frag.append(el('p', { class: 'hint', text: 'لا توجد كلمات متكررة في عناوين الساعات الماضية.' }));
-    } else {
-      const box = el('div', { class: 'trend-tags' });
-      for (const entry of list) {
-        const chip = el('button', { class: 'trend-tag', type: 'button' });
-        chip.append(el('span', { text: entry.phrase }));
-        chip.append(el('span', { class: 'trend-platform', text: `${entry.uses} خبر · ${entry.sources} مصدر` }));
-        chip.addEventListener('click', () => openTrendSearch(entry.phrase));
-        box.append(chip);
-      }
-      frag.append(box);
-    }
-  } catch {
-    frag.append(el('p', { class: 'hint', text: 'تعذّر تحليل العناوين الآن.' }));
   }
   // 3) الرائج عالميًا
   frag.append(el('h3', { class: 'trend-title', text: 'الرائج عالميًا الآن' }));

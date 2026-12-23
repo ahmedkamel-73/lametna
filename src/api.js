@@ -25,7 +25,7 @@ import {
   sessionCookie,
   clearCookie,
 } from './auth.js';
-import { NEWS_CATEGORIES, NEWS_SOURCES, arabicTrends, getNewsSettings, getTrends, newsFor, recordNewsClick, refreshNews } from './news.js';
+import { NEWS_CATEGORIES, NEWS_SOURCES, arabicStories, arabicTrends, getNewsSettings, getTrends, newsFor, recordNewsClick, refreshNews } from './news.js';
 
 const POST_MAX = 1000;            // أقصى طول منشور
 // D1 بحد 2,000,000 بايت للصف، و base64 بياخد 1.37 من حجم الصورة تقريباً.
@@ -803,25 +803,51 @@ async function postsByTag(request, env, tag, url) {
   });
 }
 
-/** الرائج عندنا: أكتر الهاشتاجات استخدامًا في آخر 24 ساعة و آخر 7 أيام. */
+/** الرائج عندنا: هاشتاجات المنصة، الترتيب بعدد المستخدمين المختلفين (مش عدد المرات). */
 async function trendingHashtags(request, env) {
   await requireUser(request, env);
-  const nowTs = now();
+  const CACHE_TTL = 5 * 60 * 1000;
+  const cached = await env.DB.prepare("SELECT payload, fetched_at FROM news_cache WHERE id = 'tags_trending'").first();
+  if (cached && Date.now() - cached.fetched_at < CACHE_TTL) {
+    try {
+      return json(JSON.parse(cached.payload));
+    } catch {
+      /* نعيد الحساب */
+    }
+  }
   const hiddenRows = await env.DB.prepare('SELECT tag FROM hidden_tags').all();
   const hidden = new Set((hiddenRows.results || []).map((r) => r.tag));
-  const window = async (ms) => {
-    const since = nowTs - ms;
+
+  const compute = async (sinceMs) => {
+    const since = now() - sinceMs;
     const { results } = await env.DB.prepare(
-      `SELECT tag, SUM(c) AS uses FROM (
-         SELECT tag, COUNT(*) AS c FROM post_tags WHERE created_at > ?1 GROUP BY tag
+      `SELECT tag, COUNT(*) AS posts, COUNT(DISTINCT user_id) AS users FROM (
+         SELECT t.tag AS tag, p.user_id AS user_id
+           FROM post_tags t JOIN posts p ON p.id = t.post_id
+          WHERE t.created_at > ?1 AND p.deleted_at IS NULL AND p.hidden = 0
          UNION ALL
-         SELECT tag, COUNT(*) AS c FROM reply_tags WHERE created_at > ?1 GROUP BY tag
-       ) GROUP BY tag ORDER BY uses DESC LIMIT 60`
+         SELECT r.tag AS tag, q.user_id AS user_id
+           FROM reply_tags r JOIN replies q ON q.id = r.reply_id
+          WHERE r.created_at > ?1 AND q.deleted_at IS NULL
+       ) GROUP BY tag HAVING users >= 2 ORDER BY users DESC, posts DESC LIMIT 40`
     ).bind(since).all();
-    return (results || []).filter((r) => !hidden.has(r.tag)).slice(0, 20)
-      .map((r) => ({ tag: r.tag, uses: r.uses }));
+    return (results || [])
+      .filter((r) => !hidden.has(r.tag))
+      .slice(0, 20)
+      .map((r) => ({ tag: r.tag, posts: r.posts, users: r.users }));
   };
-  return json({ day: await window(24 * 60 * 60 * 1000), week: await window(7 * 24 * 60 * 60 * 1000) });
+
+  let window = '24h';
+  let day = await compute(24 * 60 * 60 * 1000);
+  if (day.length < 5) {
+    window = '7d';
+    day = await compute(7 * 24 * 60 * 60 * 1000);
+  }
+  const payload = { items: day, window, empty: day.length === 0 };
+  await env.DB.prepare(
+    "INSERT INTO news_cache (id, payload, fetched_at) VALUES ('tags_trending', ?, ?) ON CONFLICT(id) DO UPDATE SET payload = excluded.payload, fetched_at = excluded.fetched_at"
+  ).bind(JSON.stringify(payload), Date.now()).run();
+  return json(payload);
 }
 
 async function createPost(request, env) {
@@ -4457,6 +4483,10 @@ export async function handleApi(request, env, ctx, url) {
         status: 302,
         headers: { location: `/api/news/img?u=${encodeURIComponent(image)}`, 'cache-control': 'public, max-age=86400' },
       });
+    }
+    if (path === '/api/news/stories' && method === 'GET') {
+      await requireUser(request, env);
+      return json(await arabicStories(env));
     }
     if (path === '/api/news/arabic-trends' && method === 'GET') {
       await requireUser(request, env);

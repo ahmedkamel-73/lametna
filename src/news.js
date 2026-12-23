@@ -24,6 +24,19 @@ export const NEWS_SOURCES = [
   { id: 'cnn-ar', name: 'CNN عربية', lang: 'ar', url: 'https://arabic.cnn.com/api/v1/rss/rss.xml', cats: ['top', 'world'] },
   { id: 'france24-ar', name: 'France 24 عربية', lang: 'ar', url: 'https://www.france24.com/ar/rss', cats: ['world'] },
   { id: 'almasryalyoum', name: 'المصري اليوم', lang: 'ar', url: 'https://www.almasryalyoum.com/rss/rssfeed', cats: ['egypt', 'top'] },
+  { id: 'alhurra', name: 'الحرة', lang: 'ar', url: 'https://www.alhurra.com/feed', cats: ['top', 'world', 'politics'] },
+  { id: 'aawsat', name: 'الشرق الأوسط', lang: 'ar', url: 'https://aawsat.com/feed', cats: ['top', 'world', 'politics'] },
+  { id: 'skynews-ar', name: 'سكاي نيوز عربية', lang: 'ar', url: 'https://www.skynewsarabia.com/rss', cats: ['top', 'world'] },
+  { id: 'noonpost', name: 'نون بوست', lang: 'ar', url: 'https://www.noonpost.com/feed', cats: ['world'] },
+  { id: 'raseef22', name: 'رصيف 22', lang: 'ar', url: 'https://raseef22.net/feed', cats: ['world', 'arts'] },
+  { id: 'almodon', name: 'المدن', lang: 'ar', url: 'https://www.almodon.com/rss', cats: ['world'] },
+  { id: 'arabicpost', name: 'عربي بوست', lang: 'ar', url: 'https://arabicpost.net/feed', cats: ['world', 'politics'] },
+  { id: 'anadolu-ar', name: 'الأناضول', lang: 'ar', url: 'https://www.aa.com.tr/ar/rss/default?cat=guncel', cats: ['world', 'politics'] },
+  { id: 'rt-ar', name: 'RT عربي', lang: 'ar', url: 'https://arabic.rt.com/rss/', cats: ['world'] },
+  { id: 'sputnik-ar', name: 'سبوتنيك عربي', lang: 'ar', url: 'https://arabic.sputniknews.com/export/rss2/archive/index.xml', cats: ['world'] },
+  { id: 'egyptindependent', name: 'Egypt Independent', lang: 'en', url: 'https://www.egyptindependent.com/feed/', cats: ['egypt'] },
+  { id: 'dailynewsegypt', name: 'Daily News Egypt', lang: 'en', url: 'https://www.dailynewsegypt.com/feed/', cats: ['egypt'] },
+  { id: 'enterprise-eg', name: 'Enterprise', lang: 'en', url: 'https://enterprise.news/feed', cats: ['economy', 'egypt'] },
   { id: 'alsharq', name: 'الشرق', lang: 'ar', url: 'https://al-sharq.com/rss/latestNews', cats: ['world', 'top'] },
   { id: 'alsharq-world', name: 'الشرق - عربي و دولي', lang: 'ar', url: 'https://al-sharq.com/category/%D8%B9%D8%B1%D8%A8%D9%8A-%D9%88%D8%AF%D9%88%D9%84%D9%8A/feed', cats: ['world'] },
   // مصادر مصرية و عربية معارضة — قسم مصر و السياسة فقط
@@ -473,4 +486,117 @@ export async function arabicTrends(env) {
     picked = build(windowOf(24 * 7, 0), windowOf(24 * 14, 24 * 7), 2);
   }
   return { items: picked, analyzed: items.length, mode };
+}
+
+
+/* ---------------- تجميع القصص (clustering) ---------------- */
+
+// كيانات و كلمات عامة بتتكرر كل يوم، فمش بتفرّق قصة عن قصة
+const AR_GENERIC = new Set(`مصر العراق سوريا السعوديه السعودية الامارات الإمارات قطر الكويت البحرين اليمن لبنان الاردن الأردن فلسطين اسرائيل إسرائيل غزه غزة تركيا ايران إيران امريكا أمريكا واشنطن روسيا اوكرانيا أوكرانيا الصين اليابان اوروبا أوروبا بريطانيا فرنسا المانيا ألمانيا الاتحاد الاوروبي الحكومه الحكومة الوزراء الرئاسه الرئاسة الرئيس الوزير البرلمان مجلس النواب الشيوخ المحافظه المحافظة المدن المدينه المدينة المنطقه المنطقة الشرق الاوسط العالم العربي العرب دوله دولة عامه عامة جديده جديدة قرار قانون مشروع ازمه أزمة حرب سلام انتخابات اقتصاد اسعار أسعار الدولار الجنيه الذهب النفط الطقس الصحه الصحة التعليم الرياضه الرياضة مباراه مباراة فريق منتخب`.split(/\s+/).filter(Boolean));
+
+function storyTokens(title) {
+  return titleTokens(title).filter((w) => !AR_GENERIC.has(w) && !AR_GENERIC.has(w.replace(/ه$/, '')));
+}
+
+function cosine(a, b) {
+  let dot = 0;
+  let na = 0;
+  let nb = 0;
+  for (const [k, v] of a) { na += v * v; if (b.has(k)) dot += v * b.get(k); }
+  for (const v of b.values()) nb += v * v;
+  if (!na || !nb) return 0;
+  return dot / (Math.sqrt(na) * Math.sqrt(nb));
+}
+
+/** قصص متكررة عبر مصادر مختلفة: تجميع عناوين آخر 24 ساعة بتشابه TF-IDF. */
+export async function arabicStories(env) {
+  const cats = ['top', 'world', 'egypt', 'politics'];
+  const placeholders = cats.map(() => '?').join(',');
+  const { results } = await env.DB.prepare(`SELECT id, payload FROM news_cache WHERE id IN (${placeholders})`)
+    .bind(...cats)
+    .all();
+  const all = [];
+  for (const row of results || []) {
+    try {
+      for (const item of JSON.parse(row.payload || '[]')) {
+        if ((item.lang || 'ar') !== 'ar') continue;
+        all.push(item);
+      }
+    } catch {
+      /* payload تالف */
+    }
+  }
+  const nowTs = Date.now();
+  const HOUR = 60 * 60 * 1000;
+
+  const clusterWindow = (hours) => {
+    const items = all.filter((i) => i.published_at >= nowTs - hours * HOUR);
+    const docs = items.map((item) => ({ item, tokens: storyTokens(item.title) })).filter((d) => d.tokens.length >= 2);
+    if (docs.length < 3) return [];
+    // TF-IDF
+    const df = new Map();
+    for (const doc of docs) {
+      for (const t of new Set(doc.tokens)) df.set(t, (df.get(t) || 0) + 1);
+    }
+    const N = docs.length;
+    for (const doc of docs) {
+      const tf = new Map();
+      for (const t of doc.tokens) tf.set(t, (tf.get(t) || 0) + 1);
+      const vec = new Map();
+      for (const [t, c] of tf) {
+        const idf = Math.log(1 + N / (1 + (df.get(t) || 1)));
+        vec.set(t, (c / doc.tokens.length) * idf);
+      }
+      doc.vec = vec;
+    }
+    const clusters = [];
+    const THRESHOLD = 0.16;
+    for (const doc of docs) {
+      let best = null;
+      let bestSim = 0;
+      for (const cluster of clusters) {
+        for (const member of cluster.docs) {
+          const sim = cosine(doc.vec, member.vec);
+          if (sim > bestSim) { bestSim = sim; best = cluster; }
+        }
+      }
+      if (best && bestSim >= THRESHOLD) best.docs.push(doc);
+      else clusters.push({ docs: [doc] });
+    }
+    const stories = [];
+    const outletOf = (name) => String(name || '').split(' - ')[0].trim();
+    for (const cluster of clusters) {
+      // نعدّ الجهة مش الـfeed: «الشرق» و «الشرق - سياسة» مصدر واحد
+      const sources = new Set(cluster.docs.map((d) => outletOf(d.item.source)));
+      if (sources.size < 2) continue;
+      // العنوان الممثل: الأطول اللي بيغطي أهم كلمات المجموعة
+      const words = new Map();
+      for (const doc of cluster.docs) for (const t of doc.tokens) words.set(t, (words.get(t) || 0) + 1);
+      const ranked = [...cluster.docs].sort((a, b) => b.tokens.length - a.tokens.length);
+      const title = ranked[0].item.title;
+      stories.push({
+        title,
+        sources: sources.size,
+        source_names: [...sources].slice(0, 6),
+        items: cluster.docs.length,
+        latest: Math.max(...cluster.docs.map((d) => d.item.published_at)),
+        link: ranked[0].item.link,
+        keywords: [...words.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4).map(([w]) => w),
+      });
+    }
+    stories.sort((a, b) => b.sources - a.sources || b.items - a.items || b.latest - a.latest);
+    return stories;
+  };
+
+  let mode = '24h';
+  let stories = clusterWindow(24);
+  if (stories.length < 6) {
+    mode = '48h';
+    stories = clusterWindow(48);
+  }
+  if (stories.length < 6) {
+    mode = '7d';
+    stories = clusterWindow(24 * 7);
+  }
+  return { mode, analyzed: all.length, stories: stories.slice(0, 20) };
 }
