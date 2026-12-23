@@ -2718,6 +2718,38 @@ async function pushForEvent(env, { userId, actorId, kind, postId = '', threadId 
   }
 }
 
+
+// ===== تشخيص الإشعارات: الـservice worker بيقول لنا إيه اللي حصل على الجهاز =====
+async function pushDiag(request, env) {
+  const body = await readJson(request);
+  const event = String(body.event || '').slice(0, 40);
+  if (!event) throw new HttpError(400, 'bad_event', 'حدث غير صالح.');
+  const origin = request.headers.get('origin') || '';
+  const site = request.headers.get('sec-fetch-site') || '';
+  const host = new URL(request.url).host;
+  const sameOrigin =
+    site === 'same-origin' ||
+    site === 'none' ||
+    (origin && (() => { try { return new URL(origin).host === host; } catch { return false; } })());
+  if (!sameOrigin) throw new HttpError(403, 'forbidden', 'غير مسموح.');
+  await requireRate(env, 'push-diag', 600, 60000, 'طلبات كثيرة.');
+  let userId = null;
+  try {
+    const user = await requireUser(request, env);
+    userId = user.id;
+  } catch {
+    userId = null;
+  }
+  const detail = String(body.detail || '').slice(0, 500);
+  const ua = String(request.headers.get('user-agent') || '').slice(0, 180);
+  await env.DB.prepare(
+    'INSERT INTO push_diag (id, user_id, event, detail, ua, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+  )
+    .bind(newId(), userId, event, detail, ua, now())
+    .run();
+  return json({ ok: true });
+}
+
 async function savePushSubscription(request, env) {
   const user = await requireUser(request, env);
   const body = await readJson(request);
@@ -3237,6 +3269,7 @@ export async function handleApi(request, env, ctx, url) {
     if (path === '/api/admin/tags/backfill' && method === 'POST') return await adminBackfillTags(request, env);
     if (path === '/api/push/key' && method === 'GET') return json({ key: pushPublicKey(env) });
     if (path === '/api/push/subscribe' && method === 'POST') return await savePushSubscription(request, env);
+    if (path === '/api/push/diag' && method === 'POST') return await pushDiag(request, env);
     if (path === '/api/push/subscribe' && method === 'DELETE') return await deletePushSubscription(request, env);
     if (path === '/api/rooms/ice' && method === 'GET') return await roomIce(request, env);
     if (path === '/api/rooms/sfu/session' && method === 'POST') return await sfuSession(request, env);

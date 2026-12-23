@@ -1,5 +1,5 @@
 // Service Worker: الشبكة أولًا للواجهة (لتصل التحديثات فورًا)، و كاش احتياطي عند انقطاع الشبكة.
-const CACHE = 'lametna-v2-40';
+const CACHE = 'lametna-v2-43';
 const SHARE_CACHE = 'lametna-share';
 const SHELL = ['/', '/index.html', '/styles.css', '/app.js', '/room-client.js', '/manifest.json'];
 
@@ -63,28 +63,64 @@ self.addEventListener('fetch', (event) => {
 });
 
 // ===== إشعارات الويب =====
+
+// تشخيص: نبلّغ السيرفر بكل خطوة من غير ما نعطّل الإشعار
+function reportDiag(event, detail) {
+  try {
+    const body = JSON.stringify({ event, detail: String(detail || '').slice(0, 480), at: Date.now() });
+    fetch('/api/push/diag?t=' + Date.now(), {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'content-type': 'application/json' },
+      body,
+      keepalive: true,
+    }).catch(() => {});
+  } catch {
+    /* التشخيص ما يكسرش الإشعار */
+  }
+}
+
 self.addEventListener('push', (event) => {
   let data = {};
   try {
     data = event.data ? event.data.json() : {};
-  } catch {
-    data = { body: event.data ? event.data.text() : '' };
+    reportDiag('push_received', JSON.stringify({ tag: data.tag || '', badge: data.badge || 0, hasBody: !!data.body }));
+  } catch (error) {
+    reportDiag('push_error', 'json: ' + (error && error.message ? error.message : String(error)));
+    try {
+      data = { body: event.data ? event.data.text() : '' };
+    } catch {
+      data = {};
+    }
   }
-  const title = data.title || 'لمتنا';
-  // مسارات مطلقة بالدومين: كروم بيرجع لحرف من اسم التطبيق لو الأيقونة ما تحمّلش
+  // الإشعار ما يطلعش فاضي أبدًا: عنوان و نص افتراضيين لو الحمولة ناقصة
+  const rawTitle = data && data.title != null ? String(data.title).trim() : '';
+  const rawBody = data && data.body != null ? String(data.body).trim() : '';
+  const title = rawTitle || 'لمتنا';
+  const body = rawBody || 'لديك جديد في لمتنا';
   const origin = self.location.origin;
   const options = {
-    body: data.body || '',
-    icon: `${origin}/icons/icon-512.png?v=4`,
-    badge: `${origin}/icons/badge-96.png?v=4`,
+    body,
+    icon: `${origin}/icons/icon-512.png?v=5`,
+    badge: `${origin}/icons/badge-96.png?v=5`,
     dir: 'rtl',
     lang: 'ar',
-    tag: data.tag || 'lametna',
-    data: { url: data.url || '/' },
+    tag: (data && data.tag) || 'lametna',
+    renotify: true,
+    requireInteraction: false,
+    silent: false,
+    timestamp: Date.now(),
+    data: { url: (data && data.url) || '/' },
   };
   event.waitUntil(
     (async () => {
-      await self.registration.showNotification(title, options);
+      try {
+        await self.registration.showNotification(title, options);
+        reportDiag('push_shown', title);
+      } catch (error) {
+        reportDiag('push_error', 'showNotification: ' + (error && error.message ? error.message : String(error)));
+        throw error;
+      }
       // رقم على أيقونة التطبيق بعدد غير المقروء (لو المتصفح بيدعمه)
       try {
         const count = Number(data.badge) || 0;
@@ -97,6 +133,7 @@ self.addEventListener('push', (event) => {
 });
 
 self.addEventListener('notificationclick', (event) => {
+  reportDiag('push_click', (event.notification.data && event.notification.data.url) || '/');
   event.notification.close();
   const target = new URL(event.notification.data?.url || '/', self.location.origin).href;
   event.waitUntil(
