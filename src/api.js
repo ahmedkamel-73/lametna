@@ -2602,7 +2602,7 @@ async function getPeople(request, env, url) {
                 (SELECT count(*) FROM avatars a WHERE a.user_id = users.id) AS has_avatar,
             (SELECT '/api/avatar/' || users.id || '?v=' || a.updated_at FROM avatars a WHERE a.user_id = users.id) AS avatar_url
          FROM users WHERE id != ? AND is_owner = 0 AND deleted_at IS NULL AND status != 'banned'
-         ORDER BY last_seen_at DESC LIMIT 30`
+         ORDER BY last_seen_at DESC LIMIT 20`
       ).bind(user.id);
   const { results } = await stmt.all();
   return json({

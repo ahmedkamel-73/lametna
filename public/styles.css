@@ -1656,3 +1656,9 @@ body:not(.view-timeline) #app { padding-bottom: calc(64px + env(safe-area-inset-
   #app { margin-inline-start: calc(50% - 264px); margin-inline-end: auto; }
   .bottom-nav { inset-inline-start: calc(50% - 496px); }
 }
+
+/* شيت «محادثة جديدة» على الديسكتوب: نافذة في وسط الشاشة بدل شيت ملزوق في تحت */
+@media (min-width: 900px) {
+  #dm-new-sheet { display: flex; flex-direction: column; justify-content: center; align-items: center; padding: 24px; }
+  #dm-new-sheet .sheet-card { width: min(480px, 100%); border-radius: 20px; }
+}

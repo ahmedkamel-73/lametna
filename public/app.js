@@ -6749,17 +6749,65 @@ $('#dm-form').addEventListener('submit', async (event) => {
 
 $('#dm-back').addEventListener('click', closeDm);
 
+// قايمة «محادثة جديدة»: تفتح على ناس جاهزين من غير كتابة، و الكتابة تلغي القايمة الافتراضية
+const DM_PEOPLE_DEFAULT = 20;
+let dmDefaultSeq = 0;
+
+function dmPersonRow(person) {
+  const row = el('button', { class: 'dm-row', type: 'button' });
+  const label = person.username ? `${person.name} · @${person.username}` : person.name;
+  row.append(avatarNode(person, 'small'), el('span', { class: 'dm-row-name', text: label }));
+  row.addEventListener('click', async () => {
+    try {
+      const created = await api('/api/dm/threads', { method: 'POST', body: { user_id: person.id } });
+      $('#dm-new-sheet').hidden = true;
+      await loadDm();
+      const thread = dmState.threads.find((item) => item.id === created.thread.id)
+        || { id: created.thread.id, other: created.thread.other, messages: [] };
+      openDm(thread);
+    } catch (error) {
+      toast(error.message, true);
+    }
+  });
+  return row;
+}
+
+async function loadDefaultPeople() {
+  const box = $('#dm-search-results');
+  const seq = ++dmDefaultSeq;
+  box.replaceChildren(el('p', { class: 'hint', text: 'جارٍ التحميل…' }));
+  try {
+    const data = await api('/api/people?q=');
+    if (seq !== dmDefaultSeq) return;          // المستخدم كتب قبل ما الرد يوصل
+    box.replaceChildren();
+    const people = (data.people || []).slice(0, DM_PEOPLE_DEFAULT);
+    if (!people.length) {
+      box.append(el('p', { class: 'hint', text: 'لا يوجد أحد بعد.' }));
+      return;
+    }
+    for (const person of people) box.append(dmPersonRow(person));
+  } catch (error) {
+    if (seq === dmDefaultSeq) box.replaceChildren(el('p', { class: 'hint', text: error.message }));
+  }
+}
+
 $('#dm-new').addEventListener('click', () => {
   $('#dm-search').value = '';
   $('#dm-search-results').replaceChildren();
   $('#dm-new-sheet').hidden = false;
   $('#dm-search').focus();
+  loadDefaultPeople();
 });
 
 let dmSearchTimer = null;
 $('#dm-search').addEventListener('input', () => {
   clearTimeout(dmSearchTimer);
+  dmDefaultSeq += 1;                          // أي كتابة تلغي القايمة الافتراضية
   const query = $('#dm-search').value.trim();
+  if (!query) {
+    loadDefaultPeople();
+    return;
+  }
   dmSearchTimer = setTimeout(async () => {
     const box = $('#dm-search-results');
     try {
@@ -6769,24 +6817,7 @@ $('#dm-search').addEventListener('input', () => {
         box.append(el('p', { class: 'hint', text: 'لا يوجد أحد بهذا الاسم.' }));
         return;
       }
-      for (const person of data.people.slice(0, 12)) {
-        const row = el('button', { class: 'dm-row', type: 'button' });
-        const label = person.username ? `${person.name} · @${person.username}` : person.name;
-        row.append(avatarNode(person, 'small'), el('span', { class: 'dm-row-name', text: label }));
-        row.addEventListener('click', async () => {
-          try {
-            const created = await api('/api/dm/threads', { method: 'POST', body: { user_id: person.id } });
-            $('#dm-new-sheet').hidden = true;
-            await loadDm();
-            const thread = dmState.threads.find((item) => item.id === created.thread.id)
-              || { id: created.thread.id, other: created.thread.other, messages: [] };
-            openDm(thread);
-          } catch (error) {
-            toast(error.message, true);
-          }
-        });
-        box.append(row);
-      }
+      for (const person of data.people.slice(0, 12)) box.append(dmPersonRow(person));
     } catch (error) {
       box.replaceChildren(el('p', { class: 'hint', text: error.message }));
     }
@@ -6920,6 +6951,7 @@ $('#share-to-dm').addEventListener('click', () => {
   $('#dm-search-results').replaceChildren();
   $('#dm-new-sheet').hidden = false;
   $('#dm-search').focus();
+  loadDefaultPeople();
 });
 
 
