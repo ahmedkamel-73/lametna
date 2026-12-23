@@ -105,4 +105,19 @@
       if (cta) cta.style.display = 'none';
     })
     .catch(function () {});
+
+  // زر «إلى الأعلى»: يظهر بعد ما ينزل شوية، و يختفي عند آخر الصفحة
+  var topBtn = document.getElementById('reader-top');
+  if (topBtn) {
+    var syncTop = function () {
+      var atBottom = window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 96;
+      topBtn.hidden = window.scrollY < 480 || atBottom;
+    };
+    window.addEventListener('scroll', function () { window.requestAnimationFrame(syncTop); }, { passive: true });
+    topBtn.addEventListener('click', function () {
+      var reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      window.scrollTo({ top: 0, behavior: reduce ? 'auto' : 'smooth' });
+    });
+    syncTop();
+  }
 })();

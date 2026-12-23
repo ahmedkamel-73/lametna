@@ -254,6 +254,8 @@ function readerShell({ origin, url, title, ogTitle, imageAlt, description, image
     .chapters-hint { color:var(--muted); font-size:.875rem; margin:-.6rem 0 1.2rem; }
     .chain-nav { display:flex; justify-content:space-between; gap:.6rem; margin-top:1.2rem; padding-top:.9rem; border-top:1px dashed var(--line); align-items:center; }
     .chain-nav a.next { margin-inline-start:auto; }
+    .reader-top { position: fixed; inset-inline-start: max(.9rem, calc(50% - 340px - 3.7rem)); bottom: calc(1.2rem + env(safe-area-inset-bottom, 0px)); width: 48px; height: 48px; display: grid; place-items: center; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--ink); box-shadow: 0 6px 18px rgba(43, 33, 24, .18); font-size: 1.25rem; cursor: pointer; z-index: 15; }
+    .reader-top[hidden] { display: none; }
     .chain-nav a.prev { margin-inline-end:auto; }
     .chain-nav a { color:var(--brand-dark); text-decoration:none; border:1px solid var(--line); border-radius:999px; padding:.35rem .95rem; background:var(--bg); }
     .join-avatar { width:28px; height:28px; border-radius:50%; background:var(--brand-soft,#fde9c8); color:#7a4b0a;
@@ -292,7 +294,8 @@ function readerShell({ origin, url, title, ogTitle, imageAlt, description, image
     <div class="cta" id="reader-cta">${escapeHtml(cta)}<br><a href="${origin}/">إنشاء حساب</a></div>
     <footer>لمتنا - مساحتك الحرة · <a href="${origin}/about.html">من نحن</a> · <a href="${origin}/rules.html">القواعد</a> · <a href="${origin}/privacy.html">الخصوصية</a></footer>
   </div>
-  <script src="/reader.js?v=3" defer></script>
+  <button id="reader-top" class="reader-top" type="button" aria-label="إلى الأعلى" title="إلى الأعلى" hidden>↑</button>
+  <script src="/reader.js?v=4" defer></script>
 </body>
 </html>`;
 }

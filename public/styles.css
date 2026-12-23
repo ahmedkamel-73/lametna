@@ -335,6 +335,19 @@ textarea { resize: vertical; min-height: 72px; }
 .post-author { font-weight: 600; }
 .post-time { color: var(--muted); font-size: .875rem; }
 .post-text { white-space: pre-wrap; overflow-wrap: anywhere; margin: .6rem 0 .5rem; }
+/* عنوان الفصل داخل كارت المنشور */
+.post-chapter { margin: .55rem 0 0; font-size: .875rem; font-weight: 600; color: var(--brand, #b45309); }
+/* صف مشاركة تحت المنشور: الرابط فقط */
+.post-share { display: flex; flex-wrap: wrap; gap: .4rem; margin: .1rem 0 .2rem; }
+.share-chip { display: inline-flex; align-items: center; gap: .35rem; min-height: 44px; padding: .45rem .8rem; border: 1px solid var(--line); border-radius: 999px; background: var(--card); color: var(--ink); font-size: .875rem; font-weight: 600; text-decoration: none; cursor: pointer; }
+.share-chip .ic svg { width: 18px; height: 18px; }
+.share-chip:active { background: var(--card-soft, #fbf3e6); }
+/* روابط الفصل السابق/التالي داخل السلسلة */
+.chapter-links { display: flex; flex-wrap: wrap; gap: .5rem; justify-content: space-between; margin: .1rem 0 .4rem; }
+.chapter-link { display: inline-flex; align-items: center; min-height: 44px; padding: .5rem .85rem; border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--ink); font-size: .9375rem; font-weight: 600; text-decoration: none; }
+.chapter-link.next { margin-inline-start: auto; }
+.chapter-link:active { background: var(--card-soft, #fbf3e6); }
+
 .post-actions { display: flex; gap: .4rem; border-top: 1px solid var(--line); padding-top: .5rem; }
 .act { border: none; background: transparent; color: var(--muted); padding: .3rem .55rem; border-radius: 999px; cursor: pointer; font-size: .9rem; }
 .act:hover { background: #fbf3e6; }

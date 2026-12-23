@@ -4871,7 +4871,7 @@ export async function handleApi(request, env, ctx, url) {
         series: (results || []).map((row) => ({
           id: row.id,
           code: row.short_code || '',
-          title: row.series_title || (row.text || '').split('\n')[0].slice(0, 80),
+          title: row.series_title || '',
           chapters: Number(row.chapters || 0) + 1,
         })),
       });

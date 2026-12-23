@@ -751,7 +751,10 @@ async function loadSeries() {
     select.replaceChildren(
       el('option', { value: '', text: 'بدون سلسلة' }),
       el('option', { value: 'new', text: 'سلسلة جديدة' }),
-      ...userSeries.map((item) => el('option', { value: item.id, text: `${item.title} (${arChapters(item.chapters)})` }))
+      ...userSeries.map((item) => el('option', {
+        value: item.id,
+        text: item.title ? `${item.title} (${arChapters(item.chapters)})` : `سلسلة من ${arChapters(item.chapters)}`,
+      }))
     );
     select.value = [...select.options].some((o) => o.value === current) ? current : '';
   }
@@ -1589,11 +1592,16 @@ let fabBusy = false;
 function syncFab() {
   const bar = $('#fab-bar');
   if (!bar) return;
-  const onTimeline = state.view === 'timeline' && !$('#app').hidden;
-  bar.hidden = !onTimeline;
+  const inApp = !$('#app').hidden;
+  const onTimeline = state.view === 'timeline' && inApp;
+  // صفحة المنشور (thread) كمان فيها زر «إلى الأعلى»؛ زر التحديث في الخط الزمني بس
+  const onThread = state.view === 'thread' && inApp;
+  bar.hidden = !(onTimeline || onThread);
+  const refresh = $('#fab-refresh');
+  if (refresh) refresh.hidden = !onTimeline;
   // عند آخر الصفحة مش محتاجين زر «إلى الأعلى»، و كمان ما يغطّيش الفوتر
   const atBottom = window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 96;
-  $('#fab-top').hidden = !onTimeline || window.scrollY < FAB_TOP_AFTER || atBottom;
+  $('#fab-top').hidden = !(onTimeline || onThread) || window.scrollY < FAB_TOP_AFTER || atBottom;
 }
 
 window.addEventListener('scroll', () => window.requestAnimationFrame(syncFab), { passive: true });
@@ -1767,6 +1775,7 @@ function renderPost(post, { compact = false, chain = null, full = false } = {}) 
     const FOLD = 600;
     const tooLong = !full && !compact && post.text.length > FOLD + 80;
     const shown = tooLong ? `${post.text.slice(0, FOLD).trim()}…` : post.text;
+    if (post.chapter_title) parts.push(el('p', { class: 'post-chapter', text: post.chapter_title }));
     const textEl = el('p', { class: 'post-text' }, ...textNodes(shown));
     parts.push(textEl);
     if (tooLong) {
@@ -2245,6 +2254,63 @@ function openShareSheet(post, link) {
   $('#share-sheet-link').textContent = link;
   sheet.hidden = false;
   document.body.classList.add('sheet-open');
+}
+
+// صف مشاركة تحت المنشور نفسه — الرابط فقط، بلا نص المنشور (قرار صريح)
+function postShareRow(post) {
+  const link = postLink(post);
+  const row = el('div', { class: 'post-share' });
+  const chip = (tag, opts, label, icon) => {
+    const node = el(tag, { class: 'share-chip', ...opts });
+    if (icon) node.append(iconEl(icon));
+    node.append(el('span', { text: label }));
+    return node;
+  };
+  const items = [
+    chip('a', { href: `https://wa.me/?text=${encodeURIComponent(link)}`, target: '_blank', rel: 'noopener' }, 'واتساب'),
+    chip('a', { href: `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(link)}`, target: '_blank', rel: 'noopener' }, 'فيسبوك'),
+    chip('a', { href: `https://t.me/share/url?url=${encodeURIComponent(link)}`, target: '_blank', rel: 'noopener' }, 'تليجرام'),
+    chip('button', {
+      type: 'button',
+      onclick: async () => {
+        const copied = await Promise.race([
+          navigator.clipboard.writeText(link).then(() => true).catch(() => false),
+          new Promise((resolve) => setTimeout(() => resolve(false), 1500)),
+        ]);
+        toast(copied ? 'تم نسخ الرابط' : link, !copied);
+      },
+    }, 'نسخ الرابط', 'link'),
+    navigator.share
+      ? chip('button', { type: 'button', onclick: () => shareViaDevice(post, link) }, 'مشاركة أخرى', 'share')
+      : chip('button', { type: 'button', onclick: () => openShareSheet(post, link) }, 'مشاركة أخرى', 'share'),
+  ];
+  row.append(...items);
+  return row;
+}
+
+// روابط الفصل السابق/التالي في السلسلة — رابط مباشر لصفحة كل فصل
+function chapterLinks(chain, index) {
+  if (chain.length < 2) return null;
+  const label = (item, at) => {
+    const title = (item.chapter_title || '').trim();
+    return title ? `الفصل ${at + 1}: ${title}` : `الفصل ${at + 1}`;
+  };
+  const row = el('div', { class: 'chapter-links' });
+  const prev = index > 0 ? chain[index - 1] : null;
+  const next = index < chain.length - 1 ? chain[index + 1] : null;
+  if (prev) {
+    row.append(el('a', {
+      class: 'chapter-link prev',
+      href: `/p/${prev.short_code || prev.id}`,
+    }, el('span', { text: `← ${label(prev, index - 1)}` })));
+  }
+  if (next) {
+    row.append(el('a', {
+      class: 'chapter-link next',
+      href: `/p/${next.short_code || next.id}`,
+    }, el('span', { text: `${label(next, index + 1)} →` })));
+  }
+  return row.childNodes.length ? row : null;
 }
 
 function closeShareSheet() {
@@ -3136,6 +3202,9 @@ async function openThread(postId) {
         if (nav.childNodes.length) node.append(nav);
       }
       body.append(node);
+      body.append(postShareRow(item));
+      const links = chapterLinks(chain, i);
+      if (links) body.append(links);
     }
   } catch (error) {
     body.replaceChildren(el('p', { class: 'hint', text: error.message }));
