@@ -6727,6 +6727,27 @@ function maybeAskPush() {
 
 /* ---------------- الإقلاع ---------------- */
 
+
+/** الزائر اللي كتب رد قبل التسجيل: بنرجّع نصه في مربع الكتابة */
+function restorePendingReply() {
+  let saved = '';
+  try {
+    saved = localStorage.getItem('lametna_pending_reply') || '';
+  } catch {
+    return;
+  }
+  if (!saved.trim()) return;
+  const box = $('#composer-fields textarea');
+  if (!box) return;
+  if (!box.value.trim()) box.value = saved;
+  try {
+    localStorage.removeItem('lametna_pending_reply');
+  } catch {}
+  box.focus();
+  box.setSelectionRange(box.value.length, box.value.length);
+  toast('ردّك اللي كتبته قبل التسجيل موجود في المربع — أرسله دلوقتي.');
+}
+
 function routeFromPath() {
   const byCode = /^\/p\/([a-z0-9]{6,12})$/.exec(location.pathname);
   if (byCode) return { code: byCode[1] };
@@ -6784,6 +6805,7 @@ async function boot() {
     suppressHash = true;
     showApp();
     applySharedPayload();
+    restorePendingReply();
     const threadId = routeFromPath();
     if (threadId?.id) openThread(threadId.id);
     else if (threadId?.code) openThreadByCode(threadId.code);

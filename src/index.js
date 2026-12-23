@@ -278,7 +278,7 @@ function readerShell({ origin, url, title, description, image, heading, sub, aut
     </div>
     <h1>${escapeHtml(heading)}</h1>
     ${sub ? `<p class="sub">${escapeHtml(sub)}</p>` : ''}
-    ${posts.length > 1 ? `<p class="chapters-hint">${posts.length} فصلًا · تنقّل بين الفصول من أسفل كل فصل</p>` : ''}
+
     ${body}
     <div class="cta">${escapeHtml(cta)}<br><a href="${origin}/">اعمل حساب</a></div>
     <footer>لمتنا - مساحتك الحرة · <a href="${origin}/about.html">من نحن</a> · <a href="${origin}/rules.html">القواعد</a> · <a href="${origin}/privacy.html">الخصوصية</a></footer>
@@ -378,7 +378,7 @@ async function renderReaderPage(request, env, code) {
     ? `${origin}/api/post-image/${withImage.id}?v=${withImage.image_at}`
     : `${origin}/api/series/card?c=${rootCode}`;
   const totalReplies = posts.reduce((sum, item) => sum + (item.reply_count || 0), 0);
-  const sub = `${first.display_name} · ${posts.length > 1 ? `${posts.length} فصلًا` : 'منشور'} على لمتنا${totalReplies ? ` · ${totalReplies} رد` : ''}`;
+  const sub = `${first.display_name} · ${posts.length > 1 ? `${posts.length} فصلًا` : 'منشور على لمتنا'}${totalReplies ? ` · ${totalReplies} رد` : ''}${posts.length > 1 ? ' · تنقّل بين الفصول من أسفل كل فصل' : ''}`;
   const cta = 'عايز ترد أو تتابع؟ اعمل حساب.';
 
   return new Response(
