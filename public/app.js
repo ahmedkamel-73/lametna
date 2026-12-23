@@ -3232,11 +3232,9 @@ async function renderTrends(list, data) {
   } catch {
     frag.append(el('p', { class: 'hint', text: 'تعذّر تحميل الرائج عندنا.' }));
   }
-  // 3) الرائج عالميًا
-  frag.append(el('h3', { class: 'trend-title', text: 'الرائج عالميًا الآن' }));
-  if (!all.length) {
-    frag.append(el('p', { class: 'hint', text: 'لا توجد ترندات الآن. جرّب التحديث بعد قليل.' }));
-  } else {
+  // 3) الرائج عالميًا — يظهر بس لو فيه داتا فعلية
+  if (all.length) {
+    frag.append(el('h3', { class: 'trend-title', text: 'الرائج عالميًا الآن' }));
     const tags = el('div', { class: 'trend-tags' });
     for (const item of all) {
       const chip = el('button', { class: 'trend-tag', type: 'button' });
@@ -3249,11 +3247,9 @@ async function renderTrends(list, data) {
     }
     frag.append(tags);
   }
-  frag.append(el('h3', { class: 'trend-title', text: 'الأكثر قراءة عندنا' }));
   const reads = data.most_read || [];
-  if (!reads.length) {
-    frag.append(el('p', { class: 'hint', text: 'لا توجد قراءات مسجلة في آخر 24 ساعة.' }));
-  } else {
+  if (reads.length) {
+    frag.append(el('h3', { class: 'trend-title', text: 'الأكثر قراءة عندنا' }));
     for (const row of reads) {
       const link = el('a', { class: 'news-card', href: row.link, target: '_blank', rel: 'noopener noreferrer' });
       link.append(el('div', { class: 'news-body' },

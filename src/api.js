@@ -25,7 +25,7 @@ import {
   sessionCookie,
   clearCookie,
 } from './auth.js';
-import { NEWS_CATEGORIES, NEWS_SOURCES, arabicStories, arabicTrends, getNewsSettings, getTrends, newsFor, recordNewsClick, refreshNews } from './news.js';
+import { NEWS_CATEGORIES, NEWS_SOURCES, getNewsSettings, getTrends, newsFor, recordNewsClick, refreshNews } from './news.js';
 
 const POST_MAX = 1000;            // أقصى طول منشور
 // D1 بحد 2,000,000 بايت للصف، و base64 بياخد 1.37 من حجم الصورة تقريباً.
@@ -4483,10 +4483,6 @@ export async function handleApi(request, env, ctx, url) {
         status: 302,
         headers: { location: `/api/news/img?u=${encodeURIComponent(image)}`, 'cache-control': 'public, max-age=86400' },
       });
-    }
-    if (path === '/api/news/stories' && method === 'GET') {
-      await requireUser(request, env);
-      return json(await arabicStories(env));
     }
     if (path === '/api/news/arabic-trends' && method === 'GET') {
       await requireUser(request, env);
