@@ -27,7 +27,7 @@
   <link rel="apple-touch-icon" href="/icons/icon-192.png">
   <style>html{background:#fef7ec}html[data-theme="dark"]{background:#141210}</style>
   <script src="/theme.js?v=3.28"></script>
-  <link rel="stylesheet" href="/styles.css?v=3.133">
+  <link rel="stylesheet" href="/styles.css?v=3.135">
 </head>
 <body>
   <div id="push-ask" class="push-ask" hidden>
@@ -636,6 +636,7 @@
           </button>
           <button id="mute-all" class="btn ghost small" type="button" hidden>كتم الجميع</button>
           <button id="unmute-all" class="btn ghost small" type="button" hidden>إلغاء كتم الجميع</button>
+          <button id="quality-toggle" class="btn ghost small" type="button" aria-pressed="false" hidden>جودة عالية</button>
         </h3>
         <div id="members" class="members"></div>
       </section>
@@ -667,12 +668,6 @@
       </button>
       <button id="react-toggle" class="ctrl" type="button" aria-pressed="false" aria-expanded="false">
         <span class="ctrl-icon">😊</span><span class="ctrl-label">رأيكشن</span>
-      </button>
-      <button id="quality-toggle" class="ctrl" type="button" aria-pressed="false" hidden>
-        <span class="ctrl-icon">🎻</span><span class="ctrl-label">جودة عالية</span>
-      </button>
-      <button id="chat-toggle" class="ctrl" type="button" aria-pressed="false">
-        <span class="ctrl-icon">💬</span><span class="ctrl-label">الشات</span>
       </button>
     </footer>
     <div id="react-bar" class="react-bar" role="group" aria-label="الرأيكشنات" hidden>
@@ -845,6 +840,6 @@
       <button id="user-card-close" class="btn ghost" type="button">إغلاق</button>
     </div>
   </div>
-  <script type="module" src="/app.js?v=7.67"></script>
+  <script type="module" src="/app.js?v=7.68"></script>
 </body>
 </html>

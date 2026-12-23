@@ -5642,11 +5642,11 @@ function openRoom(code) {
   if (qualityBtn) {
     qualityBtn.hidden = !client.isHost();
     qualityBtn.setAttribute('aria-pressed', 'false');
-    qualityBtn.querySelector('.ctrl-label').textContent = 'جودة عالية';
+    qualityBtn.textContent = 'جودة عالية';
     qualityBtn.onclick = () => {
       const on = qualityBtn.getAttribute('aria-pressed') !== 'true';
       qualityBtn.setAttribute('aria-pressed', String(on));
-      qualityBtn.querySelector('.ctrl-label').textContent = on ? 'جودة مفتوحة' : 'جودة عالية';
+      qualityBtn.textContent = on ? 'جودة عالية: مفتوحة' : 'جودة عالية';
       client.setQuality(on);
     };
   }
@@ -5655,7 +5655,7 @@ function openRoom(code) {
     const on = mode === 'performance';
     if (qualityBtn) {
       qualityBtn.setAttribute('aria-pressed', String(on));
-      qualityBtn.querySelector('.ctrl-label').textContent = on ? 'جودة مفتوحة' : 'جودة عالية';
+      qualityBtn.textContent = on ? 'جودة عالية: مفتوحة' : 'جودة عالية';
     }
     if (on && !client.isHost()) {
       showRoomNotice('المنظّم في وضع العزف، المايكات مقفولة مؤقتًا.');
@@ -6180,7 +6180,7 @@ $('#hand-toggle').addEventListener('click', () => {
   client.toggleHand();
   $('#hand-toggle').setAttribute('aria-pressed', String(client.hand));
 });
-$('#chat-toggle').addEventListener('click', () => $('#chat-text').focus());
+
 
 $('#room-code').addEventListener('click', async () => {
   try {

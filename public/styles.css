@@ -451,6 +451,7 @@ input[type=checkbox], input[type=radio] { accent-color: #c8791f; }
 .dm-target { max-width: 40%; }
 
 .room-controls { display: flex; gap: .5rem; justify-content: center; padding: .6rem; border-top: 1px solid var(--line); background: var(--glass); }
+.room-controls #mic-toggle { flex: 1.35 1 0; }
 .ctrl { display: flex; flex-direction: column; align-items: center; gap: .1rem; border: 1px solid var(--line); background: var(--card); border-radius: 14px; padding: .45rem .9rem; cursor: pointer; }
 .ctrl[aria-pressed="true"] { background: var(--brand-soft); border-color: #f3d9ab; }
 .ctrl.off { background: #f3f0eb; color: var(--muted); }
@@ -971,6 +972,7 @@ input[type=checkbox], input[type=radio] { accent-color: #c8791f; }
   line-height: 1.2;
 }
 .site-footer-links { display: flex; flex-wrap: wrap; row-gap: .1rem; column-gap: .5rem; justify-content: center; align-items: center; max-width: 100%; }
+
 @media (max-width: 420px) {
   .site-footer { padding-inline: .35rem; }
   .site-footer-links { row-gap: .15rem; column-gap: .3rem; }
@@ -991,6 +993,8 @@ input[type=checkbox], input[type=radio] { accent-color: #c8791f; }
   cursor: pointer;
 }
 .site-footer a:hover, .site-footer-link:hover { color: var(--brand-dark); text-decoration: underline; }
+/* أهداف لمس 44px على لينكات الفوتر بدون تغيير الشكل */
+.site-footer .site-footer-links a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 4px; }
 .site-footer-top {
   width: 28px;
   height: 28px;
