@@ -5817,6 +5817,10 @@ function openRoom(code) {
     $('#room-status').textContent = 'جارٍ إعادة الاتصال…';
     showRoomNotice(`انقطع الاتصال بالغرفة. جارٍ إعادة المحاولة (${event.detail.attempt})…`);
   });
+  client.addEventListener('replaced', () => {
+    $('#room-status').textContent = 'غير متصل';
+    showRoomNotice('فتحت الغرفة من تاب أو جهاز آخر. هذه النسخة توقفت.');
+  });
   client.addEventListener('gave-up', () => {
     $('#room-status').textContent = 'غير متصل';
     if ($('#room-mini') && !$('#room-mini').hidden) hideRoomMini();
@@ -5874,6 +5878,42 @@ function showRoomNotice(text) {
   node.hidden = !text;
 }
 
+/**
+ * أرقام تمييز الأسماء المتطابقة: نفس الاسم من حسابين مختلفين بياخد « · 1» و « · 2».
+ * الأرقام بتفضل مع العضو طول ما هو في الغرفة، و بتتحرر أول ما يخرج.
+ */
+function memberNumbers(list) {
+  if (!state.memberNums) state.memberNums = new Map();
+  const nums = state.memberNums;
+  const present = new Set(list.map((m) => m.peerId));
+  for (const peerId of [...nums.keys()]) if (!present.has(peerId)) nums.delete(peerId);
+  const byName = new Map();
+  for (const member of list) {
+    const key = (member.name || 'ضيف').trim();
+    if (!byName.has(key)) byName.set(key, []);
+    byName.get(key).push(member);
+  }
+  for (const group of byName.values()) {
+    if (group.length < 2) {
+      for (const member of group) nums.delete(member.peerId);
+      continue;
+    }
+    const used = new Set();
+    for (const member of group) {
+      const value = nums.get(member.peerId);
+      if (value) used.add(value);
+    }
+    let next = 1;
+    for (const member of group.slice().sort((a, b) => (a.joinedAt || 0) - (b.joinedAt || 0))) {
+      if (nums.has(member.peerId)) continue;
+      while (used.has(next)) next += 1;
+      nums.set(member.peerId, next);
+      used.add(next);
+    }
+  }
+  return nums;
+}
+
 function renderMembers(members) {
   const client = state.room;
   const box = $('#members');
@@ -5884,6 +5924,8 @@ function renderMembers(members) {
   if (client?.self?.peerId && !list.some((m) => m.peerId === client.self.peerId)) list.unshift(client.self);
   state.roomMembers = list;
   $('#member-count').textContent = String(list.length);
+  // اسمين متطابقين من حسابين مختلفين: رقم صغير جانب الاسم، ثابت طول الجلسة.
+  const nums = memberNumbers(list);
   // على الموبايل: أول 6 بس + شريحة «+N» تفتح القايمة كاملة (الشاشة ما تتمددش أفقيًا)
   const visible = list;
   for (const member of visible) {
@@ -5899,6 +5941,7 @@ function renderMembers(members) {
     const avatarNode = member.avatar
       ? el('img', { class: 'member-avatar', src: member.avatar, alt: '', loading: 'lazy' })
       : el('span', { class: 'member-avatar member-avatar-initial', text: (member.name || '؟').trim().charAt(0) });
+    const num = nums.get(member.peerId);
     const node = el(
       'div',
       { class: `member${isMe ? ' me' : ''}${state.speaking?.[member.peerId] ? ' speaking' : ''}` },
@@ -5906,7 +5949,12 @@ function renderMembers(members) {
       el(
         'div',
         { class: 'member-text' },
-        el('div', { class: 'member-name', text: member.name || 'ضيف' }),
+        el(
+          'div',
+          { class: 'member-name' },
+          member.name || 'ضيف',
+          num ? el('span', { class: 'member-num', text: ` · ${num}` }) : null
+        ),
         el('div', { class: 'member-role', text: roleLabel ? `${roleLabel} · ${stateLabel}` : stateLabel })
       ),
       el('div', { class: 'member-flags', text: flags })
@@ -6642,6 +6690,9 @@ async function loadDm() {
 
 async function openDm(thread) {
   dmState.thread = thread;
+  // توكن تسلسل: أي رد متأخر من محادثة قديمة بيتجاهل، فما يسبش «جارٍ التحميل…» مكانها.
+  dmState.openSeq = (dmState.openSeq || 0) + 1;
+  const seq = dmState.openSeq;
   dmState.pending = [];
   dmState.other = thread.other;
   dmRenderSig = null;
@@ -6652,7 +6703,7 @@ async function openDm(thread) {
   title.replaceChildren(el('span', { text: thread.other.name }));
   const titleBadge = badgeEl(thread.other, 'tiny'); if (titleBadge) title.append(titleBadge);
   $('#dm-messages').replaceChildren(el('p', { class: 'hint', text: 'جارٍ التحميل…' }));
-  await loadDmMessages();
+  await loadDmMessages(false, seq);
   const dmBox = $('#dm-messages');
   if (dmBox) dmBox.scrollTop = dmBox.scrollHeight;
   renderDmVoiceDraft();
@@ -6665,11 +6716,13 @@ async function openDm(thread) {
   clearInterval(dmState.timer);
   dmState.timer = setInterval(() => {
     if (document.visibilityState !== 'visible') return;
-    if (state.view === 'messages' && dmState.thread) loadDmMessages(true);
+    if (state.view === 'messages' && dmState.thread) loadDmMessages(true, dmState.openSeq);
   }, 3000);
 }
 
 function closeDm() {
+  // إغلاق المحادثة يلغي أي رد لسه في الطريق
+  dmState.openSeq = (dmState.openSeq || 0) + 1;
   clearInterval(dmState.timer);
   dmState.timer = null;
   dmState.thread = null;
@@ -6817,15 +6870,19 @@ function renderDmMessages(force = false) {
   if (firstPaint || atBottom) box.scrollTop = box.scrollHeight;
 }
 
-async function loadDmMessages(silent = false) {
+async function loadDmMessages(silent = false, seq) {
   if (!dmState.thread) return;
+  const threadId = dmState.thread.id;
   let data;
   try {
-    data = await api(`/api/dm/threads/${dmState.thread.id}/messages`);
+    data = await api(`/api/dm/threads/${threadId}/messages`);
   } catch (error) {
+    if (seq !== undefined && seq !== dmState.openSeq) return;
     if (!silent) toast(error.message, true);
     return;
   }
+  // محادثة تانية اتفتحت و إحنا في الطريق: الرد ده بقى قديم، ما نرسمهوش.
+  if (seq !== undefined && seq !== dmState.openSeq) return;
   if (dmState.other && data.other) dmState.other = data.other;
   dmState.thread.messages = data.messages || [];
   // الرسائل اللي اتبعتت و اتأكدت بتتشال من قايمة الانتظار

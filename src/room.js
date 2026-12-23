@@ -8,7 +8,11 @@ const MAX_MEMBERS = 10;
 const MAX_SPEAKERS = 6;
 const MAX_SPEAKERS_CEILING = 10;
 const HISTORY = 100;
-const EMPTY_ROOM_TTL_MS = 12 * 60 * 1000; // 12 دقيقة: مهلة كافية لانقطاع شبكة قصير، و قصيرة عشان الغرف الميتة ما تتراكمش
+const EMPTY_ROOM_TTL_MS = 12 * 60 * 1000;
+// الجلسة = التاب/الجهاز، مش الاسم: نفس الجلسة ما تظهرش مرتين لو أعادت الاتصال.
+// و اللي يسكت أكتر من 90 ثانية (العميل بيبعت نبضة كل 25 ثانية) بيتشال تلقائيًا.
+const STALE_PEER_MS = 90 * 1000;
+const SWEEP_INTERVAL_MS = 30 * 1000; // 12 دقيقة: مهلة كافية لانقطاع شبكة قصير، و قصيرة عشان الغرف الميتة ما تتراكمش
 const ROLE_HOST = 'host';
 const ROLE_COHOST = 'cohost';
 const ROLE_LISTENER = 'listener';
@@ -103,6 +107,7 @@ export class RoomDO {
     const roomHostId = request.headers.get('x-room-host') || '';
     const title = decodeHeader(request.headers.get('x-room-title')) || '';
     const avatar = request.headers.get('x-user-avatar') || '';
+    const sessionId = (request.headers.get('x-session-id') || '').slice(0, 64);
 
     if (!userId) return new Response('unauthorized', { status: 401 });
 
@@ -119,15 +124,42 @@ export class RoomDO {
     // فيه حد دخل: نلغي مهلة الإنهاء
     try {
       await this.ctx.storage.deleteAlarm();
+      await this.ctx.storage.delete('empty_since');
     } catch {
       /* ignore */
+    }
+
+    // نفس الجلسة (نفس التاب/الجهاز) بتدخل تاني: نقفل السوكيت القديم قبل ما نضيف الجديد،
+    // عشان ما يبقاش فيه قيدين لنفس الشخص في الموجودين و الدور ما يتلخبطش.
+    if (sessionId) {
+      for (const oldWs of this.ctx.getWebSockets()) {
+        let oldPeer = null;
+        try {
+          oldPeer = oldWs.deserializeAttachment();
+        } catch {
+          oldPeer = null;
+        }
+        if (!oldPeer || oldPeer.sessionId !== sessionId) continue;
+        oldPeer.replaced = true;
+        try {
+          oldWs.serializeAttachment(oldPeer);
+        } catch {
+          /* ignore */
+        }
+        safeSend(oldWs, { t: 'error', code: 'replaced', message: 'فتحت جلسة جديدة من نفس الجهاز.' });
+        try {
+          oldWs.close(4002, 'replaced');
+        } catch {
+          /* ignore */
+        }
+      }
     }
 
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair);
     this.ctx.acceptWebSocket(server);
 
-    const existing = this.members();
+    const existing = this.members().filter((m) => !sessionId || m.sessionId !== sessionId);
     if (existing.length >= MAX_MEMBERS) {
       // الغرفة ممتلئة: نقبل الاتصال لحظة واحدة عشان نبلّغ السبب، و بعدها نقفله برمز 4003.
       safeSend(server, { t: 'error', code: 'room_full', message: 'الغرفة ممتلئة. الحد 6 أشخاص.' });
@@ -143,6 +175,9 @@ export class RoomDO {
     const role = roomHostId && userId === roomHostId && !hostPresent ? ROLE_HOST : hostPresent ? ROLE_LISTENER : ROLE_HOST;
     const peer = {
       peerId: crypto.randomUUID().slice(0, 8),
+      sessionId,
+      lastSeen: Date.now(),
+      replaced: false,
       userId,
       name: userName.slice(0, 40),
       avatar: avatar.slice(0, 200),
@@ -174,6 +209,12 @@ export class RoomDO {
 
     this.broadcast({ t: 'peer-join', member: peer }, peer.peerId);
     this.broadcastPresence();
+    // مسح دوري للأشباح ما دام فيه حد في الغرفة.
+    try {
+      await this.ctx.storage.setAlarm(Date.now() + SWEEP_INTERVAL_MS);
+    } catch {
+      /* ignore */
+    }
 
     return new Response(null, { status: 101, webSocket: client });
   }
@@ -181,8 +222,9 @@ export class RoomDO {
   /* ---------------- رسائل ---------------- */
 
   async webSocketMessage(ws, raw) {
-    const peer = ws.deserializeAttachment();
+    let peer = ws.deserializeAttachment();
     if (!peer) return;
+    peer = this.touch(ws, peer);
     let msg;
     try {
       msg = JSON.parse(typeof raw === 'string' ? raw : new TextDecoder().decode(raw));
@@ -542,8 +584,16 @@ export class RoomDO {
 
   /** غرفة فاضية: لو ما رجعش حد خلال المهلة، تنتهي. */
   async scheduleEmptyTimeout() {
-    if (this.members().length > 0) return;
+    if (this.members().length > 0) {
+      try {
+        await this.ctx.storage.setAlarm(Date.now() + SWEEP_INTERVAL_MS);
+      } catch {
+        /* ignore */
+      }
+      return;
+    }
     try {
+      await this.ctx.storage.put('empty_since', Date.now());
       await this.ctx.storage.setAlarm(Date.now() + EMPTY_ROOM_TTL_MS);
     } catch {
       /* ignore */
@@ -551,7 +601,42 @@ export class RoomDO {
   }
 
   async alarm() {
-    if (this.members().length > 0) return;
+    // 1) نشيل الأشباح (سوكيت مفتوح من غير نبضة).
+    await this.sweepStale();
+    if (this.members().length > 0) {
+      // لسه فيه ناس: نكمل مسح دوري.
+      try {
+        await this.ctx.storage.delete('empty_since');
+        await this.ctx.storage.setAlarm(Date.now() + SWEEP_INTERVAL_MS);
+      } catch {
+        /* ignore */
+      }
+      return;
+    }
+    // 2) الغرفة فاضية: مهلة الإنهاء.
+    let since = 0;
+    try {
+      since = Number(await this.ctx.storage.get('empty_since')) || 0;
+    } catch {
+      since = 0;
+    }
+    if (!since) {
+      try {
+        await this.ctx.storage.put('empty_since', Date.now());
+        await this.ctx.storage.setAlarm(Date.now() + EMPTY_ROOM_TTL_MS);
+      } catch {
+        /* ignore */
+      }
+      return;
+    }
+    if (Date.now() - since < EMPTY_ROOM_TTL_MS) {
+      try {
+        await this.ctx.storage.setAlarm(since + EMPTY_ROOM_TTL_MS);
+      } catch {
+        /* ignore */
+      }
+      return;
+    }
     await this.endRoom('انتهت الغرفة لعدم وجود أحد فيها');
   }
 
@@ -560,7 +645,9 @@ export class RoomDO {
     if (!peer) return;
     this.broadcast({ t: 'peer-leave', peerId: peer.peerId }, peer.peerId);
     this.broadcast({ t: 'sfu-leave', peerId: peer.peerId }, peer.peerId);
-    if (peer.role === ROLE_HOST) {
+    // جلسة اتبدلت بجلسة أحدث (نفس التاب/الجهاز) أو اتعملها مسح: مش خروج حقيقي،
+    // فمش بنسلّم المضيف و لا بنوقف التسجيل.
+    if (!peer.replaced && peer.role === ROLE_HOST) {
       const rec = this.recordingState();
       if (rec.on) {
         const off = { on: false, id: rec.id, startedAt: 0, by: rec.by, endedByLeave: true };
@@ -592,8 +679,15 @@ export class RoomDO {
   /* ---------------- مساعدات ---------------- */
 
   members() {
-    return this.ctx
+    const open = this.ctx
       .getWebSockets()
+      .filter((ws) => {
+        try {
+          return ws.readyState === 1;
+        } catch {
+          return true;
+        }
+      })
       .map((ws) => {
         try {
           return ws.deserializeAttachment();
@@ -601,8 +695,59 @@ export class RoomDO {
           return null;
         }
       })
-      .filter(Boolean)
+      .filter((peer) => peer && !peer.replaced)
       .sort((a, b) => a.joinedAt - b.joinedAt);
+    // قيد واحد لكل جلسة: لو اتسجلت جلسة مرتين، نمسك الأحدث.
+    const seen = new Map();
+    for (const peer of open) {
+      const key = peer.sessionId || peer.peerId;
+      const prev = seen.get(key);
+      if (!prev || peer.joinedAt >= prev.joinedAt) seen.set(key, peer);
+    }
+    return [...seen.values()].sort((a, b) => a.joinedAt - b.joinedAt);
+  }
+
+  /** نبضة الحياة: أي رسالة من العضو بترفّع وقت آخر ظهور. */
+  touch(ws, peer) {
+    peer.lastSeen = Date.now();
+    try {
+      ws.serializeAttachment(peer);
+    } catch {
+      /* ignore */
+    }
+    return peer;
+  }
+
+  /** الأعضاء اللي سكتوا أكتر من المهلة: نقفلهم و نشيلهم. */
+  async sweepStale() {
+    const now = Date.now();
+    let dropped = false;
+    for (const ws of this.ctx.getWebSockets()) {
+      let peer = null;
+      try {
+        peer = ws.deserializeAttachment();
+      } catch {
+        peer = null;
+      }
+      if (!peer) continue;
+      const last = peer.lastSeen || peer.joinedAt || 0;
+      if (now - last < STALE_PEER_MS) continue;
+      peer.replaced = true;
+      try {
+        ws.serializeAttachment(peer);
+      } catch {
+        /* ignore */
+      }
+      safeSend(ws, { t: 'error', code: 'stale', message: 'انقطع الاتصال. أعد الدخول للغرفة.' });
+      try {
+        ws.close(4005, 'stale');
+      } catch {
+        /* ignore */
+      }
+      dropped = true;
+    }
+    if (dropped) this.broadcastPresence();
+    return dropped;
   }
 
   findSocket(peerId) {

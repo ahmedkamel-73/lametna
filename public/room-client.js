@@ -85,6 +85,9 @@ export class RoomClient extends EventTarget {
     this.pingTimer = null;
     this.lastPong = 0;
     this.reported = false;
+    // الجلسة = التاب ده: بتفضل ثابتة عبر إعادة الاتصال و إعادة التحميل،
+    // عشان السيرفر يشيل القيد القديم بدل ما يضيف قيد تاني لنفس الجهاز.
+    this.sessionId = RoomClient.sessionIdFor(code);
     this.sfu = { mode: 'mesh', publishSession: '', pubPc: null, subs: new Map(), speakerCap: 6, maxMembers: 10 };
     // تسجيل الغرفة: بيشتغل عند المضيف بس، و بيتبعت على أجزاء للسيرفر أول بأول
     this.micRequest = false;      // طلب ميكروفون معلق عند المضيف
@@ -164,9 +167,32 @@ export class RoomClient extends EventTarget {
     }
   }
 
+  static sessionIdFor(code) {
+    const key = `lam-session-${String(code || '').toUpperCase()}`;
+    try {
+      let id = sessionStorage.getItem(key);
+      if (!id) {
+        id = (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`).replace(/[^A-Za-z0-9-]/g, '');
+        sessionStorage.setItem(key, id);
+      }
+      return id;
+    } catch {
+      return `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
+    }
+  }
+
   connect() {
     const scheme = location.protocol === 'https:' ? 'wss' : 'ws';
-    const url = `${scheme}://${location.host}/ws/room/${encodeURIComponent(this.code)}`;
+    const sid = encodeURIComponent(this.sessionId || '');
+    const url = `${scheme}://${location.host}/ws/room/${encodeURIComponent(this.code)}?sid=${sid}`;
+    // سوكيت قديم لسه مفتوح؟ نقفله قبل ما نفتح غيره، عشان ما يبقاش عندنا اتصالين.
+    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+      try {
+        this.ws.close(4000, 'reconnect');
+      } catch {
+        /* ignore */
+      }
+    }
     const ws = new WebSocket(url);
     this.ws = ws;
 
@@ -178,7 +204,17 @@ export class RoomClient extends EventTarget {
       this.emit('status', { state: 'open', reconnected: wasReconnect });
     });
     ws.addEventListener('close', async (event) => {
+      // سوكيت قديم اتقفل بعد ما فتحنا واحد جديد: مش بنعيد الاتصال بسببه.
+      if (this.ws !== ws) return;
       this.stopPing();
+      // 4002: جلسة أحدث من نفس الجهاز/التاب أخدت المكان — مش بنعمل ping-pong معاها.
+      if (event.code === 4002) {
+        this.closed = true;
+        this.teardown();
+        this.emit('replaced', {});
+        this.emit('closed', { code: event.code, reason: 'replaced' });
+        return;
+      }
       if (this.intentional || event.code === 4001 || event.code === 4003 || event.code === 4004 || this.ended) {
         this.closed = true;
         this.teardown();
@@ -201,7 +237,10 @@ export class RoomClient extends EventTarget {
       this.emit('closed', { code: event.code, reason: event.reason });
       this.scheduleReconnect();
     });
-    ws.addEventListener('error', () => this.emit('status', { state: 'error' }));
+    ws.addEventListener('error', () => {
+      if (this.ws !== ws) return;
+      this.emit('status', { state: 'error' });
+    });
     ws.addEventListener('message', (event) => {
       let msg;
       try {
@@ -462,6 +501,18 @@ export class RoomClient extends EventTarget {
         break;
       case 'error':
         this.lastError = { code: msg.code, message: msg.message };
+        // جلسة أحدث من نفس التاب أخدت المكان: نقفل نفسنا و ما نعملش إعادة اتصال.
+        if (msg.code === 'replaced') {
+          this.intentional = true;
+          this.closed = true;
+          try {
+            this.ws?.close(4002, 'replaced');
+          } catch {
+            /* ignore */
+          }
+          this.emit('replaced', {});
+          return;
+        }
         if (msg.code === 'muted_by_host') {
           this.muted = true;
           this.mutedBy = 'host';

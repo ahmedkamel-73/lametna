@@ -94,6 +94,9 @@ async function handleRoomSocket(request, env, ctx, url) {
   headers.set('x-room-code', code);
   if (room.host_id) headers.set('x-room-host', room.host_id);
   headers.set('x-room-title', encodeURIComponent(room.title));
+  // الجلسة = التاب/الجهاز: بتمنع إن نفس الجهاز يظهر مرتين في الغرفة بعد إعادة الاتصال.
+  const sid = (url.searchParams.get('sid') || '').replace(/[^A-Za-z0-9-]/g, '').slice(0, 64);
+  if (sid) headers.set('x-session-id', sid);
   return stub.fetch(new Request('https://room.internal/', { headers }));
 }
 

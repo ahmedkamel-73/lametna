@@ -426,6 +426,7 @@ input[type=checkbox], input[type=radio] { accent-color: #c8791f; }
 .member-name { font-size: .875rem; font-weight: 600; overflow-wrap: anywhere; line-height: 1.35; }
 .member-role { font-size: .875rem; color: var(--muted); line-height: 1.35; overflow-wrap: anywhere; }
 .member-flags { font-size: .875rem; height: 1.2em; }
+.member-num { font-size: .875rem; font-weight: 400; color: var(--muted); }
 .member.speaking { box-shadow: 0 0 0 2px var(--ok) inset; }
 .member.speaking .member-flags { animation: memberPulse 1.1s ease-in-out infinite; }
 @keyframes memberPulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.18); } }
@@ -732,6 +733,7 @@ input[type=checkbox], input[type=radio] { accent-color: #c8791f; }
 }
 .dm-status.sent { color: var(--muted); }
 .dm-status.read { color: #2f9e44; }
+:root[data-theme="dark"] .dm-status.read { color: var(--ok); }
 .dm-status.sending { opacity: .75; }
 .dm-status.failed { color: #d64545; cursor: pointer; font-size: .9rem; min-width: 26px; min-height: 26px; }
 .dm-bubble.failed { border-color: #e7b4b4; background: #fdf1f1; }
@@ -997,6 +999,8 @@ input[type=checkbox], input[type=radio] { accent-color: #c8791f; }
 .site-footer a:hover, .site-footer-link:hover { color: var(--brand-dark); text-decoration: underline; }
 /* أهداف لمس 44px على لينكات الفوتر بدون تغيير الشكل */
 .site-footer .site-footer-links a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 4px; }
+/* فوتر صفحة القارئ مش عليه .site-footer: نفس هدف اللمس 44px */
+footer a { display: inline-flex; align-items: center; min-height: 44px; }
 .site-footer-top {
   width: 28px;
   height: 28px;
@@ -1188,6 +1192,7 @@ body:not(.view-timeline) #app { padding-bottom: calc(64px + env(safe-area-inset-
 }
 .pf-avatar img, .pf-avatar .avatar-fallback { width: 100%; height: 100%; object-fit: cover; }
 .pf-cta, .pf-actions { display: flex; gap: .5rem; padding-bottom: .55rem; }
+.pf-cta { align-self: flex-start; margin-top: .7rem; }
 .pf-actions .btn { min-height: 44px; padding: .5rem 1.1rem; }
 .btn.primary.pf-cta { background: #fff; color: #a34a06; border: 1px solid rgba(43, 33, 24, .16); box-shadow: 0 2px 10px rgba(43, 33, 24, .18); }
 .btn.primary.pf-cta:hover { background: #fff; color: #a34a06; filter: brightness(.98); }
