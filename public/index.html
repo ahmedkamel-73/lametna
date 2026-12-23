@@ -13,7 +13,7 @@
   <link rel="apple-touch-icon" href="/icons/icon-192.png">
   <style>html{background:#fef7ec}html[data-theme="dark"]{background:#141210}</style>
   <script src="/theme.js?v=3.28"></script>
-  <link rel="stylesheet" href="/styles.css?v=3.45">
+  <link rel="stylesheet" href="/styles.css?v=3.46">
 </head>
 <body>
   <div id="push-ask" class="push-ask" hidden>
@@ -207,27 +207,42 @@
 
       <!-- الملف الشخصي -->
       <section id="view-profile" class="view" hidden>
-        <a class="btn ghost wide" href="/privacy.html" style="margin-bottom:.6rem">الخصوصية — ما نحتفظ به وما لا نحتفظ به</a>
-        <div class="card" id="theme-card">
-          <div class="panel-head">
-            <h2 class="card-title">المظهر</h2>
+        <div class="pf" id="pf-self">
+          <div class="pf-cover" id="pf-cover">
+            <img id="pf-cover-img" alt="غلاف الملف الشخصي" hidden>
+            <button id="pf-cover-btn" class="btn ghost small pf-cover-btn" type="button">تغيير الغلاف</button>
+            <input id="pf-cover-input" type="file" accept="image/jpeg,image/png,image/webp" hidden>
           </div>
-          <div class="segmented" id="theme-choice">
-            <button class="seg" data-theme-choice="system" type="button">حسب النظام</button>
-            <button class="seg" data-theme-choice="light" type="button">فاتح</button>
-            <button class="seg" data-theme-choice="dark" type="button">داكن</button>
+          <div class="pf-head">
+            <button id="avatar-button" class="avatar pf-avatar" type="button" title="تغيير الصورة"></button>
+            <input id="avatar-input" type="file" accept="image/png,image/jpeg,image/webp" hidden>
+            <button id="pf-edit" class="btn primary pf-cta" type="button">تعديل الملف الشخصي</button>
           </div>
-          <p class="hint">يُحفظ اختيارك في هذا الجهاز وحده.</p>
+          <div class="pf-id">
+            <h2 id="pf-name" class="pf-name"></h2>
+            <div id="profile-handle" class="pf-handle" dir="ltr"></div>
+            <p id="pf-bio" class="pf-bio"></p>
+            <div id="profile-stats" class="pf-stats"></div>
+          </div>
+          <div class="pf-tabs" id="pf-tabs" role="tablist">
+            <button class="pf-tab active" data-ptab="posts" type="button" role="tab">المنشورات</button>
+            <button class="pf-tab" data-ptab="replies" type="button" role="tab">الردود</button>
+            <button class="pf-tab" data-ptab="media" type="button" role="tab">الوسائط</button>
+            <button class="pf-tab" data-ptab="likes" type="button" role="tab">الإعجابات</button>
+          </div>
+          <div id="pf-feed" class="pf-feed"></div>
         </div>
-        <div class="card profile-card">
-          <button id="avatar-button" class="avatar large" type="button" title="تغيير الصورة"></button>
-          <input id="avatar-input" type="file" accept="image/png,image/jpeg,image/webp" hidden>
+
+        <div class="card" id="profile-edit-card" hidden>
+          <div class="panel-head">
+            <h2 class="card-title">تعديل الملف الشخصي</h2>
+            <button id="profile-edit-close" class="btn ghost small" type="button">إغلاق</button>
+          </div>
           <div class="profile-body">
             <label class="field">
               <span>الاسم</span>
               <input id="profile-name" type="text" maxlength="24" dir="auto">
             </label>
-            <div id="profile-handle" class="profile-handle" dir="ltr"></div>
             <label class="field">
               <span>اسم المستخدم</span>
               <input id="profile-username" type="text" maxlength="21" dir="ltr">
@@ -240,10 +255,19 @@
           </div>
         </div>
 
-        <div class="card">
-          <div id="profile-stats" class="stats"></div>
+        <details class="card pf-settings" id="pf-settings">
+          <summary class="pf-settings-summary">الإعدادات</summary>
+        <div class="card" id="theme-card">
+          <div class="panel-head">
+            <h2 class="card-title">المظهر</h2>
+          </div>
+          <div class="segmented" id="theme-choice">
+            <button class="seg" data-theme-choice="system" type="button">حسب النظام</button>
+            <button class="seg" data-theme-choice="light" type="button">فاتح</button>
+            <button class="seg" data-theme-choice="dark" type="button">داكن</button>
+          </div>
+          <p class="hint">يُحفظ اختيارك في هذا الجهاز وحده.</p>
         </div>
-
         <div class="card" id="verify-card">
           <div class="panel-head">
             <h2 class="card-title">التوثيق</h2>
@@ -329,6 +353,37 @@
         </div>
 
         <button id="logout" class="btn ghost wide" type="button">خروج</button>
+        </details>
+      </section>
+
+      <!-- بروفايل أي مستخدم -->
+      <section id="view-user" class="view" hidden>
+        <button id="user-back" class="btn ghost small" type="button">رجوع</button>
+        <div class="pf" id="pf-other">
+          <div class="pf-cover" id="uf-cover-wrap">
+            <img id="uf-cover" alt="" hidden>
+          </div>
+          <div class="pf-head">
+            <div id="uf-avatar" class="pf-avatar"></div>
+            <div class="pf-actions">
+              <button id="uf-follow" class="btn primary" type="button">متابعة</button>
+              <button id="uf-message" class="btn ghost" type="button">رسالة</button>
+            </div>
+          </div>
+          <div class="pf-id">
+            <h2 id="uf-name" class="pf-name"></h2>
+            <div id="uf-handle" class="pf-handle" dir="ltr"></div>
+            <p id="uf-bio" class="pf-bio"></p>
+            <div id="uf-stats" class="pf-stats"></div>
+          </div>
+          <div class="pf-tabs" id="uf-tabs" role="tablist">
+            <button class="pf-tab active" data-utab="posts" type="button" role="tab">المنشورات</button>
+            <button class="pf-tab" data-utab="replies" type="button" role="tab">الردود</button>
+            <button class="pf-tab" data-utab="media" type="button" role="tab">الوسائط</button>
+            <button class="pf-tab" data-utab="likes" type="button" role="tab">الإعجابات</button>
+          </div>
+          <div id="uf-feed" class="pf-feed"></div>
+        </div>
       </section>
 
       <!-- الإدارة -->
@@ -564,6 +619,6 @@
       <button id="user-card-close" class="btn ghost" type="button">إغلاق</button>
     </div>
   </div>
-  <script type="module" src="/app.js?v=3.87"></script>
+  <script type="module" src="/app.js?v=3.88"></script>
 </body>
 </html>

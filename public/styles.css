@@ -996,3 +996,78 @@ textarea { resize: vertical; }
 }
 .ios-notice-text { margin: 0; font-size: .92rem; line-height: 1.6; }
 .ios-notice-actions { display: flex; justify-content: flex-start; }
+
+/* ===== البروفايل (زي تويتر) ===== */
+.pf {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  overflow: hidden;
+  margin-bottom: .8rem;
+}
+.pf-cover {
+  position: relative;
+  height: 128px;
+  background: linear-gradient(120deg, #f6d9a8 0%, #f3b95f 55%, #e9a23b 100%);
+}
+@media (min-width: 640px) { .pf-cover { height: 190px; } }
+.pf-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.pf-cover-btn { position: absolute; inset-inline-start: .6rem; bottom: .6rem; background: rgba(255,255,255,.92); }
+.pf-head {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: .6rem;
+  padding: 0 .9rem;
+  min-height: 46px;
+}
+.pf-avatar {
+  width: 84px;
+  height: 84px;
+  margin-top: -44px;
+  border: 4px solid var(--card);
+  border-radius: 50%;
+  overflow: hidden;
+  flex: 0 0 auto;
+  background: var(--soft);
+}
+.pf-avatar img, .pf-avatar .avatar-fallback { width: 100%; height: 100%; object-fit: cover; }
+.pf-cta, .pf-actions { display: flex; gap: .5rem; padding-bottom: .55rem; }
+.pf-actions .btn { min-height: 42px; padding: .5rem 1.1rem; }
+.pf-id { padding: .15rem .9rem .7rem; }
+.pf-name { margin: .1rem 0 0; font-size: 1.15rem; font-weight: 700; }
+.pf-handle { color: var(--muted); font-size: .85rem; margin-top: .1rem; }
+.pf-bio { margin: .55rem 0 .6rem; font-size: .92rem; line-height: 1.65; color: inherit; }
+.pf-stats { display: flex; flex-wrap: wrap; gap: 1.1rem; font-size: .88rem; }
+.pf-stat { background: none; border: 0; padding: 0; font: inherit; color: var(--muted); cursor: pointer; }
+.pf-stat strong { color: inherit; font-weight: 700; margin-inline-end: .2rem; }
+.pf-tabs { display: flex; border-top: 1px solid var(--line); }
+.pf-tab {
+  flex: 1;
+  min-height: 46px;
+  padding: .7rem .2rem;
+  background: none;
+  border: 0;
+  font: inherit;
+  font-size: .86rem;
+  color: var(--muted);
+  cursor: pointer;
+}
+.pf-tab.active { color: inherit; font-weight: 700; box-shadow: inset 0 -3px 0 var(--brand); }
+.pf-feed { display: flex; flex-direction: column; gap: .6rem; padding: .6rem; }
+.pf-feed .post { margin: 0; }
+.reply-item { cursor: pointer; }
+.pf-settings { margin-top: .4rem; }
+.pf-settings-summary {
+  cursor: pointer;
+  font-weight: 700;
+  padding: .3rem 0;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.pf-settings-summary::after { content: '⌄'; color: var(--muted); }
+.pf-settings[open] .pf-settings-summary::after { content: '⌃'; }
+.pf-settings > .card { margin: .6rem 0; }

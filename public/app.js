@@ -227,7 +227,7 @@ $('#login-form').addEventListener('submit', async (event) => {
 /* ---------------- التنقل ---------------- */
 
 // كل صفحة ليها عنوان في الـhash، عشان الريفريش يفضل في نفس المكان
-const VIEW_HASH = { timeline: '', rooms: 'rooms', messages: 'messages', profile: 'me', admin: 'admin', notifications: 'notifications', search: 'search' };
+const VIEW_HASH = { timeline: '', rooms: 'rooms', messages: 'messages', profile: 'me', admin: 'admin', notifications: 'notifications', search: 'search', user: 'user' };
 
 // أثناء الإقلاع بنقرأ العنوان الموجود بدل ما نكتبه، عشان ما نمسحش صفحة المستخدم
 let suppressHash = false;
@@ -767,21 +767,86 @@ renderWallTabs();
 
 /* ---------------- بطاقة المستخدم و المتابعة ---------------- */
 
+/** أرقام البروفايل: يتابع، متابعون، منشورات — كلها قابلة للضغط. */
+function renderProfileStats(box, { userId, following, followers, posts, isMe }) {
+  if (!box) return;
+  const followingBtn = el('button', { class: 'pf-stat', type: 'button' });
+  followingBtn.append(el('strong', { text: String(following) }), document.createTextNode(' يتابع'));
+  followingBtn.addEventListener('click', () => showFollowList(userId, 'following'));
+
+  const followersBtn = el('button', { class: 'pf-stat', type: 'button' });
+  followersBtn.append(el('strong', { text: String(followers) }), document.createTextNode(' متابعون'));
+  followersBtn.addEventListener('click', () => showFollowList(userId, 'followers'));
+
+  const postsBox = el('span', { class: 'pf-stat' });
+  postsBox.append(el('strong', { text: String(posts) }), document.createTextNode(isMe ? ' منشوراتي' : ' منشورات'));
+
+  box.replaceChildren(followingBtn, followersBtn, postsBox);
+}
+
 async function loadMyFollowCounts() {
   const box = $('#profile-stats');
-  if (!box) return;
+  if (!box || !state.me?.id) return;
   try {
-    const data = await api(`/api/users/${state.me?.id}`);
-    const counts = el(
-      'div',
-      { class: 'uc-counts' },
-      el('span', { class: 'uc-count' }, el('strong', { text: String(data.followers) }), document.createTextNode(' متابعون')),
-      el('span', { class: 'uc-count' }, el('strong', { text: String(data.following) }), document.createTextNode(' يتابع'))
-    );
-    box.prepend(counts);
+    const data = await api(`/api/users/${state.me.id}`);
+    renderProfileStats(box, {
+      userId: state.me.id,
+      following: data.following || 0,
+      followers: data.followers || 0,
+      posts: data.user?.posts || 0,
+      isMe: true,
+    });
   } catch {
     /* لا شيء */
   }
+}
+
+/* ---------------- تبويبات البروفايل ---------------- */
+
+function replyCard(reply) {
+  return el(
+    'article',
+    {
+      class: 'post reply-item',
+      onclick: () => openThread(reply.post_id),
+      role: 'button',
+      tabindex: '0',
+    },
+    el('div', { class: 'post-time', text: timeAgo(reply.created_at) }),
+    el('p', { class: 'post-text', text: reply.text }),
+    el('p', { class: 'hint', text: `ردًا على: ${(reply.post_text || '').slice(0, 80)}` })
+  );
+}
+
+async function loadProfileFeed(box, userId, tab) {
+  if (!box) return;
+  box.replaceChildren(el('p', { class: 'hint', text: 'جارٍ التحميل…' }));
+  try {
+    const data = await api(`/api/users/${userId}/posts?tab=${encodeURIComponent(tab)}`);
+    if (tab === 'replies') {
+      const list = data.replies || [];
+      box.replaceChildren(
+        ...(list.length ? list.map(replyCard) : [el('p', { class: 'hint', text: 'لا توجد ردود بعد.' })])
+      );
+      return;
+    }
+    const posts = data.posts || [];
+    box.replaceChildren(
+      ...(posts.length ? posts.map((post) => renderPost(post)) : [el('p', { class: 'hint', text: 'لا يوجد شيء هنا بعد.' })])
+    );
+  } catch (error) {
+    box.replaceChildren(el('p', { class: 'hint', text: error.message }));
+  }
+}
+
+function wireProfileTabs(container, box, userId, attr) {
+  if (!container) return;
+  container.addEventListener('click', (event) => {
+    const tab = event.target.closest(`[data-${attr}]`);
+    if (!tab) return;
+    for (const button of container.querySelectorAll('.pf-tab')) button.classList.toggle('active', button === tab);
+    loadProfileFeed(box, userId, tab.dataset[attr]);
+  });
 }
 
 function closeUserCard() {
@@ -793,17 +858,28 @@ $('#user-card').addEventListener('click', (event) => {
   if (event.target === $('#user-card')) closeUserCard();
 });
 
+/** فتح بروفايل كامل لصفحة المستخدم. */
 async function openUserCard(userId) {
   if (!userId) return;
-  const box = $('#user-card-body');
-  box.replaceChildren(el('p', { class: 'hint', text: 'جارٍ التحميل…' }));
-  $('#user-card').hidden = false;
+  if (state.view !== 'user') state.viewBeforeUser = state.view;
+  switchView('user');
+  setUserHash(userId);
+  await loadUserPage(userId);
+}
+
+function setUserHash(userId) {
   try {
-    const data = await api(`/api/users/${userId}`);
-    renderUserCard(data);
-  } catch (error) {
-    box.replaceChildren(el('p', { class: 'hint', text: error.message }));
+    history.replaceState(null, '', `#user/${userId}`);
+  } catch {
+    /* مش حرج */
   }
+}
+
+async function startDmWith(userId) {
+  const data = await api('/api/dm/threads', { method: 'POST', body: { user_id: userId } });
+  await loadDm();
+  const found = (dmState.threads || []).find((t) => t.id === data.thread?.id) || data.thread;
+  if (found) await openDm(found);
 }
 
 /** بلاغ عن حساب (مش عن منشور): السبب بس، و السيرفر بيرفض التكرار و بلاغ النفس. */
@@ -2234,15 +2310,25 @@ async function loadProfile() {
     const handleLine = $('#profile-handle');
     if (handleLine) handleLine.textContent = data.user.username ? `@${data.user.username}` : '';
     $('#profile-bio').value = data.user.bio || '';
+    if ($('#pf-name')) $('#pf-name').textContent = data.user.name || '';
+    if ($('#pf-bio')) $('#pf-bio').textContent = data.user.bio || 'لا توجد نبذة بعد.';
     fillAvatar($('#avatar-button'), data.user, 'large');
-    const stats = data.user.stats || {};
+    const coverImg = $('#pf-cover-img');
+    if (coverImg) {
+      if (data.user.cover_url) {
+        coverImg.src = data.user.cover_url;
+        coverImg.hidden = false;
+      } else {
+        coverImg.removeAttribute('src');
+        coverImg.hidden = true;
+      }
+    }
     loadMyFollowCounts();
-    $('#profile-stats').replaceChildren(
-      statBox(stats.posts, 'منشورات'),
-      statBox(stats.replies, 'ردود'),
-      statBox(stats.likes_received, 'إعجابات'),
-      statBox(stats.saved, 'محفوظات')
-    );
+    if (!state.profileTabsWired) {
+      state.profileTabsWired = true;
+      wireProfileTabs($('#pf-tabs'), $('#pf-feed'), data.user.id, 'ptab');
+      loadProfileFeed($('#pf-feed'), data.user.id, 'posts');
+    }
     loadPeople('');
     loadProfilePanels();
     loadVerification();
@@ -2255,6 +2341,154 @@ async function loadProfile() {
 }
 
 /* رابط الدعوة: الرابط + عدد اللي انضموا + أسماؤهم */
+$('#pf-edit')?.addEventListener('click', () => {
+  const card = $('#profile-edit-card');
+  if (!card) return;
+  card.hidden = false;
+  card.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  $('#profile-name')?.focus();
+});
+$('#profile-edit-close')?.addEventListener('click', () => {
+  const card = $('#profile-edit-card');
+  if (card) card.hidden = true;
+});
+
+/** غلاف البروفايل: تصغير في المتصفح ثم رفع. */
+async function shrinkCover(file) {
+  const dataUrl = await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('لم أتمكن من قراءة الصورة.'));
+    reader.onload = () => resolve(reader.result);
+    reader.readAsDataURL(file);
+  });
+  const img = await new Promise((resolve, reject) => {
+    const node = new Image();
+    node.onload = () => resolve(node);
+    node.onerror = () => reject(new Error('الصورة غير مقروءة.'));
+    node.src = dataUrl;
+  });
+  const width = 1200;
+  const height = 400;
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  const scale = Math.max(width / img.width, height / img.height);
+  const w = img.width * scale;
+  const h = img.height * scale;
+  ctx.drawImage(img, (width - w) / 2, (height - h) / 2, w, h);
+  return canvas.toDataURL('image/jpeg', 0.85);
+}
+
+$('#pf-cover-btn')?.addEventListener('click', () => $('#pf-cover-input')?.click());
+$('#pf-cover-input')?.addEventListener('change', async (event) => {
+  const file = event.target.files?.[0];
+  if (!file) return;
+  try {
+    toast('جارٍ تجهيز الغلاف…');
+    const dataUrl = await shrinkCover(file);
+    const data = await api('/api/me/cover', { method: 'PUT', body: { data_url: dataUrl } });
+    if (state.me) state.me.cover_url = data.cover_url;
+    const img = $('#pf-cover-img');
+    if (img) {
+      img.src = data.cover_url;
+      img.hidden = false;
+    }
+    toast('تم تغيير الغلاف');
+  } catch (error) {
+    toast(error.message, true);
+  } finally {
+    event.target.value = '';
+  }
+});
+
+/* ---------------- بروفايل مستخدم آخر ---------------- */
+
+async function loadUserPage(userId) {
+  state.userPageId = userId;
+  const feed = $('#uf-feed');
+  feed?.replaceChildren(el('p', { class: 'hint', text: 'جارٍ التحميل…' }));
+  try {
+    const data = await api(`/api/users/${userId}`);
+    const { user } = data;
+    $('#uf-name').textContent = user.name || '';
+    $('#uf-handle').textContent = user.username ? `@${user.username}` : '';
+    $('#uf-bio').textContent = user.bio || 'لا توجد نبذة.';
+    const avatarBox = $('#uf-avatar');
+    if (avatarBox) avatarBox.replaceChildren(avatarNode({ name: user.name, avatar_url: user.avatar_url }, 'large'));
+    const cover = $('#uf-cover');
+    if (cover) {
+      if (user.cover_url) {
+        cover.src = user.cover_url;
+        cover.hidden = false;
+      } else {
+        cover.removeAttribute('src');
+        cover.hidden = true;
+      }
+    }
+    renderProfileStats($('#uf-stats'), {
+      userId: user.id,
+      following: data.following || 0,
+      followers: data.followers || 0,
+      posts: user.posts || 0,
+      isMe: false,
+    });
+
+    const followBtn = $('#uf-follow');
+    const msgBtn = $('#uf-message');
+    if (data.is_me) {
+      followBtn.hidden = true;
+      msgBtn.hidden = true;
+    } else {
+      followBtn.hidden = false;
+      msgBtn.hidden = false;
+      const paint = () => {
+        followBtn.textContent = data.is_following ? 'متابَع' : 'متابعة';
+        followBtn.className = `btn ${data.is_following ? 'ghost' : 'primary'}`;
+      };
+      paint();
+      followBtn.onclick = async () => {
+        followBtn.disabled = true;
+        try {
+          const res = await api(`/api/users/${user.id}/follow`, {
+            method: 'POST',
+            body: { action: data.is_following ? 'unfollow' : 'follow' },
+          });
+          data.is_following = res.is_following;
+          data.followers = res.followers;
+          paint();
+          renderProfileStats($('#uf-stats'), {
+            userId: user.id,
+            following: data.following || 0,
+            followers: data.followers || 0,
+            posts: user.posts || 0,
+            isMe: false,
+          });
+          if (data.is_following) maybeAskPush();
+        } catch (error) {
+          toast(error.message, true);
+        } finally {
+          followBtn.disabled = false;
+        }
+      };
+      msgBtn.onclick = () => {
+        switchView('messages');
+        startDmWith(user.id).catch(() => {});
+      };
+    }
+
+    if (!state.userTabsWired) {
+      state.userTabsWired = true;
+      wireProfileTabs($('#uf-tabs'), $('#uf-feed'), userId, 'utab');
+    }
+    loadProfileFeed($('#uf-feed'), user.id, 'posts');
+  } catch (error) {
+    feed?.replaceChildren(el('p', { class: 'hint', text: error.message }));
+  }
+}
+
+$('#user-back')?.addEventListener('click', () => switchView(state.viewBeforeUser || 'timeline'));
+
 async function loadInvite() {
   const link = $('#invite-link');
   const countBox = $('#invite-count');
@@ -4482,6 +4716,11 @@ function restoreFromHash() {
       switchView('rooms');
       openRoom(code);
     }
+    return;
+  }
+  if (hash.startsWith('user/')) {
+    const userId = hash.slice(5);
+    if (/^[\w-]{8,64}$/.test(userId)) openUserCard(userId);
     return;
   }
   const view = Object.keys(VIEW_HASH).find((name) => VIEW_HASH[name] === hash);

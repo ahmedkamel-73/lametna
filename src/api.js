@@ -38,6 +38,9 @@ const VERIFY_PRICE_EGP = null;     // لسه لا يوجد تحصيل — الس
 const REPLY_MAX = 500;
 const THREAD_MAX = 10;         // أقصى عدد منشورات في التسلسل الواحد
 const BIO_MAX = 300;
+const COVER_MAX_BYTES = 500 * 1024;   // أقصى حجم لصورة الغلاف
+const COVER_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+
 const AVATAR_MAX_BYTES = 200 * 1024;
 
 const AVATAR_MIMES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
@@ -291,6 +294,7 @@ function publicUser(user, extra = {}) {
     status: user.status || 'active',
     verified: !!user.verified,
     avatar: user.avatar_url || (user.has_avatar ? `/api/avatar/${user.id}` : null),
+    cover_url: user.cover_url || null,
     ...extra,
   };
 }
@@ -301,7 +305,7 @@ function publicUser(user, extra = {}) {
 
 async function getMe(request, env) {
   const user = await requireUser(request, env);
-  const [stats, avatar] = await Promise.all([
+  const [stats, avatar, cover] = await Promise.all([
     env.DB.prepare(
       `SELECT
          (SELECT count(*) FROM posts WHERE user_id = ?1 AND deleted_at IS NULL AND hidden = 0) AS posts,
@@ -315,6 +319,7 @@ async function getMe(request, env) {
       .bind(user.id)
       .first(),
     env.DB.prepare('SELECT updated_at FROM avatars WHERE user_id = ?').bind(user.id).first(),
+    env.DB.prepare('SELECT updated_at FROM covers WHERE user_id = ?').bind(user.id).first(),
   ]);
   return json({
     user: publicUser(
@@ -322,8 +327,9 @@ async function getMe(request, env) {
         ...user,
         has_avatar: avatar ? 1 : 0,
         avatar_url: avatar ? `/api/avatar/${user.id}?v=${avatar.updated_at}` : null,
+        cover_url: cover ? `/api/cover/${user.id}?v=${cover.updated_at}` : null,
       },
-      { stats, avatar_version: avatar?.updated_at || 0 }
+      { stats, avatar_version: avatar?.updated_at || 0, cover_version: cover?.updated_at || 0 }
     ),
   });
 }
@@ -462,6 +468,100 @@ const POST_COLUMNS = `
   (SELECT count(*) FROM avatars a WHERE a.user_id = p.user_id) AS has_avatar,
             (SELECT '/api/avatar/' || p.user_id || '?v=' || a.updated_at FROM avatars a WHERE a.user_id = p.user_id) AS avatar_url
 `;
+
+/** صورة غلاف البروفايل: نفس أسلوب الصورة الشخصية، بس أكبر شوية. */
+async function putCover(request, env) {
+  const user = await requireUser(request, env);
+  await rate(user, env, `cover:${user.id}`, 10, 60 * 60 * 1000, 'تغييرات غلاف كثيرة.');
+
+  const body = await readJson(request, COVER_MAX_BYTES * 2);
+  const dataUrl = String(body.data_url || '');
+  const match = /^data:([a-z/+-]+);base64,([A-Za-z0-9+/=]+)$/i.exec(dataUrl);
+  if (!match) throw new HttpError(400, 'bad_image', 'يجب أن تكون الصورة data URL بصيغة base64.');
+  const mime = match[1].toLowerCase();
+  if (!COVER_MIMES.has(mime)) throw new HttpError(400, 'bad_image', 'الصيغ المسموحة: JPEG أو PNG أو WebP.');
+
+  const b64 = match[2];
+  const padding = b64.endsWith('==') ? 2 : b64.endsWith('=') ? 1 : 0;
+  const byteLength = Math.floor((b64.length * 3) / 4) - padding;
+  if (byteLength > COVER_MAX_BYTES) {
+    throw new HttpError(413, 'image_too_large', 'أقصى حجم لصورة الغلاف 500 كيلوبايت.');
+  }
+
+  const ts = now();
+  await env.DB.prepare(
+    `INSERT INTO covers (user_id, mime, data_b64, updated_at) VALUES (?, ?, ?, ?)
+     ON CONFLICT(user_id) DO UPDATE SET mime = excluded.mime, data_b64 = excluded.data_b64,
+       updated_at = excluded.updated_at`
+  )
+    .bind(user.id, mime, b64, ts)
+    .run();
+  return json({ ok: true, cover_url: `/api/cover/${user.id}?v=${ts}` });
+}
+
+async function getCover(env, userId) {
+  const row = await env.DB.prepare('SELECT mime, data_b64 FROM covers WHERE user_id = ?').bind(userId).first();
+  if (!row) throw new HttpError(404, 'not_found', 'لا يوجد غلاف.');
+  const bytes = Uint8Array.from(atob(row.data_b64), (ch) => ch.charCodeAt(0));
+  return new Response(bytes, {
+    headers: {
+      'content-type': row.mime || 'image/jpeg',
+      'cache-control': 'private, max-age=0, must-revalidate',
+      'x-content-type-options': 'nosniff',
+    },
+  });
+}
+
+/** تبويبات البروفايل: المنشورات، الردود، الوسائط، الإعجابات. */
+async function userPosts(request, env, targetId, url) {
+  const user = await requireUser(request, env);
+  const tab = ['posts', 'replies', 'media', 'likes'].includes(url.searchParams.get('tab'))
+    ? url.searchParams.get('tab')
+    : 'posts';
+
+  if (tab === 'replies') {
+    const { results } = await env.DB.prepare(
+      `SELECT r.id, r.text, r.created_at, r.post_id, p.short_code, p.text AS post_text
+       FROM replies r JOIN posts p ON p.id = r.post_id
+       WHERE r.user_id = ? AND r.deleted_at IS NULL AND p.deleted_at IS NULL
+       ORDER BY r.created_at DESC LIMIT 50`
+    )
+      .bind(targetId)
+      .all();
+    return json({
+      tab,
+      replies: (results || []).map((row) => ({
+        id: row.id,
+        text: row.text,
+        created_at: row.created_at,
+        post_id: row.post_id,
+        post_text: row.post_text || '',
+        short_code: row.short_code || '',
+      })),
+    });
+  }
+
+  // ?1 للمشاهد (في POST_COLUMNS)، و ?2 لصاحب البروفايل
+  let where = 'p.user_id = ?2 AND p.deleted_at IS NULL AND p.hidden = 0 AND p.parent_id IS NULL';
+  let join = '';
+  if (tab === 'media') {
+    where += ' AND (EXISTS(SELECT 1 FROM post_images pi WHERE pi.post_id = p.id) OR EXISTS(SELECT 1 FROM post_videos pv WHERE pv.post_id = p.id))';
+  }
+  if (tab === 'likes') {
+    join = ' JOIN likes l ON l.post_id = p.id AND l.user_id = ?2';
+    where = 'p.deleted_at IS NULL AND p.hidden = 0 AND p.parent_id IS NULL';
+  }
+  const { results } = await env.DB.prepare(
+    `SELECT ${POST_COLUMNS} FROM posts p JOIN users u ON u.id = p.user_id${join}
+     WHERE ${where} ORDER BY p.created_at DESC LIMIT 50`
+  )
+    .bind(user.id, targetId)
+    .all();
+
+  const posts = [];
+  for (const row of results || []) posts.push(await enrichPost(env, row, user.id));
+  return json({ tab, posts });
+}
 
 function shapePost(row, viewerId, extra = {}) {
   return {
@@ -1750,7 +1850,8 @@ async function getUserCard(request, env, targetId) {
     `SELECT u.id, u.display_name, u.handle, u.username, u.bio, u.created_at, u.is_owner,
             ((u.is_owner = 1 OR u.verified = 1 OR EXISTS(SELECT 1 FROM verifications v WHERE v.user_id = u.id AND v.status = 'active' AND v.period_end > (strftime('%s','now') * 1000)))) AS verified,
             (SELECT count(*) FROM posts p WHERE p.user_id = u.id AND p.deleted_at IS NULL AND p.hidden = 0) AS posts,
-            (SELECT '/api/avatar/' || u.id || '?v=' || a.updated_at FROM avatars a WHERE a.user_id = u.id) AS avatar_url
+            (SELECT '/api/avatar/' || u.id || '?v=' || a.updated_at FROM avatars a WHERE a.user_id = u.id) AS avatar_url,
+            (SELECT '/api/cover/' || u.id || '?v=' || c.updated_at FROM covers c WHERE c.user_id = u.id) AS cover_url
      FROM users u WHERE u.id = ? AND u.deleted_at IS NULL`
   )
     .bind(targetId)
@@ -1767,6 +1868,7 @@ async function getUserCard(request, env, targetId) {
       verified: !!row.verified,
       owner: !!row.is_owner,
       avatar_url: row.avatar_url || null,
+      cover_url: row.cover_url || null,
       posts: row.posts || 0,
       created_at: row.created_at,
     },
@@ -3710,11 +3812,16 @@ export async function handleApi(request, env, ctx, url) {
     if (path === '/api/people' && method === 'GET') return await getPeople(request, env, url);
     const userCardMatch = /^\/api\/users\/([\w-]{8,64})$/.exec(path);
     if (userCardMatch && method === 'GET') return await getUserCard(request, env, userCardMatch[1]);
+    const userPostsMatch = /^\/api\/users\/([\w-]{8,64})\/posts$/.exec(path);
+    if (userPostsMatch && method === 'GET') return await userPosts(request, env, userPostsMatch[1], url);
     const followMatch = /^\/api\/users\/([\w-]{8,64})\/follow$/.exec(path);
     if (followMatch && method === 'POST') return await toggleFollow(request, env, followMatch[1]);
     const followsMatch = /^\/api\/users\/([\w-]{8,64})\/follows$/.exec(path);
     if (followsMatch && method === 'GET') return await getUserFollows(request, env, followsMatch[1], url);
     if (path === '/api/username-available' && method === 'GET') return await usernameAvailable(request, env, url);
+    if (path === '/api/me/cover' && method === 'PUT') return await putCover(request, env);
+    const coverMatch = /^\/api\/cover\/([\w-]{8,64})$/.exec(path);
+    if (coverMatch && method === 'GET') return await getCover(env, coverMatch[1]);
 
     // الرسائل الخاصة
     if (path === '/api/dm/threads' && method === 'GET') return await listDmThreads(request, env);
