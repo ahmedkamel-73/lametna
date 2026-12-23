@@ -158,7 +158,8 @@ async function renderPostPage(request, env, code) {
     .join('\n    ');
 
   html = html.replace(/<title>[\s\S]*?<\/title>/i, '');
-  html = html.replace(/<meta name="description"[^>]*>/i, '');
+  html = html.replace(/<meta\s+(?:name|property)="(?:description|og:[a-z_:]+|twitter:[a-z_:]+)"[^>]*>\s*/gi, '');
+  html = html.replace(/<link rel="canonical"[^>]*>\s*/gi, '');
   html = html.replace('</head>', `    ${tags}\n  </head>`);
 
   return new Response(html, {

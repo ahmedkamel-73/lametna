@@ -6164,11 +6164,11 @@ async function completePushSubscribe() {
       const data = await api('/api/push/key');
       key = data?.key || '';
     } catch (error) {
-      pushFail(`السيرفر لم يرجّع مفتاح الإشعارات (${error?.message || 'خطأ في الشبكة'}).`);
+      pushFail(`لم يُعِد الخادم مفتاح الإشعارات (${error?.message || 'خطأ في الشبكة'}).`);
       return false;
     }
     if (!key) {
-      pushFail('مفتاح الإشعارات (VAPID) غير مضبوط على السيرفر.');
+      pushFail('مفتاح الإشعارات (VAPID) غير مضبوط على الخادم.');
       return false;
     }
     const reg = await navigator.serviceWorker.ready;
@@ -6188,7 +6188,7 @@ async function completePushSubscribe() {
         body: { endpoint: raw.endpoint, keys: raw.keys, ua: navigator.userAgent.slice(0, 180) },
       });
     } catch (error) {
-      pushFail(`السيرفر رفض حفظ الاشتراك (${error?.message || 'خطأ غير معروف'}).`);
+      pushFail(`رفض الخادم حفظ الاشتراك (${error?.message || 'خطأ غير معروف'}).`);
       return false;
     }
     localStorage.setItem(PUSH_ASKED_KEY, 'yes');
