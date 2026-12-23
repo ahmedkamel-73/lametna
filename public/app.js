@@ -226,8 +226,36 @@ $('#login-form').addEventListener('submit', async (event) => {
 
 /* ---------------- التنقل ---------------- */
 
+// كل صفحة ليها عنوان في الـhash، عشان الريفريش يفضل في نفس المكان
+const VIEW_HASH = { timeline: '', rooms: 'rooms', messages: 'messages', profile: 'me', admin: 'admin', notifications: 'notifications', search: 'search' };
+
+// أثناء الإقلاع بنقرأ العنوان الموجود بدل ما نكتبه، عشان ما نمسحش صفحة المستخدم
+let suppressHash = false;
+
+function setViewHash(view) {
+  if (suppressHash) return;
+  const next = VIEW_HASH[view] ?? view;
+  const current = location.hash.replace(/^#/, '');
+  if (current === next) return;
+  const target = next ? `#${next}` : `${location.pathname}${location.search}`;
+  try {
+    history.replaceState(null, '', target);
+  } catch {
+    /* مش حرج */
+  }
+}
+
+function setRoomHash(code) {
+  try {
+    history.replaceState(null, '', `#room/${code}`);
+  } catch {
+    /* مش حرج */
+  }
+}
+
 function switchView(view) {
   state.view = view;
+  setViewHash(view);
   for (const tab of $$('.tab')) tab.classList.toggle('active', tab.dataset.view === view);
   for (const section of $$('.view')) section.hidden = section.id !== `view-${view}`;
   if (view === 'timeline') { loadWall(true); loadStories(); }
@@ -3088,6 +3116,7 @@ async function closeRoom(code) {
 
 function openRoom(code) {
   if (state.room) state.room.leave();
+  setRoomHash(String(code).toUpperCase());
   hideRoomMini();
   syncNavHeight();
   document.body.classList.add('room-open');
@@ -3344,8 +3373,17 @@ function syncRoomControls() {
   const others = (client.members || []).filter((m) => m.peerId !== client.self?.peerId && m.role !== 'host');
   const hasOpen = others.some((m) => !m.muted);
   const hasMuted = others.some((m) => m.muted);
-  if (muteAll) muteAll.hidden = !manager || !hasOpen;
-  if (unmuteAll) unmuteAll.hidden = !manager || !hasMuted;
+  // الأزرار ظاهرة دايمًا للمضيف و المضيف الشريك، و بتتعطّل بس لما مفيش حد تنفع معاه
+  if (muteAll) {
+    muteAll.hidden = !manager;
+    muteAll.disabled = !hasOpen;
+    muteAll.title = hasOpen ? 'كتم ميكروفون كل المتحدثين' : 'لا يوجد متحدث آخر مفتوح الآن';
+  }
+  if (unmuteAll) {
+    unmuteAll.hidden = !manager;
+    unmuteAll.disabled = !hasMuted;
+    unmuteAll.title = hasMuted ? 'فك الكتم عن كل المكتومين' : 'لا يوجد مكتوم الآن';
+  }
   updateMicButton();
   renderMicBar(manager);
 }
@@ -3604,6 +3642,7 @@ async function leaveRoom(silent) {
   }
   state.speaking = {};
   toggleReactBar(false);
+  setViewHash(state.view || 'rooms');
   $('#room').hidden = true;
   hideRoomMini();
   if (!silent) loadRooms();
@@ -4228,7 +4267,8 @@ function payloadFromUrl() {
 async function applySharedPayload() {
   const payload = (await takeSharedPayload()) || payloadFromUrl();
   if (!payload) return false;
-  if (location.search) history.replaceState(null, '', location.pathname);
+  // بنشيل بارامترات المشاركة بس، و نسيب الـhash بتاع الصفحة زي ما هو
+  if (location.search) history.replaceState(null, '', `${location.pathname}${location.hash}`);
   const text = sharedComposerText(payload);
   if (!text) return false;
   state.shared = text;
@@ -4432,6 +4472,30 @@ function routeFromPath() {
   return match ? { id: match[1] } : null;
 }
 
+/** يرجّع المستخدم لنفس الصفحة اللي كان فيها قبل الريفريش. */
+function restoreFromHash() {
+  const hash = location.hash.replace(/^#/, '');
+  if (!hash) return;
+  if (hash.startsWith('room/')) {
+    const code = hash.slice(5).toUpperCase();
+    if (/^[A-Z0-9]{4,12}$/.test(code)) {
+      switchView('rooms');
+      openRoom(code);
+    }
+    return;
+  }
+  const view = Object.keys(VIEW_HASH).find((name) => VIEW_HASH[name] === hash);
+  if (view && view !== 'timeline') switchView(view);
+}
+
+window.addEventListener('hashchange', () => {
+  if (!state.me) return;
+  const hash = location.hash.replace(/^#/, '');
+  if (hash.startsWith('room/')) return;   // الغرفة بتتفتح من boot أو من القايمة
+  const view = Object.keys(VIEW_HASH).find((name) => VIEW_HASH[name] === hash);
+  if (view && view !== state.view) switchView(view);
+});
+
 async function openThreadByCode(code) {
   try {
     const data = await api(`/api/posts/by-code/${code}`);
@@ -4445,11 +4509,14 @@ async function boot() {
   try {
     const data = await api('/api/me');
     state.me = data.user;
+    suppressHash = true;
     showApp();
     applySharedPayload();
     const threadId = routeFromPath();
     if (threadId?.id) openThread(threadId.id);
     else if (threadId?.code) openThreadByCode(threadId.code);
+    else restoreFromHash();
+    suppressHash = false;
   } catch {
     showLogin();
   }
