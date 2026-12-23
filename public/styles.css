@@ -741,7 +741,7 @@ textarea { resize: vertical; }
 }
 .boot-screen[hidden] { display: none; }
 .boot-logo { width: 76px; height: 76px; border-radius: 20px; display: block; margin-bottom: .4rem; }
-.boot-tagline { margin: .1rem 0 .2rem; font-size: .95rem; font-weight: 600; color: var(--muted); letter-spacing: .01em; }
+.boot-tagline { margin: .25rem 0 .35rem; font-size: 1.05rem; font-weight: 700; color: var(--brand-dark); letter-spacing: .01em; }
 .boot-line { width: 60%; max-width: 260px; }
 
 /* هيكل عظمي لحد ما التايملاين يوصل */
