@@ -76,6 +76,7 @@ export async function getNadwaSettings(env) {
     topic: s.topic || '',
     guest: s.guest || '',
     startDate: s.start_date || '',
+    override: s.override === 'open' || s.override === 'closed' ? s.override : '',
   };
 }
 
@@ -175,6 +176,12 @@ export async function nadwaSettingsUpdate(request, env) {
   if (body.guest !== undefined) {
     fields.push('guest = ?');
     values.push(cleanText(body.guest, 60));
+  }
+  if (body.override !== undefined) {
+    const ov = String(body.override || '');
+    if (!['', 'open', 'closed'].includes(ov)) throw new HttpError(400, 'bad_override', 'قيمة غير صالحة.');
+    fields.push('override = ?');
+    values.push(ov);
   }
   if (body.startDate !== undefined) {
     const sd = String(body.startDate || '').trim();
@@ -320,13 +327,44 @@ export function nadwaCardPath(dateKey) {
   return `/api/nadwa/card?d=${encodeURIComponent(dateKey || 'default')}`;
 }
 
+// الوقت بصيغة القارئ: 7 مساءً / 9 صباحًا (أرقام لاتينية)
+export function nadwaTimeText(startMinute) {
+  const total = Number.isFinite(startMinute) ? startMinute : 1140;
+  const hour24 = Math.floor(total / 60) % 24;
+  const minute = total % 60;
+  const period = hour24 < 12 ? 'صباحًا' : 'مساءً';
+  const hour12 = hour24 % 12 === 0 ? 12 : hour24 % 12;
+  return minute ? `${hour12}:${String(minute).padStart(2, '0')} ${period}` : `${hour12} ${period}`;
+}
+
 export function nadwaShareText(settings, next) {
   const start = next ? cairoParts(next.startsAt) : null;
   const dayName = WEEKDAY_NAMES[settings.weekday] || 'الخميس';
-  const time = start ? `${String(start.hour).padStart(2, '0')}:${String(start.minute).padStart(2, '0')}` : '19:00';
+  const time = nadwaTimeText(settings.startMinute);
   const topic = settings.topic ? `«${settings.topic}»` : '';
   return {
     title: topic ? `${settings.title}: ${topic}` : settings.title,
     description: `${topic ? `${topic} — ` : ''}${dayName} ${time} بتوقيت القاهرة${settings.guest ? `، ضيف الأسبوع: ${settings.guest}` : ''}. ${settings.description}.`,
   };
+}
+
+// حالة الغرفة: قبل الميعاد، جوه الميعاد، بعد الميعاد (مع إمكانية فتح/قفل يدوي للأدمن)
+const OPEN_BEFORE_MS = 15 * 60 * 1000;   // الغرفة تفتح قبل الميعاد بـ15 دقيقة
+const CLOSE_AFTER_MS = 30 * 60 * 1000;   // و تقفل بعد نهاية الميعاد بنص ساعة (الميعاد نفسه 90 دقيقة)
+
+export function nadwaState(settings, next, nowMs = now()) {
+  if (!settings.enabled) return { phase: 'off', openAt: null, closeAt: null, forced: false };
+  if (!next) return { phase: 'off', openAt: null, closeAt: null, forced: false };
+  const openAt = next.startsAt - OPEN_BEFORE_MS;
+  const closeAt = next.endsAt + CLOSE_AFTER_MS;
+  let phase = nowMs < openAt ? 'before' : nowMs < closeAt ? 'live' : 'after';
+  // «بعد الندوة»: آخر ندوة خلصت خلال 24 ساعة (الجدول أسبوعي، فالسابقة = الجاية ناقص أسبوع)
+  if (phase === 'before') {
+    const prevEnd = next.startsAt - 7 * 86400000 + (next.endsAt - next.startsAt);
+    if (nowMs - prevEnd >= 0 && nowMs - prevEnd < 86400000) phase = 'after';
+  }
+  let forced = false;
+  if (settings.override === 'open') { phase = 'live'; forced = true; }
+  if (settings.override === 'closed') { phase = 'closed'; forced = true; }
+  return { phase, openAt, closeAt, forced };
 }

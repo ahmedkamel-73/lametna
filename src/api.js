@@ -2953,10 +2953,11 @@ async function roomStat(request, env) {
   const platform = ['ios', 'android', 'desktop'].includes(body.platform) ? body.platform : 'other';
   const peers = Math.max(0, Math.min(50, Number(body.peers) || 0));
   const reconnects = Math.max(0, Math.min(50, Number(body.reconnects) || 0));
+  const mode = body.mode === 'sfu' ? 'sfu' : body.mode === 'mesh' ? 'mesh' : '';
   await env.DB.prepare(
-    'INSERT INTO room_conn_stats (id, outcome, peers, platform, reconnects, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+    'INSERT INTO room_conn_stats (id, outcome, peers, platform, reconnects, mode, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
   )
-    .bind(newId(), outcome, peers, platform, reconnects, now())
+    .bind(newId(), outcome, peers, platform, reconnects, mode, now())
     .run();
   return json({ ok: true });
 }

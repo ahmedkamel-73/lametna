@@ -750,6 +750,7 @@ textarea { resize: vertical; }
 }
 .boot-screen[hidden] { display: none; }
 .boot-logo { width: 76px; height: 76px; border-radius: 20px; display: block; margin-bottom: .4rem; }
+.room-usage { font-size: .72rem; color: var(--muted); margin-inline-start: auto; font-variant-numeric: tabular-nums; }
 .boot-tagline { margin: .25rem 0 .35rem; font-size: 1.05rem; font-weight: 700; color: var(--brand-dark); letter-spacing: .01em; }
 .boot-line { width: 60%; max-width: 260px; }
 

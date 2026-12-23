@@ -3,7 +3,7 @@ import { handleApi } from './api.js';
 import { readSession, tokenFrom } from './auth.js';
 import { json, fail } from './util.js';
 import { RoomDO } from './room.js';
-import { getNadwaSettings, nextOccurrence, nadwaCardPath, nadwaShareText } from './nadwa.js';
+import { getNadwaSettings, nextOccurrence, nadwaCardPath, nadwaShareText, nadwaTimeText, nadwaState, WEEKDAY_NAMES } from './nadwa.js';
 
 export { RoomDO };
 
@@ -299,9 +299,19 @@ async function renderNadwaPage(request, env) {
         year: 'numeric',
       }).format(new Date(next.startsAt))
     : '';
-  const timeText = next
-    ? new Intl.DateTimeFormat('ar-EG-u-nu-latn', { timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit', hour12: false, numberingSystem: 'latn' }).format(new Date(next.startsAt))
-    : '';
+  const timeText = next ? nadwaTimeText(settings.startMinute) : '';
+  const state = nadwaState(settings, next);
+  const phase = state.phase;
+  const dayName = WEEKDAY_NAMES[settings.weekday] || 'الخميس';
+  const closedLabel = `تفتح ${dayName} ${timeText}`;
+  const phaseNote =
+    phase === 'live'
+      ? 'الغرفة مفتوحة الآن.'
+      : phase === 'closed'
+        ? 'الغرفة مغلقة الآن. تعود في الميعاد.'
+        : phase === 'after'
+          ? 'انتهت الندوة. هذه هي الندوة القادمة.'
+          : 'الغرفة تفتح قبل الميعاد بـ15 دقيقة.';
 
   const html = `<!doctype html>
 <html lang="ar" dir="rtl">
@@ -340,6 +350,8 @@ async function renderNadwaPage(request, env) {
     .when { display:flex; gap:.6rem; flex-wrap:wrap; margin:0 0 1.1rem; }
     .chip { background:#fff7e8; border:1px solid var(--line); color:var(--ink); border-radius:999px; padding:.35rem .8rem; font-size:.9rem; }
     .guest { font-size:.95rem; color:var(--ink); margin:0 0 1rem; }
+    .note { margin:0 0 .5rem; color:var(--muted); font-size:.92rem; }
+    .countdown { margin:0 0 1rem; font-weight:700; color:var(--brand-dark); font-variant-numeric:tabular-nums; }
     .row { display:flex; gap:.6rem; flex-wrap:wrap; }
     .btn { flex:1 1 auto; text-align:center; text-decoration:none; border-radius:14px; padding:.8rem 1rem; font-weight:700; font-size:1rem; border:1px solid transparent; cursor:pointer; }
     .btn.primary { background:var(--brand); color:#231400; }
@@ -358,26 +370,19 @@ async function renderNadwaPage(request, env) {
       ${dateText ? `<span class="chip">${escapeHtml(dateText)}</span>` : ''}
       ${timeText ? `<span class="chip">${escapeHtml(timeText)} بتوقيت القاهرة</span>` : ''}
     </div>
+    <p class="note">${escapeHtml(phaseNote)}</p>
+    ${phase === 'before' && next ? `<p class="countdown" id="countdown" data-at="${next.startsAt}">—</p>` : ''}
     ${settings.guest ? `<p class="guest">ضيف الأسبوع: ${escapeHtml(settings.guest)}</p>` : ''}
     <div class="row">
-      <a class="btn primary" href="/?nadwa=1">ادخل الندوة</a>
+      ${phase === 'live'
+        ? '<a class="btn primary" href="/?nadwa=1">ادخل الندوة</a>'
+        : `<button class="btn primary" type="button" disabled>${escapeHtml(closedLabel)}</button>`}
       <a class="btn ghost" id="share-fb" href="https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(url)}" target="_blank" rel="noopener">شارك على فيسبوك</a>
       <button class="btn ghost" id="copy-link" type="button">نسخ الرابط</button>
     </div>
     <p class="foot">ندوة أسبوعية على <a href="/">لمتنا - مساحتك الحرة</a></p>
   </main>
-  <script>
-    document.getElementById('copy-link').addEventListener('click', async function () {
-      var btn = this;
-      try {
-        await navigator.clipboard.writeText(${JSON.stringify(url)});
-        btn.textContent = 'تم نسخ الرابط';
-      } catch (e) {
-        btn.textContent = 'انسخ الرابط من شريط العنوان';
-      }
-      setTimeout(function () { btn.textContent = 'نسخ الرابط'; }, 2500);
-    });
-  </script>
+  <script src="/nadwa-page.js"></script>
 </body>
 </html>`;
 

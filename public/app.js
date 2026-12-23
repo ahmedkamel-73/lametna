@@ -4439,6 +4439,21 @@ function openRoom(code) {
 
   const client = new RoomClient(code.toUpperCase());
   state.room = client;
+  // استهلاك النت في الغرفة: عرض صغير في الركن، يتحدّث كل 5 ثوانٍ
+  if (state.usageTimer) clearInterval(state.usageTimer);
+  const usageEl = $('#room-usage');
+  if (usageEl) usageEl.hidden = true;
+  state.usageTimer = setInterval(async () => {
+    try {
+      const { total } = await client.usage();
+      const el = $('#room-usage');
+      if (!el) return;
+      el.hidden = false;
+      el.textContent = `${(total / 1048576).toFixed(1)} ميجا`;
+    } catch {
+      /* تجاهل */
+    }
+  }, 5000);
   // على بيئة الفحص بس: مرجع للتشخيص من الكونسول. ما بيشتغلش على الإنتاج.
   if (location.hostname.includes('staging')) window.__room = client;
 

@@ -28,7 +28,25 @@ function platformName() {
   return 'desktop';
 }
 
-export class RoomClient extends EventTarget {
+export 
+// تقليل استهلاك النت: Opus أحادي 24 كيلوبت/ثانية + كتم الصمت (DTX)
+const OPUS_PARAMS = 'maxaveragebitrate=24000;stereo=0;sprop-stereo=0;usedtx=1';
+function tuneOpus(sdp) {
+  if (!sdp) return sdp;
+  const m = /a=rtpmap:(\d+) opus\/48000\/(\d)/i.exec(sdp);
+  if (!m) return sdp;
+  const pt = m[1];
+  const re = new RegExp('a=fmtp:' + pt + ' ([^\\r\\n]*)');
+  if (re.test(sdp)) {
+    return sdp.replace(re, (full, params) => {
+      const cleaned = params.replace(/;?(maxaveragebitrate|stereo|sprop-stereo|usedtx)=\d+/g, '');
+      return 'a=fmtp:' + pt + ' ' + cleaned + ';' + OPUS_PARAMS;
+    });
+  }
+  return sdp.replace('a=rtpmap:' + pt + ' opus/48000/2', 'a=rtpmap:' + pt + ' opus/48000/2\r\na=fmtp:' + pt + ' ' + OPUS_PARAMS);
+}
+
+class RoomClient extends EventTarget {
   constructor(code) {
     super();
     this.code = code;
@@ -224,6 +242,7 @@ export class RoomClient extends EventTarget {
           peers: this.peers.size,
           platform: platformName(),
           reconnects: this.reconnects,
+          mode: (this.sfu && this.sfu.mode) || 'mesh',
         }),
       }).catch(() => {});
     } catch {
@@ -448,6 +467,7 @@ export class RoomClient extends EventTarget {
         }
       }
       const offer = await pc.createOffer();
+      offer.sdp = tuneOpus(offer.sdp);
       await pc.setLocalDescription(offer);
       await this.waitIce(pc);
       const mid = pc.getTransceivers()[0]?.mid || '0';
@@ -672,10 +692,33 @@ export class RoomClient extends EventTarget {
     }
   }
 
+  // إجمالي البايتات المرسلة و المستقبلة (للعرض في واجهة الغرفة)
+  async usage() {
+    const pcs = [];
+    if (this.sfu && this.sfu.pubPc) pcs.push(this.sfu.pubPc);
+    for (const entry of this.peers.values()) if (entry && entry.pc) pcs.push(entry.pc);
+    if (this.sfu && this.sfu.subs) for (const entry of this.sfu.subs.values()) if (entry && entry.pc) pcs.push(entry.pc);
+    let sent = 0;
+    let recv = 0;
+    for (const pc of pcs) {
+      try {
+        const stats = await pc.getStats();
+        stats.forEach((r) => {
+          if (r.type === 'outbound-rtp' && r.kind === 'audio') sent += r.bytesSent || 0;
+          if (r.type === 'inbound-rtp' && r.kind === 'audio') recv += r.bytesReceived || 0;
+        });
+      } catch {
+        /* اتصال مقفول */
+      }
+    }
+    return { sent, recv, total: sent + recv };
+  }
+
   async createOffer(peerId) {
     const { pc } = this.peerFor(peerId);
     try {
       const offer = await pc.createOffer({ offerToReceiveAudio: true });
+      offer.sdp = tuneOpus(offer.sdp);
       await pc.setLocalDescription(offer);
       this.send({ t: 'signal', to: peerId, data: { sdp: pc.localDescription } });
     } catch (error) {
