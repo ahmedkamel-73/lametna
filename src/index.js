@@ -171,7 +171,7 @@ function repliesHtml(post) {
         <div class="replies-head">${counter}</div>
         ${list}
         ${more}
-        <form class="reply-box" data-post="${post.short_code || ''}">
+        <form class="reply-box" data-post="${post.short_code || ''}" data-post-id="${post.id}">
           <textarea rows="2" maxlength="1000" placeholder="اكتب ردك…" aria-label="اكتب ردك"></textarea>
           <button type="submit">أرسل الرد</button>
         </form>
@@ -277,26 +277,16 @@ function readerShell({ origin, url, title, ogTitle, description, image, heading,
   <div class="wrap">
     <div class="top">
       <a class="brand" href="${origin}/">لمتنا</a>
-      <a class="join" href="${origin}/">دخول</a>
+      <a class="join" id="reader-join" href="${origin}/">دخول</a>
     </div>
     <h1>${escapeHtml(heading)}</h1>
     ${sub ? `<p class="sub">${escapeHtml(sub)}</p>` : ''}
 
     ${body}
-    <div class="cta">${escapeHtml(cta)}<br><a href="${origin}/">إنشاء حساب</a></div>
+    <div class="cta" id="reader-cta">${escapeHtml(cta)}<br><a href="${origin}/">إنشاء حساب</a></div>
     <footer>لمتنا - مساحتك الحرة · <a href="${origin}/about.html">من نحن</a> · <a href="${origin}/rules.html">القواعد</a> · <a href="${origin}/privacy.html">الخصوصية</a></footer>
   </div>
-  <script>
-    // الزائر يكتب رده، وعند الإرسال يُحفظ ما كتبه ويُوجَّه إلى التسجيل — الكلام لا يضيع
-    document.querySelectorAll('.reply-box').forEach(function (form) {
-      form.addEventListener('submit', function (event) {
-        event.preventDefault();
-        var box = form.querySelector('textarea');
-        try { localStorage.setItem('lametna_pending_reply', box.value); } catch (e) {}
-        location.href = '/?reply=1';
-      });
-    });
-  </script>
+  <script src="/reader.js?v=1" defer></script>
 </body>
 </html>`;
 }

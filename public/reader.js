@@ -1,0 +1,85 @@
+/* صفحة القراءة: تفعيل الرد و تغيير الهيدر لو المستخدم مسجل دخول.
+   الملف خارجي لأن سياسة CSP تمنع السكربتات المضمنة. */
+(function () {
+  var signedIn = false;
+
+  function replyItem(name, text) {
+    var li = document.createElement('li');
+    li.className = 'reply';
+    var head = document.createElement('div');
+    head.className = 'reply-head';
+    var n = document.createElement('span');
+    n.className = 'reply-name';
+    n.textContent = name || 'أنت';
+    var when = document.createElement('span');
+    when.className = 'reply-time';
+    when.textContent = 'الآن';
+    head.appendChild(n);
+    head.appendChild(when);
+    var body = document.createElement('div');
+    body.className = 'reply-text';
+    body.textContent = text;
+    li.appendChild(head);
+    li.appendChild(body);
+    return li;
+  }
+
+  document.querySelectorAll('.reply-box').forEach(function (form) {
+    form.addEventListener('submit', function (event) {
+      event.preventDefault();
+      var box = form.querySelector('textarea');
+      var text = (box.value || '').trim();
+      if (!text) return;
+      if (!signedIn) {
+        try { localStorage.setItem('lametna_pending_reply', box.value); } catch (e) {}
+        location.href = '/?reply=1';
+        return;
+      }
+      var button = form.querySelector('button');
+      button.disabled = true;
+      button.textContent = 'جارٍ الإرسال…';
+      fetch('/api/posts/' + form.dataset.postId + '/replies', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ text: text }),
+      })
+        .then(function (r) { return r.ok ? r.json() : Promise.reject(r); })
+        .then(function (data) {
+          var list = form.parentNode.querySelector('.reply-list');
+          if (!list) {
+            list = document.createElement('ul');
+            list.className = 'reply-list';
+            form.parentNode.insertBefore(list, form);
+          }
+          var name = data && data.reply && data.reply.author ? data.reply.author.name : '';
+          list.appendChild(replyItem(name, text));
+          box.value = '';
+        })
+        .catch(function () {
+          box.setAttribute('aria-invalid', 'true');
+          button.textContent = 'تعذّر الإرسال، حاول مرة أخرى';
+        })
+        .then(function () {
+          button.disabled = false;
+          if (button.textContent === 'جارٍ الإرسال…') button.textContent = 'أرسل الرد';
+        });
+    });
+  });
+
+  // المستخدم المسجل: اسمه في الهيدر، و الدعوة للتسجيل تختفي
+  fetch('/api/me', { credentials: 'include' })
+    .then(function (r) { return r.ok ? r.json() : null; })
+    .then(function (data) {
+      if (!data || !data.user) return;
+      signedIn = true;
+      var join = document.getElementById('reader-join');
+      if (join) {
+        join.textContent = data.user.name || data.user.username || 'ملفي';
+        join.href = '/#profile';
+      }
+      var cta = document.getElementById('reader-cta');
+      if (cta) cta.style.display = 'none';
+    })
+    .catch(function () {});
+})();
