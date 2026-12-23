@@ -1,5 +1,5 @@
 // Service Worker: الشبكة أولًا للواجهة (لتصل التحديثات فورًا)، و كاش احتياطي عند انقطاع الشبكة.
-const CACHE = 'lametna-v2-67';
+const CACHE = 'lametna-v2-68';
 const SHARE_CACHE = 'lametna-share';
 const SHELL = ['/', '/index.html', '/styles.css', '/app.js', '/room-client.js', '/manifest.json'];
 

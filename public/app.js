@@ -4305,6 +4305,7 @@ async function loadDm() {
 
 async function openDm(thread) {
   dmState.thread = thread;
+  dmState.pending = [];
   dmState.other = thread.other;
   $('#dm-list-wrap').hidden = true;
   $('#dm-conversation').hidden = false;
@@ -4321,8 +4322,9 @@ async function openDm(thread) {
   $('#dm-input').focus();
   clearInterval(dmState.timer);
   dmState.timer = setInterval(() => {
+    if (document.visibilityState !== 'visible') return;
     if (state.view === 'messages' && dmState.thread) loadDmMessages(true);
-  }, 6000);
+  }, 3000);
 }
 
 function closeDm() {
@@ -4332,6 +4334,50 @@ function closeDm() {
   $('#dm-conversation').hidden = true;
   $('#dm-list-wrap').hidden = false;
   loadDm();
+}
+
+/** علامة الحالة: ساعة و الرسالة بتتبعت، علامة أُرسلت، علامتين قُرئت، و تعذّر مع إعادة محاولة. */
+function dmStatusNode(message) {
+  if (!message.mine) return null;
+  const state = message.status || (message.read ? 'read' : 'sent');
+  if (state === 'sending') {
+    return el('span', { class: 'dm-status sending', title: 'جارٍ الإرسال', text: '🕓' });
+  }
+  if (state === 'failed') {
+    const retry = el('button', { class: 'dm-status failed', type: 'button', title: 'تعذّر الإرسال، اضغط لإعادة المحاولة', text: '⚠' });
+    retry.addEventListener('click', (event) => {
+      event.stopPropagation();
+      retryDmMessage(message);
+    });
+    return retry;
+  }
+  return el('span', {
+    class: `dm-status ${state}`,
+    title: state === 'read' ? 'قُرئت' : 'أُرسلت',
+    text: state === 'read' ? '✓✓' : '✓',
+  });
+}
+
+function dmBubble(message) {
+  const bubble = el('div', { class: `dm-bubble${message.mine ? ' mine' : ''}${message.status === 'failed' ? ' failed' : ''}` });
+  bubble.append(el('span', { class: 'dm-text', text: message.body }));
+  const meta = el('span', { class: 'dm-meta' });
+  meta.append(el('span', { class: 'dm-time', text: timeAgo(message.created_at) }));
+  const status = dmStatusNode(message);
+  if (status) meta.append(status);
+  bubble.append(meta);
+  return bubble;
+}
+
+function renderDmMessages() {
+  const box = $('#dm-messages');
+  if (!box) return;
+  const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+  const all = [...(dmState.thread?.messages || []), ...(dmState.pending || [])];
+  box.replaceChildren();
+  if (!all.length) box.append(el('p', { class: 'hint', text: 'لا توجد رسائل. ابدأ أنت.' }));
+  for (const message of all) box.append(dmBubble(message));
+  if (atBottom) box.scrollTop = box.scrollHeight;
 }
 
 async function loadDmMessages(silent = false) {
@@ -4344,21 +4390,49 @@ async function loadDmMessages(silent = false) {
     return;
   }
   if (dmState.other && data.other) dmState.other = data.other;
-  const box = $('#dm-messages');
-  const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
-  const last = dmState.thread.messages?.at(-1)?.id;
-  box.replaceChildren();
-  if (!data.messages.length) box.append(el('p', { class: 'hint', text: 'لا توجد رسائل. ابدأ أنت.' }));
-  for (const message of data.messages) {
-    const bubble = el('div', { class: `dm-bubble${message.mine ? ' mine' : ''}` });
-    bubble.append(el('span', { class: 'dm-text', text: message.body }));
-    bubble.append(el('span', { class: 'dm-time', text: timeAgo(message.created_at) }));
-    box.append(bubble);
-  }
-  dmState.thread.messages = data.messages;
-  if (!silent || atBottom || last !== data.messages.at(-1)?.id) box.scrollTop = box.scrollHeight;
+  dmState.thread.messages = data.messages || [];
+  // الرسائل اللي اتبعتت و اتأكدت بتتشال من قايمة الانتظار
+  const serverIds = new Set(dmState.thread.messages.map((m) => m.id));
+  dmState.pending = (dmState.pending || []).filter((m) => m.status !== 'sent' || !serverIds.has(m.id));
+  renderDmMessages();
   await api(`/api/dm/threads/${dmState.thread.id}/read`, { method: 'POST' }).catch(() => {});
   refreshUnread();
+}
+
+/** إرسال فوري: الرسالة تظهر في نفس اللحظة، و الحالة بتتحدّث بعد رد السيرفر. */
+async function sendDmBody(body) {
+  const thread = dmState.thread;
+  if (!thread || !body) return;
+  dmState.pending = dmState.pending || [];
+  const temp = {
+    id: `tmp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    body,
+    created_at: Date.now(),
+    mine: true,
+    status: 'sending',
+  };
+  dmState.pending.push(temp);
+  renderDmMessages();
+  const box = $('#dm-messages');
+  if (box) box.scrollTop = box.scrollHeight;
+  try {
+    const data = await api(`/api/dm/threads/${thread.id}/messages`, { method: 'POST', body: { body } });
+    temp.status = 'sent';
+    temp.id = data.message?.id || temp.id;
+    temp.created_at = data.message?.created_at || temp.created_at;
+    dmState.thread.messages = [...(dmState.thread.messages || []), { ...data.message, status: 'sent' }];
+    dmState.pending = dmState.pending.filter((m) => m !== temp);
+    renderDmMessages();
+  } catch (error) {
+    temp.status = 'failed';
+    renderDmMessages();
+    toast(error.message, true);
+  }
+}
+
+function retryDmMessage(message) {
+  dmState.pending = (dmState.pending || []).filter((m) => m !== message);
+  sendDmBody(message.body);
 }
 
 $('#dm-form').addEventListener('submit', async (event) => {
@@ -4367,13 +4441,7 @@ $('#dm-form').addEventListener('submit', async (event) => {
   const body = input.value.trim();
   if (!body || !dmState.thread) return;
   input.value = '';
-  try {
-    await api(`/api/dm/threads/${dmState.thread.id}/messages`, { method: 'POST', body: { body } });
-    await loadDmMessages(true);
-  } catch (error) {
-    toast(error.message, true);
-    input.value = body;
-  }
+  await sendDmBody(body);
 });
 
 $('#dm-back').addEventListener('click', closeDm);

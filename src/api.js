@@ -3043,13 +3043,16 @@ async function dmThreadFor(env, threadId, userId) {
   return row;
 }
 
-function shapeDmMessage(row, viewerId) {
+function shapeDmMessage(row, viewerId, otherReadAt = 0) {
+  const mine = row.from_id === viewerId;
   return {
     id: row.id,
     body: row.body,
     created_at: row.created_at,
-    mine: row.from_id === viewerId,
+    mine,
     from_id: row.from_id,
+    // رسالتي بتبقى «قُرئت» لما الطرف التاني يقرأ المحادثة لحد بعد وقتها
+    read: mine ? row.created_at <= otherReadAt : false,
   };
 }
 
@@ -3150,6 +3153,7 @@ async function getDmMessages(request, env, threadId) {
     .bind(thread.id)
     .all();
   const otherId = thread.user_a === user.id ? thread.user_b : thread.user_a;
+  const otherReadAt = Number(thread.user_a === user.id ? thread.b_read_at : thread.a_read_at) || 0;
   const other = await env.DB.prepare(
     `SELECT id, display_name, handle, ((users.is_owner = 1 OR users.verified = 1 OR EXISTS(SELECT 1 FROM verifications v WHERE v.user_id = users.id AND v.status = 'active' AND v.period_end > (strftime('%s','now') * 1000)))) AS verified,
             (SELECT count(*) FROM avatars a WHERE a.user_id = users.id) AS has_avatar,
@@ -3169,7 +3173,8 @@ async function getDmMessages(request, env, threadId) {
           avatar: other.avatar_url || null,
         }
       : null,
-    messages: (results || []).map((row) => shapeDmMessage(row, user.id)),
+    other_read_at: otherReadAt,
+    messages: (results || []).map((row) => shapeDmMessage(row, user.id, otherReadAt)),
   });
 }
 
@@ -3197,7 +3202,7 @@ async function sendDmMessage(request, env, threadId) {
     .bind(user.id, ts, thread.id)
     .run();
   await notify(env, { userId: otherId, actorId: user.id, kind: 'dm', threadId: thread.id, preview: text });
-  return json({ message: { id, body: text, created_at: ts, mine: true, from_id: user.id } }, 201);
+  return json({ message: { id, body: text, created_at: ts, mine: true, from_id: user.id, read: false } }, 201);
 }
 
 async function markDmRead(request, env, threadId) {
