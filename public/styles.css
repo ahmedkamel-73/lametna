@@ -1,3 +1,4 @@
+html, body { overflow-x: clip; }
 /* أي عنصر عليه hidden لا يظهر حتى لو كان له display من صنف */
 [hidden] { display: none !important; }
 
@@ -1449,7 +1450,7 @@ body:not(.view-timeline) #app { padding-bottom: calc(64px + env(safe-area-inset-
 .confirm-actions .btn { flex: 1 1 0; }
 
 /* ===== سطح المكتب: شريط تنقل جانبي و محتوى أوسع ===== */
-@media (min-width: 1024px) {
+@media (min-width: 1024px) and (hover: hover) and (pointer: fine) {
   .bottom-nav {
     inset-block: 0;
     inset-inline-start: 0;

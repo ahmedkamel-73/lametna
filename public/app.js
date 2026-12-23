@@ -291,7 +291,7 @@ $('#login-form').addEventListener('submit', async (event) => {
 /* ---------------- التنقل ---------------- */
 
 // كل صفحة ليها عنوان في الـhash، عشان الريفريش يفضل في نفس المكان
-const VIEW_HASH = { timeline: '', rooms: 'rooms', messages: 'messages', profile: 'me', admin: 'admin', notifications: 'notifications', search: 'search', user: 'user' };
+const VIEW_HASH = { timeline: '', news: 'news', rooms: 'rooms', messages: 'messages', profile: 'me', admin: 'admin', notifications: 'notifications', search: 'search', user: 'user' };
 
 // أثناء الإقلاع بنقرأ العنوان الموجود بدل ما نكتبه، عشان ما نمسحش صفحة المستخدم
 let suppressHash = false;
@@ -3277,6 +3277,11 @@ const NEWS_STATE = { category: 'top', categories: [], loading: false };
 async function loadNews(force = false) {
   const list = $('#news-list');
   const cats = $('#news-cats');
+  // الشرائح لازم تبدأ من أولها مش من نص شريحة
+  if (cats) {
+    cats.scrollLeft = 0;
+    cats.scrollInlineStart = 0;
+  }
   if (!list) return;
   if (NEWS_STATE.loading && !force) return;
   NEWS_STATE.loading = true;
