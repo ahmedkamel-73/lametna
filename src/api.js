@@ -26,7 +26,7 @@ import {
   clearCookie,
 } from './auth.js';
 
-const POST_MAX = 280;
+const POST_MAX = 1000;            // أقصى طول منشور
 // D1 بحد 2,000,000 بايت للصف، و base64 بياخد 1.37 من حجم الصورة تقريباً.
 // فالسقف على طول النص المخزّن نفسه، مش على حجم الصورة بس.
 const POST_IMAGE_MAX_B64 = 1600000;      // ≈ 1.2 ميجا صورة بعد الترميز
@@ -3232,7 +3232,7 @@ async function adminUsers(request, env, url) {
 async function adminBadgeLog(request, env) {
   await requireAdmin(request, env);
   const { results } = await env.DB.prepare(
-    `SELECT b.id, b.old_badge, b.new_badge, b.created_at,
+    `SELECT b.id, b.target_id, b.old_badge, b.new_badge, b.created_at,
             a.display_name AS actor_name, t.display_name AS target_name
      FROM badge_audit b
      JOIN users a ON a.id = b.actor_id

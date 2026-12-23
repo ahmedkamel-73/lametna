@@ -13,7 +13,7 @@
   <link rel="apple-touch-icon" href="/icons/icon-192.png">
   <style>html{background:#fef7ec}html[data-theme="dark"]{background:#141210}</style>
   <script src="/theme.js?v=3.28"></script>
-  <link rel="stylesheet" href="/styles.css?v=3.66">
+  <link rel="stylesheet" href="/styles.css?v=3.67">
 </head>
 <body>
   <div id="push-ask" class="push-ask" hidden>
@@ -125,7 +125,7 @@
           <div class="composer-head">
             <span id="composer-avatar" class="avatar small"></span>
             <div class="composer-fields" id="composer-fields">
-              <textarea class="composer-input" maxlength="280" rows="2" placeholder="ما الذي يحدث؟" dir="auto"></textarea>
+              <textarea class="composer-input" maxlength="1000" rows="2" placeholder="ما الذي يحدث؟" dir="auto"></textarea>
             </div>
           </div>
           <div class="composer-foot">
@@ -134,7 +134,7 @@
               <button id="composer-video" class="btn ghost small" type="button" title="فيديو حتى 60 ثانية">فيديو</button>
               <button id="composer-audio" class="btn ghost small" type="button" title="تسجيل صوتي حتى 3 دقائق">تسجيل صوتي</button>
               <button id="thread-add" class="btn ghost small" type="button" title="أضف منشور للتسلسل">+ سلسلة</button>
-              <span id="composer-count" class="counter" dir="ltr">0 / 280</span>
+              <span id="composer-count" class="counter" dir="ltr" hidden></span>
             </div>
             <button id="post-submit" class="btn primary" type="button">نشر</button>
           </div>
@@ -630,9 +630,9 @@
   <div id="edit-sheet" class="sheet" hidden>
     <div class="sheet-card">
       <h3>تعديل المنشور</h3>
-      <textarea id="edit-text" class="composer-input" maxlength="280" rows="4" dir="auto" placeholder="نص المنشور"></textarea>
+      <textarea id="edit-text" class="composer-input" maxlength="1000" rows="4" dir="auto" placeholder="نص المنشور"></textarea>
       <div class="edit-foot">
-        <span id="edit-count" class="counter" dir="ltr">0 / 280</span>
+        <span id="edit-count" class="counter" dir="ltr" hidden></span>
       </div>
       <p id="edit-error" class="hint bad" hidden></p>
       <button id="edit-save" class="btn primary wide" type="button">حفظ التعديل</button>
@@ -686,6 +686,6 @@
       <button id="user-card-close" class="btn ghost" type="button">إغلاق</button>
     </div>
   </div>
-  <script type="module" src="/app.js?v=5.0"></script>
+  <script type="module" src="/app.js?v=5.2"></script>
 </body>
 </html>

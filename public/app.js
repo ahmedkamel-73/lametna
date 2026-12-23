@@ -565,10 +565,35 @@ $('#composer-photo-file').addEventListener('change', async (event) => {
   }
 });
 
+const POST_LIMIT = 1000;
+const REPLY_LIMIT = 500;
+
+// العداد يظهر في آخر 100 حرف فقط، و يتلوّن بلون تحذيري.
+function paintCounter(node, used, limit) {
+  if (!node) return;
+  const remaining = limit - used;
+  if (remaining > 100) {
+    node.hidden = true;
+    node.classList.remove('warn', 'over');
+    return;
+  }
+  node.hidden = false;
+  node.textContent = `${used} / ${limit}`;
+  node.classList.toggle('warn', remaining <= 100);
+  node.classList.toggle('over', remaining < 0);
+}
+
 function updateCounter() {
   const boxes = composerBoxes();
   const used = boxes.reduce((sum, box) => sum + box.value.length, 0);
-  $('#composer-count').textContent = `${used} / ${boxes.length * 280}`;
+  const limit = boxes.length * POST_LIMIT;
+  paintCounter($('#composer-count'), used, limit);
+  const submit = $('#post-submit');
+  if (submit) {
+    const over = used > limit;
+    submit.disabled = over;
+    submit.title = over ? `النص أطول من الحد المسموح (${limit} حرفًا).` : '';
+  }
 }
 
 $('#composer-fields').addEventListener('input', updateCounter);
@@ -576,7 +601,7 @@ $('#composer-fields').addEventListener('input', updateCounter);
 $('#thread-add').addEventListener('click', () => {
   const box = el('textarea', {
     class: 'composer-input',
-    maxlength: '280',
+    maxlength: '1000',
     rows: '2',
     placeholder: 'أكمل التسلسل…',
     dir: 'auto',
@@ -595,7 +620,7 @@ function resetComposer() {
   fields.replaceChildren(
     el('textarea', {
       class: 'composer-input',
-      maxlength: '280',
+      maxlength: '1000',
       rows: '2',
       placeholder: 'ما الذي يحدث؟',
       dir: 'auto',
@@ -1937,8 +1962,16 @@ function renderReply(reply) {
 }
 
 function replyForm(post, box) {
-  const input = el('input', { type: 'text', maxlength: '500', placeholder: 'اكتب رداً', dir: 'auto' });
+  const input = el('input', { type: 'text', maxlength: String(REPLY_LIMIT), placeholder: 'اكتب رداً', dir: 'auto' });
   const button = el('button', { class: 'btn primary small', type: 'button', text: 'رد' });
+  const replyCount = el('span', { class: 'counter', dir: 'ltr', hidden: '' });
+  input.addEventListener('input', () => {
+    const used = input.value.length;
+    paintCounter(replyCount, used, REPLY_LIMIT);
+    const over = used > REPLY_LIMIT;
+    button.disabled = over;
+    button.title = over ? `النص أطول من الحد المسموح (${REPLY_LIMIT} حرفًا).` : '';
+  });
   const mic = el('button', {
     class: 'btn ghost small',
     type: 'button',
@@ -1989,6 +2022,7 @@ function replyForm(post, box) {
         clip = null;
       }
       input.value = '';
+      replyCount.hidden = true;
       chip.hidden = true;
       chip.replaceChildren();
       box.querySelector('.hint')?.remove();
@@ -2006,7 +2040,7 @@ function replyForm(post, box) {
   input.addEventListener('keydown', (event) => {
     if (event.key === 'Enter') send();
   });
-  return el('div', { class: 'reply-form' }, chip, input, mic, button);
+  return el('div', { class: 'reply-form' }, chip, input, replyCount, mic, button);
 }
 
 /* ---------------- التسجيل الصوتي (منشور و رد) ---------------- */
@@ -2482,7 +2516,13 @@ function openEditSheet(post) {
 
 function updateEditCount() {
   const box = $('#edit-text');
-  $('#edit-count').textContent = `${box.value.length} / 280`;
+  paintCounter($('#edit-count'), box.value.length, POST_LIMIT);
+  const save = $('#edit-save');
+  if (save) {
+    const over = box.value.length > POST_LIMIT;
+    save.disabled = over;
+    save.title = over ? `النص أطول من الحد المسموح (${POST_LIMIT} حرفًا).` : '';
+  }
 }
 
 function closeEditSheet() {
@@ -3612,8 +3652,17 @@ async function renderAdminUsers(body) {
         const to = entry.new_badge ? BADGE_TITLES[entry.new_badge] || entry.new_badge : 'بدون شارة';
         list.append(
           el('div', { class: 'badge-log-row' },
-            el('span', { text: `${entry.actor_name} غيّر شارة ${entry.target_name}: ${from} ← ${to}` }),
-            el('span', { class: 'hint', text: timeAgo(entry.created_at) })
+            el('span', { class: 'badge-log-text', text: `${entry.actor_name} غيّر شارة ${entry.target_name}: ${from} ← ${to}` }),
+            el('span', { class: 'hint', text: timeAgo(entry.created_at) }),
+            el('button', {
+              class: 'btn ghost small',
+              type: 'button',
+              text: 'رجّع الشارة السابقة',
+              onclick: (event) => {
+                event.currentTarget.disabled = true;
+                adminBadgeSet(entry.target_id, entry.old_badge || '');
+              },
+            })
           )
         );
       }
@@ -3625,7 +3674,7 @@ async function renderAdminUsers(body) {
 }
 
 async function adminBadgeSet(userId, badge, select) {
-  select.disabled = true;
+  if (select) select.disabled = true;
   try {
     await api(`/api/admin/users/${userId}`, { method: 'POST', body: { badge } });
     toast('تم حفظ الشارة');

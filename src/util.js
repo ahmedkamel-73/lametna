@@ -107,7 +107,7 @@ export function cleanText(value, max) {
     .trim();
   if (!text) throw new HttpError(400, 'empty_text', 'النص فارغ.');
   if (text.length > max) {
-    throw new HttpError(400, 'text_too_long', `أقصى طول ${max} حرف.`);
+    throw new HttpError(400, 'text_too_long', `النص أطول من الحد المسموح. أقصى طول ${max} حرفًا، و النص الحالي ${text.length} حرفًا.`);
   }
   return text;
 }
@@ -125,7 +125,7 @@ export function cleanTextOptional(value, max) {
     .replace(/\n{4,}/g, '\n\n\n')
     .trim();
   if (text.length > max) {
-    throw new HttpError(400, 'text_too_long', `أقصى طول ${max} حرف.`);
+    throw new HttpError(400, 'text_too_long', `النص أطول من الحد المسموح. أقصى طول ${max} حرفًا، و النص الحالي ${text.length} حرفًا.`);
   }
   return text;
 }

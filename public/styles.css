@@ -305,6 +305,9 @@ textarea { resize: vertical; }
 .composer textarea:focus { box-shadow: none; }
 .composer-foot { display: flex; justify-content: space-between; align-items: center; margin-top: .5rem; }
 .counter { color: var(--muted); font-size: .8rem; }
+.counter.warn { color: var(--brand-dark); font-weight: 600; }
+.counter.over { color: var(--danger); font-weight: 700; }
+.reply-form .counter { margin-inline-start: 4px; }
 
 .avatar {
   display: inline-grid; place-items: center;
@@ -1378,4 +1381,6 @@ body:not(.view-timeline) #app { padding-bottom: calc(64px + env(safe-area-inset-
 .official-note { margin: 4px 0 0; color: var(--badge-official); }
 .admin-subtitle { margin: 18px 0 8px; font-size: 15px; }
 .badge-log { display: grid; gap: 6px; }
-.badge-log-row { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; padding: 6px 8px; background: var(--soft); border-radius: 10px; }
+.badge-log-row { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 8px; font-size: 13px; padding: 6px 8px; background: var(--soft); border-radius: 10px; }
+
+.badge-log-text { flex: 1 1 140px; min-width: 0; }
