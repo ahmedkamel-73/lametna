@@ -290,7 +290,7 @@ function readerShell({ origin, url, title, ogTitle, imageAlt, description, image
     .reply-box textarea { font-family:inherit; font-size:1rem; line-height:1.8; padding:.6rem .7rem; border:1px solid var(--line); border-radius:12px; background:var(--card); color:var(--ink); resize:vertical; }
     .reply-box button { align-self:flex-start; min-height:44px; padding:.55rem 1.2rem; border:0; border-radius:999px; background:var(--brand); color:#241c12; font-family:inherit; font-size:.9375rem; font-weight:700; cursor:pointer; }
     footer { margin-top:2rem; color:var(--muted); font-size:.875rem; text-align:center; }
-    footer a { color:var(--muted); }
+    footer a { color:var(--muted); display:inline-flex; align-items:center; min-height:44px; padding:0 4px; }
   </style>
 </head>
 <body>

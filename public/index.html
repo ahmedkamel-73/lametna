@@ -27,7 +27,7 @@
   <link rel="apple-touch-icon" href="/icons/icon-192.png">
   <style>html{background:#fef7ec}html[data-theme="dark"]{background:#141210}</style>
   <script src="/theme.js?v=3.28"></script>
-  <link rel="stylesheet" href="/styles.css?v=3.138">
+  <link rel="stylesheet" href="/styles.css?v=3.140">
 </head>
 <body>
   <div id="push-ask" class="push-ask" hidden>
@@ -310,7 +310,7 @@
 
       <!-- الملف الشخصي -->
       <section id="view-profile" class="view" hidden>
-        <div class="pf" id="pf-self">
+        <div class="pf is-loading" id="pf-self">
           <div class="pf-cover" id="pf-cover">
             <img id="pf-cover-img" alt="غلاف الملف الشخصي" hidden>
             <button id="pf-cover-btn" class="btn ghost small pf-cover-btn" type="button">تغيير الغلاف</button>
@@ -322,6 +322,9 @@
             <button id="pf-edit" class="btn primary pf-cta" type="button">تعديل الملف الشخصي</button>
           </div>
           <div class="pf-id">
+            <!-- سكيليتون: مكان محجوز بنفس مقاسات الاسم و المعرف لحد ما البيانات توصل -->
+            <div class="sk-line sk-name" aria-hidden="true"></div>
+            <div class="sk-line sk-handle" aria-hidden="true"></div>
             <h2 id="pf-name" class="pf-name"></h2>
             <div id="profile-handle" class="pf-handle" dir="ltr"></div>
             <p id="pf-bio" class="pf-bio"></p>
@@ -838,6 +841,6 @@
       <button id="user-card-close" class="btn ghost" type="button">إغلاق</button>
     </div>
   </div>
-  <script type="module" src="/app.js?v=7.70"></script>
+  <script type="module" src="/app.js?v=7.71"></script>
 </body>
 </html>

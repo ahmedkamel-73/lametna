@@ -4100,6 +4100,7 @@ async function loadProfile() {
     const handleLine = $('#profile-handle');
     if (handleLine) handleLine.textContent = data.user.username ? `@${data.user.username}` : '';
     $('#profile-bio').value = data.user.bio || '';
+    $('#pf-self')?.classList.remove('is-loading');
     if ($('#pf-name')) $('#pf-name').textContent = data.user.name || '';
     if ($('#pf-bio')) $('#pf-bio').textContent = data.user.bio || 'لا توجد نبذة بعد.';
     fillAvatar($('#avatar-button'), data.user, 'large');
@@ -4125,6 +4126,8 @@ async function loadProfile() {
     loadInvite();
     loadMyRecordings();
   } catch (error) {
+    // ما نسيبش السكيليتون عمالًا للأبد لو الطلب فشل
+    $('#pf-self')?.classList.remove('is-loading');
     if (error.status === 401) showLogin('انتهت الجلسة، سجّل الدخول مرة أخرى.');
     else toast(error.message, true);
   }

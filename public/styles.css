@@ -1198,6 +1198,21 @@ body:not(.view-timeline) #app { padding-bottom: calc(64px + env(safe-area-inset-
 .btn.primary.pf-cta:hover { background: #fff; color: #a34a06; filter: brightness(.98); }
 :root[data-theme="dark"] .btn.primary.pf-cta { background: #fff; color: #a34a06; border-color: rgba(0, 0, 0, .3); }
 .pf-id { padding: .15rem .9rem .7rem; }
+/* سكيليتون الملف الشخصي: مكان محجوز بنفس المقاسات، بلا نصوص، لحد ما البيانات توصل */
+.sk-line { display: none; }
+.pf.is-loading .sk-line {
+  display: block;
+  border-radius: 8px;
+  background: linear-gradient(90deg, var(--line) 25%, var(--brand-soft) 37%, var(--line) 63%);
+  background-size: 400% 100%;
+  animation: skShimmer 1.4s ease-in-out infinite;
+}
+.pf.is-loading .sk-name { height: 26px; width: 42%; max-width: 180px; margin-top: .1rem; }
+.pf.is-loading .sk-handle { height: 20px; width: 28%; max-width: 110px; margin-top: .25rem; }
+.pf.is-loading .pf-avatar { background: var(--line); }
+.pf.is-loading .pf-name, .pf.is-loading .pf-handle { display: none; }
+@keyframes skShimmer { 0% { background-position: 100% 0; } 100% { background-position: 0 0; } }
+@media (prefers-reduced-motion: reduce) { .pf.is-loading .sk-line { animation: none; } }
 .pf-name { margin: .1rem 0 0; font-size: 1.15rem; font-weight: 700; }
 .pf-handle { color: var(--muted); font-size: .875rem; margin-top: .1rem; }
 .pf-bio { margin: .55rem 0 .6rem; font-size: .92rem; line-height: 1.65; color: inherit; }

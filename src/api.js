@@ -1922,7 +1922,8 @@ async function deletePost(request, env, postId) {
     .bind(postId)
     .first();
   if (!post) throw new HttpError(404, 'not_found', 'المنشور غير موجود.');
-  if (post.is_owner) throw new HttpError(403, 'owner_protected', 'لا يمكنك حذف منشور صاحب الموقع.');
+  // صاحب المنشور يحذف منشوره، و الأدمن يحذف أي منشور (بما فيه منشور صاحب الموقع نفسه).
+  // اللي مش منشوره و مش أدمن يترفض برسالة تقول السبب الحقيقي.
   if (post.user_id !== user.id && user.role !== 'admin') {
     throw new HttpError(403, 'forbidden', 'هذا ليس منشورك.');
   }
