@@ -1045,8 +1045,10 @@ body:not(.view-timeline) #app { padding-bottom: calc(64px + env(safe-area-inset-
 :root[data-theme="dark"] .tab.active,
 :root[data-theme="dark"] .chat-tab.active,
 :root[data-theme="dark"] .code-chip,
-:root[data-theme="dark"] .badge,
 :root[data-theme="dark"] .share-banner-text { color: #fbbf24; }
+/* الشارة و جرس التنبيهات: حبر على الأحمر في الدارك — 6.25 بدل 1.66 و 2.77 */
+:root[data-theme="dark"] .badge,
+:root[data-theme="dark"] .bell-badge { color: #1e1a16; }
 :root[data-theme="dark"] .seg.active,
 :root[data-theme="dark"] .tab.active,
 :root[data-theme="dark"] .chat-tab.active,
@@ -1497,7 +1499,7 @@ body:not(.view-timeline) #app { padding-bottom: calc(64px + env(safe-area-inset-
 /* لوحة الإدارة: إدارة شارات التوثيق */
 .admin-badges-bar { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
 .admin-search { flex: 1 1 160px; min-width: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--ink); font: inherit; }
-.admin-badge-filter, .badge-select { padding: 6px 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--ink); font: inherit; font-size: 13px; }
+.admin-badge-filter, .badge-select { padding: 6px 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--ink); font: inherit; font-size: .875rem; }
 .badge-select { font-weight: 600; }
 .badge-select.b-verified { color: var(--badge-verified); border-color: var(--badge-verified); }
 .badge-select.b-official { color: var(--badge-official); border-color: var(--badge-official); }
@@ -1507,9 +1509,11 @@ body:not(.view-timeline) #app { padding-bottom: calc(64px + env(safe-area-inset-
 .admin-row-head { display: flex; align-items: center; gap: 8px; width: 100%; }
 .admin-row-head .admin-row-main { flex: 1 1 auto; min-width: 0; }
 .official-note { margin: 4px 0 0; color: var(--badge-official); }
+/* الفاتح: 5.32 على الأبيض و 5.0 على الكريمي بدل 3.25 */
+:root:not([data-theme="dark"]) .official-note { color: #8a6508; }
 .admin-subtitle { margin: 18px 0 8px; font-size: 15px; }
 .badge-log { display: grid; gap: 6px; }
-.badge-log-row { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 8px; font-size: 13px; padding: 6px 8px; background: var(--soft); border-radius: 10px; }
+.badge-log-row { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 8px; font-size: .875rem; padding: 6px 8px; background: var(--soft); border-radius: 10px; }
 
 .badge-log-text { flex: 1 1 140px; min-width: 0; }
 
@@ -1537,7 +1541,7 @@ body:not(.view-timeline) #app { padding-bottom: calc(64px + env(safe-area-inset-
 /* تريند */
 .trend-title { margin: 14px 0 8px; font-size: 15px; }
 .trend-tags { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 6px; }
-.trend-tag { display: inline-flex; align-items: center; gap: 6px; padding: 8px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font: inherit; font-size: 13px; text-align: start; }
+.trend-tag { display: inline-flex; align-items: center; gap: 6px; padding: 8px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font: inherit; font-size: .875rem; text-align: start; }
 .trend-platform { font-size: 10px; color: var(--muted); background: var(--soft-strong); border-radius: 6px; padding: 1px 5px; }
 
 .tag-reply { padding: 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
