@@ -1,0 +1,189 @@
+/**
+ * الأخبار: مصادر RSS رسمية فقط، و كاش في D1 عشان مفيش ضرب على المصادر.
+ * كل مصدر معرّف في NEWS_SOURCES، و التصنيفات في NEWS_CATEGORIES.
+ */
+
+export const NEWS_CATEGORIES = [
+  { id: 'top', label: 'رئيسية' },
+  { id: 'egypt', label: 'مصر' },
+  { id: 'world', label: 'عربية و عالمية' },
+  { id: 'politics', label: 'سياسة', politics: true },
+  { id: 'economy', label: 'اقتصاد' },
+  { id: 'sports', label: 'رياضة' },
+  { id: 'tech', label: 'تقنية' },
+  { id: 'arts', label: 'فنون' },
+  { id: 'health', label: 'صحة' },
+];
+
+// مصدر واحد لكل سطر: الاسم، الرابط الرسمي، و التصنيفات اللي بيغذّيها.
+export const NEWS_SOURCES = [
+  { id: 'bbc-ar', name: 'BBC عربي', url: 'https://feeds.bbci.co.uk/arabic/rss.xml', cats: ['top', 'world', 'politics'] },
+  { id: 'aljazeera', name: 'الجزيرة', url: 'https://www.aljazeera.net/aljazeerarss/a7c186be-1baa-4bd4-9d80-a84db769f779/73d0e1b4-532f-45ef-b135-bfdff8b8cab9', cats: ['top', 'world', 'politics'] },
+  { id: 'dw-ar', name: 'DW عربية', url: 'https://rss.dw.com/rdf/rss-ar-all', cats: ['top', 'world'] },
+  { id: 'cnn-ar', name: 'CNN عربية', url: 'https://arabic.cnn.com/api/v1/rss/rss.xml', cats: ['top', 'world'] },
+  { id: 'france24-ar', name: 'France 24 عربية', url: 'https://www.france24.com/ar/rss', cats: ['world'] },
+  { id: 'almasryalyoum', name: 'المصري اليوم', url: 'https://www.almasryalyoum.com/rss/rssfeed', cats: ['egypt', 'top'] },
+  { id: 'bbc-business', name: 'BBC Business', url: 'https://feeds.bbci.co.uk/news/business/rss.xml', cats: ['economy'] },
+  { id: 'bbc-sport', name: 'BBC Sport', url: 'https://feeds.bbci.co.uk/sport/rss.xml', cats: ['sports'] },
+  { id: 'bbc-tech', name: 'BBC Technology', url: 'https://feeds.bbci.co.uk/news/technology/rss.xml', cats: ['tech'] },
+  { id: 'bbc-arts', name: 'BBC Entertainment', url: 'https://feeds.bbci.co.uk/news/entertainment_and_arts/rss.xml', cats: ['arts'] },
+  { id: 'dw-cul', name: 'DW ثقافة', url: 'https://rss.dw.com/rdf/rss-ar-cul', cats: ['arts'] },
+  { id: 'bbc-health', name: 'BBC Health', url: 'https://feeds.bbci.co.uk/news/health/rss.xml', cats: ['health'] },
+  { id: 'dw-sci', name: 'DW علوم', url: 'https://rss.dw.com/rdf/rss-ar-sci', cats: ['tech', 'health'] },
+];
+
+const TTL_MS = 10 * 60 * 1000;       // الكاش 10 دقائق
+const PER_SOURCE_MAX = 12;
+const MAX_AGE_MS = 3 * 24 * 60 * 60 * 1000;   // لا نعرض أقدم من 3 أيام
+const FETCH_TIMEOUT_MS = 15000;
+
+function decodeEntities(text) {
+  return String(text || '')
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#0?39;/g, "'")
+    .replace(/&apos;/g, "'")
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&');
+}
+
+function stripTags(html) {
+  // لازم نفك CDATA الأول، و إلا إزالة الوسوم بتمسح النص اللي جواه.
+  const text = String(html || '').replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1');
+  return decodeEntities(text.replace(/<[^>]*>/g, ' ')).replace(/\s+/g, ' ').trim();
+}
+
+function pick(block, tags) {
+  for (const tag of tags) {
+    const re = new RegExp(`<${tag}[^>]*>([\\s\\S]*?)</${tag}>`, 'i');
+    const m = re.exec(block);
+    if (m && m[1]) return m[1];
+  }
+  return '';
+}
+
+function pickAttr(block, tag, attr) {
+  const re = new RegExp(`<${tag}[^>]*${attr}=["']([^"']+)["']`, 'i');
+  const m = re.exec(block);
+  return m ? decodeEntities(m[1]) : '';
+}
+
+function parseDate(raw) {
+  const t = Date.parse(String(raw || '').trim());
+  return Number.isFinite(t) ? t : Date.now();
+}
+
+/** يقرأ RSS أو Atom و يرجّع عناصر موحّدة. */
+export function parseFeed(xml, source) {
+  const items = [];
+  const blocks = xml.match(/<item[\s>][\s\S]*?<\/item>/gi) || xml.match(/<entry[\s>][\s\S]*?<\/entry>/gi) || [];
+  for (const block of blocks.slice(0, PER_SOURCE_MAX)) {
+    const title = stripTags(pick(block, ['title']));
+    let link = stripTags(pick(block, ['link']));
+    if (!link) link = pickAttr(block, 'link', 'href');
+    if (!title || !link) continue;
+    const rawDesc = pick(block, ['description', 'summary', 'content']);
+    const excerpt = stripTags(rawDesc).slice(0, 180);
+    let image = pickAttr(block, 'media:thumbnail', 'url') || pickAttr(block, 'media:content', 'url');
+    if (!image) {
+      const enc = /<enclosure[^>]*url=["']([^"']+)["'][^>]*>/i.exec(block);
+      if (enc && /image|jpe?g|png|webp/i.test(enc[1])) image = decodeEntities(enc[1]);
+    }
+    if (!image) {
+      const img = /<img[^>]*src=["']([^"']+)["']/i.exec(rawDesc || '');
+      if (img) image = decodeEntities(img[1]);
+    }
+    items.push({
+      title,
+      link,
+      source: source.name,
+      source_id: source.id,
+      published_at: parseDate(pick(block, ['pubDate', 'published', 'updated', 'dc:date'])),
+      excerpt,
+      image: image || null,
+    });
+  }
+  return items;
+}
+
+async function fetchSource(source) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+  try {
+    const res = await fetch(source.url, {
+      signal: controller.signal,
+      headers: { 'user-agent': 'LametnaNewsBot/1.0 (+https://lametna.us.ci)', accept: 'application/rss+xml, application/xml, text/xml;q=0.9, */*;q=0.8' },
+    });
+    if (!res.ok) return [];
+    const xml = await res.text();
+    return parseFeed(xml, source);
+  } catch {
+    return [];
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function dedupe(items) {
+  const seen = new Set();
+  const out = [];
+  const cutoff = Date.now() - MAX_AGE_MS;
+  for (const item of items.sort((a, b) => b.published_at - a.published_at)) {
+    if (item.published_at < cutoff) continue;
+    const key = item.link.replace(/[?#].*$/, '');
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(item);
+  }
+  return out;
+}
+
+/** يجلب كل المصادر و يبني كاش لكل تصنيف. */
+export async function refreshNews(env) {
+  const now = Date.now();
+  const results = await Promise.all(NEWS_SOURCES.map((s) => fetchSource(s)));
+  const byCat = new Map(NEWS_CATEGORIES.map((c) => [c.id, []]));
+  NEWS_SOURCES.forEach((source, index) => {
+    for (const item of results[index] || []) {
+      for (const cat of source.cats) {
+        if (byCat.has(cat)) byCat.get(cat).push(item);
+      }
+    }
+  });
+  const statements = [];
+  for (const [cat, items] of byCat) {
+    const payload = JSON.stringify(dedupe(items).slice(0, 60));
+    statements.push(
+      env.DB.prepare('INSERT INTO news_cache (id, payload, fetched_at) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET payload = excluded.payload, fetched_at = excluded.fetched_at')
+        .bind(cat, payload, now)
+    );
+  }
+  if (statements.length) await env.DB.batch(statements);
+  return { sources: NEWS_SOURCES.length, categories: statements.length };
+}
+
+export async function getNewsSettings(env) {
+  const row = await env.DB.prepare('SELECT enabled, politics_enabled FROM news_settings WHERE id = 1').first();
+  return { enabled: !row || !!row.enabled, politics_enabled: !row || !!row.politics_enabled };
+}
+
+export async function newsFor(env, category) {
+  const cat = NEWS_CATEGORIES.find((c) => c.id === category) || NEWS_CATEGORIES[0];
+  const settings = await getNewsSettings(env);
+  if (!settings.enabled) return { category: cat.id, items: [], disabled: true };
+  if (cat.politics && !settings.politics_enabled) return { category: cat.id, items: [], politics_off: true };
+  let row = await env.DB.prepare('SELECT payload, fetched_at FROM news_cache WHERE id = ?').bind(cat.id).first();
+  if (!row || Date.now() - row.fetched_at > TTL_MS) {
+    await refreshNews(env).catch(() => {});
+    row = await env.DB.prepare('SELECT payload, fetched_at FROM news_cache WHERE id = ?').bind(cat.id).first();
+  }
+  let items = [];
+  try {
+    items = JSON.parse(row?.payload || '[]');
+  } catch {
+    items = [];
+  }
+  return { category: cat.id, fetched_at: row?.fetched_at || null, items };
+}

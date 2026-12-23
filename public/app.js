@@ -282,6 +282,7 @@ function switchView(view) {
   document.body.classList.toggle('view-timeline', view === 'timeline');
   if (view === 'timeline') { loadWall(true); loadStories(); loadLiveRooms(); }
   if (view === 'rooms') loadRooms();
+  if (view === 'news') loadNews();
   if (view === 'messages') loadDm();
   if (view === 'profile') loadProfile();
   if (view === 'admin') loadAdmin();
@@ -3045,6 +3046,137 @@ $('#pf-cover-input')?.addEventListener('change', async (event) => {
   }
 });
 
+/* ---------------- الأخبار ---------------- */
+
+const NEWS_STATE = { category: 'top', categories: [], loading: false };
+
+async function loadNews(force = false) {
+  const list = $('#news-list');
+  const cats = $('#news-cats');
+  if (!list) return;
+  if (NEWS_STATE.loading && !force) return;
+  NEWS_STATE.loading = true;
+  list.replaceChildren(el('p', { class: 'hint', text: 'جارٍ تحميل الأخبار…' }));
+  try {
+    const data = await api(`/api/news?category=${encodeURIComponent(NEWS_STATE.category)}`);
+    NEWS_STATE.categories = data.categories || [];
+    paintNewsCategories(cats);
+    if (data.disabled) {
+      list.replaceChildren(el('p', { class: 'hint', text: 'قسم الأخبار متوقف حاليًا.' }));
+      return;
+    }
+    if (data.politics_off) {
+      list.replaceChildren(el('p', { class: 'hint', text: 'قسم السياسة متوقف حاليًا.' }));
+      return;
+    }
+    if (!data.items.length) {
+      list.replaceChildren(el('p', { class: 'hint', text: 'لا توجد أخبار الآن. جرّب التحديث بعد قليل.' }));
+      return;
+    }
+    const frag = document.createDocumentFragment();
+    for (const item of data.items) {
+      const link = el('a', { class: 'news-card', href: item.link, target: '_blank', rel: 'noopener noreferrer' });
+      if (item.image) {
+        const img = el('img', { class: 'news-thumb', src: item.image, alt: '', loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer' });
+        img.addEventListener('error', () => img.remove());
+        link.append(img);
+      }
+      link.append(
+        el('div', { class: 'news-body' },
+          el('div', { class: 'news-headline', text: item.title }),
+          el('div', { class: 'news-meta' },
+            el('span', { class: 'news-source', text: item.source }),
+            el('span', { text: '·' }),
+            el('span', { text: timeAgo(item.published_at) })
+          )
+        )
+      );
+      frag.append(link);
+    }
+    list.replaceChildren(frag);
+  } catch (error) {
+    list.replaceChildren(el('p', { class: 'hint', text: error.message }));
+  } finally {
+    NEWS_STATE.loading = false;
+  }
+}
+
+function paintNewsCategories(box) {
+  if (!box) return;
+  box.replaceChildren();
+  for (const cat of NEWS_STATE.categories) {
+    const btn = el('button', {
+      class: `news-chip${cat.id === NEWS_STATE.category ? ' active' : ''}`,
+      type: 'button',
+      role: 'tab',
+      text: cat.label,
+      'aria-selected': cat.id === NEWS_STATE.category ? 'true' : 'false',
+    });
+    btn.addEventListener('click', () => {
+      if (NEWS_STATE.category === cat.id) return;
+      NEWS_STATE.category = cat.id;
+      paintNewsCategories(box);
+      loadNews(true);
+    });
+    box.append(btn);
+  }
+}
+
+$('#news-refresh')?.addEventListener('click', () => loadNews(true));
+
+// سحب لتحت للتحديث داخل قسم الأخبار
+(() => {
+  const list = $('#news-list');
+  if (!list) return;
+  let startY = 0;
+  let pulling = false;
+  list.addEventListener('touchstart', (event) => {
+    if (window.scrollY <= 2 && event.touches.length === 1) {
+      startY = event.touches[0].clientY;
+      pulling = true;
+    }
+  }, { passive: true });
+  list.addEventListener('touchmove', (event) => {
+    if (!pulling) return;
+    const dy = event.touches[0].clientY - startY;
+    list.classList.toggle('pull-ready', dy > 70);
+  }, { passive: true });
+  list.addEventListener('touchend', () => {
+    if (pulling && list.classList.contains('pull-ready')) loadNews(true);
+    list.classList.remove('pull-ready');
+    pulling = false;
+  });
+})();
+
+async function renderAdminNews(body) {
+  const data = await api('/api/admin/news');
+  body.replaceChildren();
+  const row = (label, key, value) => {
+    const btn = el('button', {
+      class: `btn small ${value ? '' : 'ghost'}`,
+      type: 'button',
+      text: value ? 'مفعّل' : 'متوقف',
+      onclick: async () => {
+        btn.disabled = true;
+        try {
+          await api('/api/admin/news', { method: 'POST', body: { [key]: !value } });
+          toast('تم الحفظ');
+          renderAdminNews(body);
+        } catch (error) {
+          toast(error.message, true);
+          btn.disabled = false;
+        }
+      },
+    });
+    return el('div', { class: 'admin-row' }, el('div', { class: 'admin-row-main' }, el('div', { class: 'admin-row-title', text: label })), btn);
+  };
+  body.append(
+    row('قسم الأخبار كله', 'enabled', data.settings.enabled),
+    row('قسم السياسة', 'politics_enabled', data.settings.politics_enabled),
+    el('p', { class: 'hint', text: 'التحديث التلقائي كل 15 دقيقة من مصادر RSS رسمية. إيقاف قسم السياسة يخفيه فورًا بدون حذف الأخبار.' })
+  );
+}
+
 /* ---------------- بروفايل مستخدم آخر ---------------- */
 
 async function loadUserPage(userId) {
@@ -3520,6 +3652,7 @@ async function renderAdminTab(tab) {
     if (tab === 'rooms') return renderAdminRooms(body);
     if (tab === 'verifications') return renderAdminVerifications(body);
     if (tab === 'contact') return renderAdminContact(body);
+    if (tab === 'news') return renderAdminNews(body);
     if (tab === 'insights') return renderAdminInsights(body);
   } catch (error) {
     body.replaceChildren(el('p', { class: 'hint', text: error.message }));

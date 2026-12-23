@@ -181,7 +181,14 @@ async function redirectLegacyThread(env, request, id) {
   return new Response(null, { status: 301, headers: { location: target } });
 }
 
+import { refreshNews } from './news.js';
+
 export default {
+  // تحديث دوري للأخبار (كل 15 دقيقة) عشان الكاش يفضل طازج.
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(refreshNews(env).catch(() => {}));
+  },
+
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const path = url.pathname;

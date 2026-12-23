@@ -25,6 +25,7 @@ import {
   sessionCookie,
   clearCookie,
 } from './auth.js';
+import { NEWS_CATEGORIES, getNewsSettings, newsFor, refreshNews } from './news.js';
 
 const POST_MAX = 1000;            // أقصى طول منشور
 // D1 بحد 2,000,000 بايت للصف، و base64 بياخد 1.37 من حجم الصورة تقريباً.
@@ -4346,6 +4347,30 @@ export async function handleApi(request, env, ctx, url) {
     if (path === '/api/verify/plans' && method === 'GET') return await getVerifyPlans(request, env);
     if (path === '/api/verify/request' && method === 'POST') return await requestVerification(request, env);
 
+    if (path === '/api/news' && method === 'GET') {
+      const user = await requireUser(request, env);
+      const data = await newsFor(env, url.searchParams.get('category') || 'top');
+      return json({ ...data, categories: NEWS_CATEGORIES.map((c) => ({ id: c.id, label: c.label })), viewer: user.id });
+    }
+    if (path === '/api/admin/news' && method === 'GET') {
+      await requireAdmin(request, env);
+      const settings = await getNewsSettings(env);
+      const rows = await env.DB.prepare('SELECT id, fetched_at FROM news_cache').all();
+      return json({ settings, categories: NEWS_CATEGORIES, cached: rows.results || [] });
+    }
+    if (path === '/api/admin/news' && method === 'POST') {
+      await requireAdmin(request, env);
+      const body = await readJson(request);
+      const fields = [];
+      const values = [];
+      if (body.enabled !== undefined) { fields.push('enabled = ?'); values.push(body.enabled ? 1 : 0); }
+      if (body.politics_enabled !== undefined) { fields.push('politics_enabled = ?'); values.push(body.politics_enabled ? 1 : 0); }
+      if (fields.length) {
+        await env.DB.prepare(`UPDATE news_settings SET ${fields.join(', ')} WHERE id = 1`).bind(...values).run();
+      }
+      if (body.refresh) await refreshNews(env);
+      return json({ settings: await getNewsSettings(env) });
+    }
     if (path === '/api/people' && method === 'GET') return await getPeople(request, env, url);
     const userCardMatch = /^\/api\/users\/([\w-]{8,64})$/.exec(path);
     if (userCardMatch && method === 'GET') return await getUserCard(request, env, userCardMatch[1]);

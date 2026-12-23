@@ -13,7 +13,7 @@
   <link rel="apple-touch-icon" href="/icons/icon-192.png">
   <style>html{background:#fef7ec}html[data-theme="dark"]{background:#141210}</style>
   <script src="/theme.js?v=3.28"></script>
-  <link rel="stylesheet" href="/styles.css?v=3.67">
+  <link rel="stylesheet" href="/styles.css?v=3.68">
 </head>
 <body>
   <div id="push-ask" class="push-ask" hidden>
@@ -164,6 +164,15 @@
       </section>
 
       <!-- الغرف -->
+      <section id="view-news" class="view" hidden>
+        <div class="news-top">
+          <h2 class="news-title">الأخبار</h2>
+          <button id="news-refresh" class="btn ghost small" type="button">تحديث</button>
+        </div>
+        <div id="news-cats" class="news-cats" role="tablist" aria-label="أقسام الأخبار"></div>
+        <div id="news-list" class="news-list" aria-live="polite"></div>
+      </section>
+
       <section id="view-rooms" class="view" hidden>
         <div class="card">
           <h2 class="card-title">الغرف الصوتية</h2>
@@ -419,6 +428,7 @@
           <button class="seg" data-admin="rooms" type="button">الغرف</button>
           <button class="seg" data-admin="verifications" type="button">التوثيق</button>
           <button class="seg" data-admin="contact" type="button">الرسائل</button>
+          <button class="seg" data-admin="news" type="button">الأخبار</button>
         </div>
         <div id="admin-body" class="admin-body"></div>
       </section>
@@ -430,6 +440,10 @@
         <span class="tab-home-logo">
           <img src="/icons/icon-192.png?v=5" alt="" aria-hidden="true" width="26" height="26">
         </span>
+      </button>
+      <button class="tab" data-view="news" type="button">
+        <span class="tab-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h13a2 2 0 0 1 2 2v12H6a2 2 0 0 1-2-2zm2 2v10h11V6zM8 8h7v2H8zm0 4h7v2H8zm0 4h4v2H8zM19 8h2v10a2 2 0 0 1-2 2h-1V8z"/></svg></span>
+        <span class="tab-label">الأخبار</span>
       </button>
       <button class="tab" data-view="rooms" type="button">
         <span class="tab-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a4 4 0 0 1 4 4v1h1a3 3 0 0 1 3 3v2a3 3 0 0 1-3 3h-1l-3 3v-3H7a3 3 0 0 1-3-3v-2a3 3 0 0 1 3-3h1V7a4 4 0 0 1 4-4zm0 2a2 2 0 0 0-2 2v1h4V7a2 2 0 0 0-2-2z"/></svg></span>
@@ -686,6 +700,6 @@
       <button id="user-card-close" class="btn ghost" type="button">إغلاق</button>
     </div>
   </div>
-  <script type="module" src="/app.js?v=5.5"></script>
+  <script type="module" src="/app.js?v=5.6"></script>
 </body>
 </html>
