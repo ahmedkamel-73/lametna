@@ -3154,7 +3154,7 @@ const ROOM_ENDED = 'انتهت هذه الغرفة.';
 async function listPublicRooms(request, env) {
   const user = await requireUser(request, env);
   const { results } = await env.DB.prepare(
-    `SELECT r.code, r.title, r.host_id, r.created_at, r.last_active_at, u.display_name AS host_name,
+    `SELECT r.code, r.title, r.host_id, r.created_at, r.last_active_at, u.display_name AS host_name, 'following' AS via,
             (SELECT count(DISTINCT v.user_id) FROM room_visits v
               WHERE v.code = r.code AND v.last_seen_at > ?2) AS members
      FROM rooms r JOIN users u ON u.id = r.host_id

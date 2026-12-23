@@ -711,7 +711,9 @@ input[type=checkbox], input[type=radio] { accent-color: #c8791f; }
 .dm-messages { flex: 1; display: flex; flex-direction: column; gap: .4rem; padding: .75rem 0; max-height: 58dvh; overflow-y: auto; }
 .dm-bubble { max-width: 82%; padding: .5rem .7rem; border-radius: 14px; background: var(--card-soft); border: 1px solid var(--line); align-self: flex-start; display: flex; flex-direction: column; gap: .15rem; }
 .dm-bubble.mine { align-self: flex-end; background: var(--brand-soft); border-color: #f6d9a8; }
-.dm-text { white-space: pre-wrap; word-break: break-word; }
+.dm-text { white-space: pre-wrap; overflow-wrap: anywhere; word-break: normal; }
+.dm-link { direction: ltr; unicode-bidi: isolate; text-align: left; display: inline-block; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; color: var(--brand-dark); text-decoration: underline; }
+.dm-image-ph { max-width: 220px; min-height: 120px; background: var(--card-soft); border-radius: 12px; display: flex; align-items: center; justify-content: center; font-size: .875rem; color: var(--muted); border: 1px dashed var(--line); }
 .dm-time { font-size: .875rem; color: var(--muted); }
 .dm-meta { display: flex; align-items: center; gap: .3rem; justify-content: flex-end; }
 .dm-status {
@@ -1321,8 +1323,8 @@ body:not(.view-timeline) #app { padding-bottom: calc(64px + env(safe-area-inset-
 /* ===== الرسائل الصوتية في المحادثات ===== */
 .dm-mic {
   flex: 0 0 auto;
-  width: 42px;
-  height: 42px;
+  width: 44px;
+  height: 44px;
   border-radius: 50%;
   border: 1px solid var(--line);
   background: var(--card);
@@ -1356,7 +1358,13 @@ body:not(.view-timeline) #app { padding-bottom: calc(64px + env(safe-area-inset-
 .dm-del {
   border: 0;
   background: transparent;
-  padding: 0 .1rem;
+  padding: 0;
+  margin: -12px -6px;
+  min-width: 44px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   font-size: .85rem;
   line-height: 1;
   cursor: pointer;
@@ -1756,3 +1764,10 @@ body:not(.view-timeline) #app { padding-bottom: calc(64px + env(safe-area-inset-
 .schedule-field input::placeholder { color: var(--muted); opacity: .8; }
 
 .scheduled-failed { color: var(--danger); }
+
+/* ---------- تصفية الغرف (اتجاه ب) ---------- */
+.rooms-filter { display: flex; gap: 6px; flex-wrap: nowrap; overflow: hidden; padding: 0 12px; margin: 0 auto; width: 100%; max-width: 720px; }
+.rooms-chip { flex: 0 0 auto; min-height: 44px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--card-soft); color: var(--ink); font: inherit; font-size: 14px; font-weight: 700; white-space: nowrap; cursor: pointer; }
+.rooms-chip.is-active { background: var(--brand); border-color: var(--brand); color: #fff; }
+@media (min-width: 900px) { .rooms-filter { padding: 0; } }
+

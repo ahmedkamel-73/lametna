@@ -27,7 +27,7 @@
   <link rel="apple-touch-icon" href="/icons/icon-192.png">
   <style>html{background:#fef7ec}html[data-theme="dark"]{background:#141210}</style>
   <script src="/theme.js?v=3.28"></script>
-  <link rel="stylesheet" href="/styles.css?v=3.128">
+  <link rel="stylesheet" href="/styles.css?v=3.132">
 </head>
 <body>
   <div id="push-ask" class="push-ask" hidden>
@@ -258,6 +258,12 @@
             <input id="join-code" type="text" maxlength="12" placeholder="رمز الغرفة" dir="ltr" autocapitalize="characters">
             <button class="btn" type="submit">انضمام</button>
           </form>
+        </div>
+        <div class="rooms-filter" role="tablist" aria-label="تصفية الغرف">
+          <button class="rooms-chip is-active" role="tab" aria-selected="true" data-filter="all" type="button">الكل</button>
+          <button class="rooms-chip" role="tab" aria-selected="false" data-filter="live" type="button">مباشر</button>
+          <button class="rooms-chip" role="tab" aria-selected="false" data-filter="mine" type="button">غرفي</button>
+          <button class="rooms-chip" role="tab" aria-selected="false" data-filter="following" type="button">اللي بتابعها</button>
         </div>
         <div class="card">
           <h2 class="card-title">غرفي</h2>
@@ -839,6 +845,6 @@
       <button id="user-card-close" class="btn ghost" type="button">إغلاق</button>
     </div>
   </div>
-  <script type="module" src="/app.js?v=7.64"></script>
+  <script type="module" src="/app.js?v=7.67"></script>
 </body>
 </html>

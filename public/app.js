@@ -3804,42 +3804,94 @@ async function loadLiveRooms() {
   }
 }
 
+const ROOMS_EMPTY = {
+  all: 'لا توجد غرف بعد. أنشئ غرفة أو ادخل برمز.',
+  live: 'لا توجد غرف مباشرة الآن. الغرف المباشرة تظهر هنا أول ما تفتح.',
+  mine: 'لا توجد غرف لك الآن. أنشئ غرفة أو ادخل برمز.',
+  following: 'لا توجد غرف تتابعها بعد.',
+};
+
+function roomRow(room) {
+  return el(
+    'div',
+    { class: 'room-item' },
+    el(
+      'div',
+      {},
+      el('div', { text: room.title }),
+      el('div', { class: 'hint', text: `${room.mine ? 'أنشأتها' : room.via === 'following' ? 'غرفة يتابعها ' + (room.host_name || '') : 'دخلتها'} · ${timeAgo(room.last_active_at)}` })
+    ),
+    el(
+      'div',
+      { class: 'room-item-actions' },
+      el('span', { class: 'code', text: room.code }),
+      el('button', { class: 'btn small', type: 'button', text: 'دخول', onclick: () => openRoom(room.code) })
+    )
+  );
+}
+
+/** إعادة رسم القايمة من state بس — بلا fetch */
+function paintRooms() {
+  const list = $('#rooms-list');
+  if (!list) return;
+  const filter = state.roomsFilter || 'all';
+  const mine = state.roomsMine || [];
+  const feed = state.roomsFeed || [];
+  let items;
+  if (filter === 'mine') items = mine.filter((r) => r.mine);
+  else if (filter === 'live') items = feed;
+  else if (filter === 'following') {
+    const mineCodes = new Set(mine.map((r) => r.code));
+    items = feed.filter((r) => !mineCodes.has(r.code));
+  } else {
+    const seen = new Set();
+    items = [];
+    for (const room of [...mine, ...feed]) {
+      if (seen.has(room.code)) continue;
+      seen.add(room.code);
+      items.push(room);
+    }
+    items.sort((a, b) => Number(b.members > 0) - Number(a.members > 0) || (b.last_active_at || 0) - (a.last_active_at || 0));
+  }
+  list.replaceChildren();
+  if (!items.length) {
+    list.append(el('p', { class: 'hint', text: ROOMS_EMPTY[filter] || ROOMS_EMPTY.all }));
+    return;
+  }
+  for (const room of items) list.append(roomRow(room));
+}
+
+function setRoomsFilter(filter) {
+  state.roomsFilter = filter;
+  for (const chip of document.querySelectorAll('.rooms-chip')) {
+    const on = chip.dataset.filter === filter;
+    chip.classList.toggle('is-active', on);
+    chip.setAttribute('aria-selected', String(on));
+  }
+  paintRooms();
+}
+
 async function loadRooms() {
   loadLiveRooms();
   try {
-    const data = await api('/api/rooms');
-    state.rooms = data.rooms;
-    const list = $('#rooms-list');
-    list.replaceChildren();
-    if (!data.rooms.length) {
-      list.append(el('p', { class: 'hint', text: 'لا توجد غرف لك الآن. أنشئ غرفة أو ادخل برمز.' }));
-      return;
-    }
-    for (const room of data.rooms) {
-      list.append(
-        el(
-          'div',
-          { class: 'room-item' },
-          el(
-            'div',
-            {},
-            el('div', { text: room.title }),
-            el('div', { class: 'hint', text: `${room.mine ? 'أنشأتها' : 'دخلتها'} · ${timeAgo(room.last_active_at)}` })
-          ),
-          el(
-            'div',
-            { class: 'room-item-actions' },
-            el('span', { class: 'code', text: room.code }),
-            el('button', { class: 'btn small', type: 'button', text: 'دخول', onclick: () => openRoom(room.code) })
-          )
-        )
-      );
-    }
+    const [mineData, feedData] = await Promise.all([
+      api('/api/rooms'),
+      api('/api/rooms/feed').catch(() => ({ rooms: [] })),
+    ]);
+    state.rooms = mineData.rooms || [];
+    state.roomsMine = mineData.rooms || [];
+    state.roomsFeed = feedData.rooms || [];
+    state.roomsFilter = state.roomsFilter || 'all';
+    paintRooms();
   } catch (error) {
     if (error.status === 401) showLogin('انتهت الجلسة، سجّل الدخول مرة أخرى.');
     else toast(error.message, true);
   }
 }
+
+document.querySelectorAll('.rooms-chip').forEach((chip) => {
+  chip.addEventListener('click', () => setRoomsFilter(chip.dataset.filter));
+});
 
 $('#create-room-form').addEventListener('submit', async (event) => {
   event.preventDefault();
@@ -6592,7 +6644,7 @@ async function openDm(thread) {
   dmState.thread = thread;
   dmState.pending = [];
   dmState.other = thread.other;
-  dmRenderSig = '';
+  dmRenderSig = null;
   $('#dm-list-wrap').hidden = true;
   $('#dm-list-wrap').scrollTop = 0;
   $('#dm-conversation').hidden = false;
@@ -6621,7 +6673,7 @@ function closeDm() {
   clearInterval(dmState.timer);
   dmState.timer = null;
   dmState.thread = null;
-  dmRenderSig = '';
+  dmRenderSig = null;
   $('#dm-conversation').hidden = true;
   $('#dm-list-wrap').hidden = false;
   loadDm();
@@ -6649,6 +6701,21 @@ function dmStatusNode(message) {
   });
 }
 
+/** نص الرسالة مع تحويل أي رابط لـ<a> بعلامة ellipsis بدل ما يتقطع في نصه. */
+function dmTextNode(text) {
+  const node = el('span', { class: 'dm-text' });
+  const parts = String(text).split(/(https?:\/\/[^\s]+)/g);
+  for (const part of parts) {
+    if (/^https?:\/\//.test(part)) {
+      const link = el('a', { class: 'dm-link', href: part, text: part, target: '_blank', rel: 'noopener noreferrer' });
+      node.append(link);
+    } else if (part) {
+      node.append(document.createTextNode(part));
+    }
+  }
+  return node;
+}
+
 function dmMediaNode(message) {
   if (message.media_kind === 'video' || (message.media_mime || '').startsWith('video/')) {
     const wrap = el('div', { class: 'dm-video-wrap' });
@@ -6669,6 +6736,10 @@ function dmMediaNode(message) {
     event.stopPropagation();
     openImageViewer(message.media);
   });
+  img.addEventListener('error', () => {
+    const ph = el('div', { class: 'dm-image-ph', text: 'تعذّر تحميل الصورة.' });
+    img.replaceWith(ph);
+  });
   return img;
 }
 
@@ -6685,9 +6756,12 @@ function dmBubble(message) {
     bubble.classList.add('deleted');
     bubble.append(el('span', { class: 'dm-text dm-deleted', text: 'حُذفت الرسالة' }));
   }
-  if (message.body) bubble.append(el('span', { class: 'dm-text', text: message.body }));
+  if (message.body) bubble.append(dmTextNode(message.body));
   if (message.audio) bubble.append(audioCard(message.audio, message.audio_ms, message.audio_peaks));
   if (message.media) bubble.append(dmMediaNode(message));
+  else if (message.media_kind === 'image' || message.uploading) {
+    bubble.append(el('div', { class: 'dm-image-ph', text: 'جارٍ رفع الصورة…' }));
+  }
   const meta = el('span', { class: 'dm-meta' });
   meta.append(el('span', { class: 'dm-time', text: timeAgo(message.created_at) }));
   const status = dmStatusNode(message);
@@ -6710,7 +6784,7 @@ function dmBubble(message) {
         dmState.thread.messages = (dmState.thread.messages || []).map((m) =>
           m.id === message.id ? { ...m, deleted: true, body: '', audio: null, media: null } : m
         );
-        dmRenderSig = '';
+        dmRenderSig = null;
         renderDmMessages(true);
         toast('حُذفت الرسالة');
       } catch (error) {
@@ -6734,7 +6808,7 @@ function renderDmMessages(force = false) {
     .map((m) => `${m.id}:${m.status || ''}:${m.audio || ''}:${(m.body || '').length}:${m.read ? 1 : 0}`)
     .join('|');
   if (!force && sig === dmRenderSig) return;
-  const firstPaint = !dmRenderSig;
+  const firstPaint = dmRenderSig === null;
   dmRenderSig = sig;
   const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
   box.replaceChildren();
