@@ -1362,3 +1362,20 @@ body:not(.view-timeline) #app { padding-bottom: calc(64px + env(safe-area-inset-
 .live-dot { width: 9px; height: 9px; border-radius: 50%; background: #d64545; animation: recPulse 1.2s ease-in-out infinite; flex: 0 0 auto; }
 .live-room-main { flex: 1 1 auto; min-width: 0; }
 .live-room-title { font-weight: 600; font-size: .9rem; }
+
+/* لوحة الإدارة: إدارة شارات التوثيق */
+.admin-badges-bar { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+.admin-search { flex: 1 1 160px; min-width: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--ink); font: inherit; }
+.admin-badge-filter, .badge-select { padding: 6px 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--ink); font: inherit; font-size: 13px; }
+.badge-select { font-weight: 600; }
+.badge-select.b-verified { color: var(--badge-verified); border-color: var(--badge-verified); }
+.badge-select.b-official { color: var(--badge-official); border-color: var(--badge-official); }
+.badge-select.b-admin { color: var(--badge-admin); border-color: var(--badge-admin); }
+.badge-select.b-founder { color: var(--badge-founder); border-color: var(--badge-founder); }
+.badge-select:disabled { opacity: .75; cursor: not-allowed; }
+.admin-row-head { display: flex; align-items: center; gap: 8px; width: 100%; }
+.admin-row-head .admin-row-main { flex: 1 1 auto; min-width: 0; }
+.official-note { margin: 4px 0 0; color: var(--badge-official); }
+.admin-subtitle { margin: 18px 0 8px; font-size: 15px; }
+.badge-log { display: grid; gap: 6px; }
+.badge-log-row { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; padding: 6px 8px; background: var(--soft); border-radius: 10px; }

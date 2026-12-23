@@ -3200,18 +3200,24 @@ async function adminUsers(request, env, url) {
   const status = url.searchParams.get('status') || '';
   const filters = [];
   const binds = [];
+  const badge = url.searchParams.get('badge') || '';
   if (q) {
-    filters.push('(u.handle LIKE ? OR u.display_name LIKE ?)');
-    binds.push(`%${normalizeHandle(q)}%`, `%${q}%`);
+    filters.push('(u.handle LIKE ? OR u.display_name LIKE ? OR u.username LIKE ?)');
+    binds.push(`%${normalizeHandle(q)}%`, `%${q}%`, `%${q}%`);
   }
   if (status) {
     filters.push('u.status = ?');
     binds.push(status);
   }
+  if (badge === 'none') filters.push("COALESCE(u.badge, '') = ''");
+  else if (badge) {
+    filters.push('u.badge = ?');
+    binds.push(badge);
+  }
   filters.push('u.deleted_at IS NULL');
 
   const { results } = await env.DB.prepare(
-    `SELECT u.id, u.display_name, u.handle, u.role, u.status, u.verified, u.created_at, u.last_seen_at,
+    `SELECT u.id, u.display_name, u.handle, u.username, u.role, u.status, u.verified, u.badge, u.created_at, u.last_seen_at,
             (SELECT count(*) FROM posts p WHERE p.user_id = u.id AND p.deleted_at IS NULL) AS posts,
             (SELECT count(*) FROM avatars a WHERE a.user_id = u.id) AS has_avatar,
             (SELECT '/api/avatar/' || u.id || '?v=' || a.updated_at FROM avatars a WHERE a.user_id = u.id) AS avatar_url
@@ -3221,6 +3227,19 @@ async function adminUsers(request, env, url) {
     .bind(...binds)
     .all();
   return json({ users: results || [] });
+}
+
+async function adminBadgeLog(request, env) {
+  await requireAdmin(request, env);
+  const { results } = await env.DB.prepare(
+    `SELECT b.id, b.old_badge, b.new_badge, b.created_at,
+            a.display_name AS actor_name, t.display_name AS target_name
+     FROM badge_audit b
+     JOIN users a ON a.id = b.actor_id
+     JOIN users t ON t.id = b.target_id
+     ORDER BY b.created_at DESC LIMIT 50`
+  ).all();
+  return json({ entries: results || [] });
 }
 
 async function adminUserActivity(request, env, userId) {
@@ -3252,7 +3271,7 @@ async function adminUserActivity(request, env, userId) {
 
 async function adminSetUser(request, env, userId) {
   const admin = await requireAdmin(request, env);
-  const target = await env.DB.prepare('SELECT id, is_owner FROM users WHERE id = ?')
+  const target = await env.DB.prepare('SELECT id, is_owner, badge, username FROM users WHERE id = ?')
     .bind(userId)
     .first();
   if (target?.is_owner) {
@@ -3286,8 +3305,6 @@ async function adminSetUser(request, env, userId) {
     fields.push('role = ?');
     values.push(role);
   }
-  if (!fields.length) throw new HttpError(400, 'nothing_to_update', 'لا يوجد ما يمكن تعديله.');
-
   const exists = await env.DB.prepare('SELECT id, badge FROM users WHERE id = ? AND deleted_at IS NULL')
     .bind(userId)
     .first();
@@ -3296,11 +3313,42 @@ async function adminSetUser(request, env, userId) {
     throw new HttpError(400, 'official_protected', 'هذا حساب رسمي، لا يمكن إيقافه أو تغيير دوره.');
   }
 
+  let nextBadge = null;
+  let badgeChanged = false;
+  if (body.badge !== undefined) {
+    const badge = String(body.badge || '');
+    if (!['', 'verified', 'official', 'admin', 'founder'].includes(badge)) {
+      throw new HttpError(400, 'bad_badge', 'نوع الشارة غير معروف.');
+    }
+    if (exists.badge === 'official') {
+      throw new HttpError(403, 'official_protected', 'هذا الحساب الرسمي، لا يمكن تغيير شارته.');
+    }
+    if (badge === 'official') {
+      const other = await env.DB.prepare("SELECT id, display_name FROM users WHERE badge = 'official' AND id != ? LIMIT 1")
+        .bind(userId)
+        .first();
+      if (other) throw new HttpError(400, 'official_exists', 'يوجد حساب رسمي بالفعل. أزل الشارة عنه أولًا.');
+    }
+    nextBadge = badge || null;
+    badgeChanged = (exists.badge || null) !== nextBadge;
+    fields.push('badge = ?');
+    values.push(nextBadge);
+  }
+
+  if (!fields.length) throw new HttpError(400, 'nothing_to_update', 'لا يوجد ما يمكن تعديله.');
+
   await env.DB.prepare(`UPDATE users SET ${fields.join(', ')} WHERE id = ?`)
     .bind(...values, userId)
     .run();
+  if (badgeChanged) {
+    await env.DB.prepare(
+      'INSERT INTO badge_audit (id, actor_id, target_id, old_badge, new_badge, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+    )
+      .bind(newId(), admin.id, userId, exists.badge || null, nextBadge, now())
+      .run();
+  }
   const fresh = await env.DB.prepare(
-    'SELECT id, display_name, handle, role, status, verified FROM users WHERE id = ?'
+    'SELECT id, display_name, handle, role, status, verified, badge FROM users WHERE id = ?'
   )
     .bind(userId)
     .first();
@@ -4415,6 +4463,7 @@ export async function handleApi(request, env, ctx, url) {
       return await adminContactAction(request, env, adminContactMatch[1], adminContactMatch[2]);
     }
     if (path === '/api/admin/users' && method === 'GET') return await adminUsers(request, env, url);
+    if (path === '/api/admin/badges/log' && method === 'GET') return await adminBadgeLog(request, env);
     const adminUserMatch = /^\/api\/admin\/users\/([\w-]{8,64})$/.exec(path);
     if (adminUserMatch && method === 'GET') return await adminUserActivity(request, env, adminUserMatch[1]);
     if (adminUserMatch && method === 'POST') return await adminSetUser(request, env, adminUserMatch[1]);

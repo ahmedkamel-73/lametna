@@ -3486,38 +3486,100 @@ async function renderAdminTab(tab) {
   }
 }
 
+const BADGE_OPTIONS = [
+  ['', 'بدون شارة'],
+  ['verified', 'موثّق (أزرق)'],
+  ['official', 'رسمي (ذهبي)'],
+  ['admin', 'إدارة (أحمر)'],
+  ['founder', 'مؤسس (أخضر)'],
+];
+
 async function renderAdminUsers(body) {
-  const data = await api('/api/admin/users');
+  const params = new URLSearchParams();
+  if (state.adminQuery) params.set('q', state.adminQuery);
+  if (state.adminBadge) params.set('badge', state.adminBadge);
+  const data = await api(`/api/admin/users${params.toString() ? `?${params}` : ''}`);
   body.replaceChildren();
-  if (!data.users.length) return body.append(el('p', { class: 'hint', text: 'لا يوجد مستخدمون' }));
+
+  const search = el('input', {
+    type: 'search',
+    class: 'admin-search',
+    placeholder: 'بحث بالاسم أو اسم المستخدم',
+    'aria-label': 'بحث عن مستخدم',
+  });
+  search.value = state.adminQuery || '';
+  let searchTimer = null;
+  search.addEventListener('input', () => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => {
+      state.adminQuery = search.value.trim();
+      renderAdminUsers(body);
+    }, 350);
+  });
+
+  const filter = el('select', { class: 'admin-badge-filter', 'aria-label': 'تصفية حسب الشارة' });
+  for (const [value, label] of [['', 'كل الشارات'], ...BADGE_OPTIONS]) {
+    const option = el('option', { value, text: label });
+    if ((state.adminBadge || '') === value) option.selected = true;
+    filter.append(option);
+  }
+  filter.addEventListener('change', () => {
+    state.adminBadge = filter.value;
+    renderAdminUsers(body);
+  });
+
+  body.append(el('div', { class: 'admin-badges-bar' }, search, filter));
+
+  if (!data.users.length) {
+    body.append(el('p', { class: 'hint', text: 'لا يوجد مستخدمون مطابقون لهذا البحث.' }));
+  }
+
   for (const user of data.users) {
     const statusLabel = user.status === 'banned' ? 'موقوف نهائيًا' : user.status === 'suspended' ? 'موقوف مؤقتًا' : 'نشط';
+    const currentBadge = user.badge || '';
+    const isOfficial = currentBadge === 'official';
+
+    const badgeSelect = el('select', {
+      class: `badge-select b-${currentBadge || 'none'}`,
+      'aria-label': `شارة ${user.display_name}`,
+      title: isOfficial ? 'هذا الحساب الرسمي، شارتة مقفولة.' : 'اختر شارة الحساب',
+    });
+    for (const [value, label] of BADGE_OPTIONS) {
+      const option = el('option', { value, text: label });
+      if (value === currentBadge) option.selected = true;
+      badgeSelect.append(option);
+    }
+    if (isOfficial) badgeSelect.disabled = true;
+    badgeSelect.addEventListener('change', () => adminBadgeSet(user.id, badgeSelect.value, badgeSelect));
+
     body.append(
       el(
         'div',
-        { class: 'admin-row' },
-        avatarNode({ id: user.id, name: user.display_name, avatar: user.has_avatar ? `/api/avatar/${user.id}` : null }, 'tiny'),
+        { class: 'admin-row column' },
         el(
           'div',
-          { class: 'admin-row-main' },
+          { class: 'admin-row-head' },
+          avatarNode({ id: user.id, name: user.display_name, avatar: user.has_avatar ? `/api/avatar/${user.id}` : null }, 'tiny'),
           el(
             'div',
-            { class: 'admin-row-title' },
-            el('span', { text: user.display_name }),
-            user.verified ? iconEl('verified', 'verified') : null,
-            user.role === 'admin' ? el('span', { class: 'badge', text: 'مشرف' }) : null
+            { class: 'admin-row-main' },
+            el(
+              'div',
+              { class: 'admin-row-title' },
+              el('span', { text: user.display_name }),
+              badgeEl({ badge: currentBadge, verified: user.verified }),
+              user.role === 'admin' ? el('span', { class: 'badge', text: 'مشرف' }) : null
+            ),
+            el('div', { class: 'hint', text: `${statusLabel} · ${user.posts} منشور · ${timeAgo(user.created_at)}` })
           ),
-          el('div', { class: 'hint', text: `${statusLabel} · ${user.posts} منشور · ${timeAgo(user.created_at)}` })
+          badgeSelect
         ),
+        isOfficial
+          ? el('p', { class: 'hint official-note', text: 'هذا الحساب الرسمي: الشارة مقفولة و لا يمكن إيقافه أو حذفه.' })
+          : null,
         el(
           'div',
           { class: 'admin-actions' },
-          el('button', {
-            class: 'btn small',
-            type: 'button',
-            text: user.verified ? 'إلغاء التوثيق' : 'توثيق',
-            onclick: () => adminUserSet(user.id, { verified: !user.verified }),
-          }),
           el('button', {
             class: 'btn small',
             type: 'button',
@@ -3540,6 +3602,37 @@ async function renderAdminUsers(body) {
       )
     );
   }
+
+  try {
+    const log = await api('/api/admin/badges/log');
+    if (log.entries.length) {
+      const list = el('div', { class: 'badge-log' });
+      for (const entry of log.entries.slice(0, 20)) {
+        const from = entry.old_badge ? BADGE_TITLES[entry.old_badge] || entry.old_badge : 'بدون شارة';
+        const to = entry.new_badge ? BADGE_TITLES[entry.new_badge] || entry.new_badge : 'بدون شارة';
+        list.append(
+          el('div', { class: 'badge-log-row' },
+            el('span', { text: `${entry.actor_name} غيّر شارة ${entry.target_name}: ${from} ← ${to}` }),
+            el('span', { class: 'hint', text: timeAgo(entry.created_at) })
+          )
+        );
+      }
+      body.append(el('h3', { class: 'admin-subtitle', text: 'آخر تغييرات الشارات' }), list);
+    }
+  } catch (error) {
+    // السجل اختياري: فشله لا يمنع إدارة المستخدمين.
+  }
+}
+
+async function adminBadgeSet(userId, badge, select) {
+  select.disabled = true;
+  try {
+    await api(`/api/admin/users/${userId}`, { method: 'POST', body: { badge } });
+    toast('تم حفظ الشارة');
+  } catch (error) {
+    toast(error.message, true);
+  }
+  renderAdminUsers($('#admin-body'));
 }
 
 async function adminUserSet(userId, patch) {
