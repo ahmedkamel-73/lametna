@@ -1298,10 +1298,9 @@ body:not(.view-timeline) #app { padding-bottom: calc(64px + env(safe-area-inset-
 
 /* ===== تاب الشعار ===== */
 .topbar-spacer { flex: 1 1 auto; }
-.bottom-nav .tab-home { flex: 0 0 auto; padding: .35rem .5rem; }
-.tab-home-logo { display: inline-flex; align-items: center; gap: .3rem; }
+.bottom-nav .tab-home { justify-content: center; }
+.tab-home-logo { display: flex; align-items: center; justify-content: center; height: 100%; min-height: 34px; }
 .tab-home-logo img { width: 26px; height: 26px; border-radius: 8px; display: block; }
-.tab-home-word { font-size: .8rem; font-weight: 700; color: inherit; }
 .bottom-nav .tab-home.active { color: var(--brand-dark); }
 .bottom-nav .tab-home.active .tab-home-logo img { box-shadow: 0 0 0 2px var(--brand-soft); }
 @media (max-width: 400px) {
