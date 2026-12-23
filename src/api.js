@@ -2825,7 +2825,7 @@ const NOTIF_COLUMNS = `n.id, n.kind, n.post_id, n.reply_id, n.thread_id, n.previ
 async function listNotifications(request, env) {
   const user = await requireUser(request, env);
   const { results } = await env.DB.prepare(
-    `SELECT ${NOTIF_COLUMNS} FROM notifications n JOIN users u ON u.id = n.actor_id
+    `SELECT ${NOTIF_COLUMNS} FROM notifications n LEFT JOIN users u ON u.id = n.actor_id
      WHERE n.user_id = ? ORDER BY n.created_at DESC LIMIT 60`
   )
     .bind(user.id)
@@ -2847,7 +2847,7 @@ async function listNotifications(request, env) {
       created_at: r.created_at,
       actor: {
         id: r.actor_id,
-        name: r.actor_name,
+        name: r.actor_name || 'عضو لم يعد موجودًا',
         username: r.actor_username || null,
         verified: !!r.actor_verified,
         avatar: r.actor_avatar || null,

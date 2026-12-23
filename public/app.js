@@ -805,6 +805,8 @@ const NOTIF_TEXT = {
   quote: 'اقتبس منشورك',
   repost: 'أعاد نشر منشورك',
   dm: 'أرسل إليك رسالة',
+  follow: 'بدأ متابعتك',
+  room: 'فتح غرفة صوتية',
 };
 
 
@@ -839,6 +841,19 @@ async function loadNotifBadge() {
   }
 }
 
+// تاريخ و وقت واضحين لتنبيه واحد
+function notifStamp(ts) {
+  if (!ts) return '';
+  try {
+    const date = new Date(ts);
+    const day = date.toLocaleDateString('ar-EG', { day: 'numeric', month: 'long' });
+    const time = date.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
+    return `${day} — ${time}`;
+  } catch {
+    return timeAgo(ts);
+  }
+}
+
 function renderNotification(item) {
   const row = el(
     'article',
@@ -855,7 +870,7 @@ function renderNotification(item) {
         el('span', { class: 'notif-kind', text: NOTIF_TEXT[item.kind] || '' })
       ),
       item.preview ? el('div', { class: 'notif-preview', text: item.preview }) : null,
-      el('div', { class: 'post-time', text: timeAgo(item.created_at) })
+      el('div', { class: 'post-time', text: notifStamp(item.created_at) })
     )
   );
   row.addEventListener('click', () => {
