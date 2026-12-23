@@ -9,6 +9,11 @@ routes = [
 ]
 
 # الملفات الثابتة (الواجهة) بتتقدم من نفس الـWorker
+[[rules]]
+type = "CompiledWasm"
+globs = ["**/*.wasm"]
+fallthrough = true
+
 [assets]
 directory = "./public"
 binding = "ASSETS"

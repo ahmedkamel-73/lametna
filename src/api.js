@@ -1,4 +1,5 @@
 // راوتر الـAPI: كل الطلبات تحت /api/
+import { seriesCardPng } from './card.js';
 import { sendPushToUser, pushPublicKey } from './push.js';
 import {
   json,
@@ -4807,7 +4808,50 @@ export async function handleApi(request, env, ctx, url) {
     }
 
     if (path === '/api/series/card' && method === 'GET') {
-      // كارت السلسلة الافتراضي لما أول فصل ما يكونش فيه صورة
+      // كارت السلسلة: عنوان الفصل هو البطل، برسم السيرفر (resvg + خط عربي من R2)
+      const code = (url.searchParams.get('c') || '').replace(/[^a-z0-9]/gi, '');
+      if (code) {
+        const row = await env.DB.prepare(
+          `SELECT p.id, p.text, p.parent_id, p.short_code, u.display_name
+           FROM posts p JOIN users u ON u.id = p.user_id
+           WHERE p.short_code = ? AND p.deleted_at IS NULL AND p.hidden = 0`
+        )
+          .bind(code)
+          .first();
+        if (row) {
+          let root = row;
+          let guard = 0;
+          while (root.parent_id && guard < 60) {
+            const parent = await env.DB.prepare(
+              'SELECT p.id, p.text, p.parent_id, p.short_code FROM posts p WHERE p.id = ? AND p.deleted_at IS NULL AND p.hidden = 0'
+            )
+              .bind(root.parent_id)
+              .first();
+            if (!parent) break;
+            root = parent;
+            guard += 1;
+          }
+          const firstLine = (String(root.text || '').split('\n').find((line) => line.trim()) || '').trim();
+          const title = firstLine || 'فصل من سلسلة';
+          const count = await env.DB.prepare(
+            'SELECT count(*) AS n FROM posts WHERE (id = ? OR parent_id = ?) AND deleted_at IS NULL AND hidden = 0'
+          )
+            .bind(root.id, root.id)
+            .first();
+          const n = Number(count?.n || 1);
+          const series = n === 2 ? 'سلسلة من فصلين' : n > 2 ? `سلسلة من ${n} فصول` : 'منشور على لمتنا';
+          const png = await seriesCardPng(env, `${root.short_code || code}-${encodeURIComponent(title).slice(0, 24)}`, {
+            title,
+            series,
+            author: row.display_name || '',
+          }).catch(() => null);
+          if (png) {
+            return new Response(png, {
+              headers: { 'content-type': 'image/png', 'cache-control': 'public, max-age=3600, s-maxage=86400' },
+            });
+          }
+        }
+      }
       let obj = await env.MEDIA.get('series/card-default.png');
       if (!obj) obj = await env.MEDIA.get('nadwa/card-default.png');
       if (!obj) return Response.redirect('https://lametna.us.ci/icons/icon-512.png', 302);
