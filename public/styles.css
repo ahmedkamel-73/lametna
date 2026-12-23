@@ -1531,3 +1531,11 @@ body:not(.view-timeline) #app { padding-bottom: calc(64px + env(safe-area-inset-
 .sk-line-xs { width: 35%; margin-bottom: 0; }
 @keyframes skShimmer { 0% { background-position: 100% 50%; } 100% { background-position: 0 50%; } }
 @media (prefers-reduced-motion: reduce) { .sk { animation: none; } }
+
+/* الخصوصية و الإشعارات */
+.privacy-row { display: flex; align-items: center; justify-content: space-between; gap: .6rem; padding: .45rem 0; font-size: .92rem; }
+.privacy-row select { font-family: inherit; font-size: .875rem; padding: .4rem .5rem; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--card); color: var(--ink); }
+.notify-types { display: grid; grid-template-columns: 1fr 1fr; gap: .35rem .8rem; margin: .4rem 0 .8rem; }
+.notify-row { display: flex; align-items: center; gap: .45rem; font-size: .92rem; }
+.mute-list { display: flex; flex-direction: column; gap: .4rem; }
+.mute-row { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }

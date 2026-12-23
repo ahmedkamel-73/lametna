@@ -27,7 +27,7 @@
   <link rel="apple-touch-icon" href="/icons/icon-192.png">
   <style>html{background:#fef7ec}html[data-theme="dark"]{background:#141210}</style>
   <script src="/theme.js?v=3.28"></script>
-  <link rel="stylesheet" href="/styles.css?v=3.88">
+  <link rel="stylesheet" href="/styles.css?v=3.89">
 </head>
 <body>
   <div id="push-ask" class="push-ask" hidden>
@@ -310,6 +310,30 @@
             </label>
             <button id="profile-save" class="btn primary" type="button">حفظ</button>
           </div>
+        </div>
+
+        <div class="card" id="privacy-card">
+          <h2 class="card-title">الخصوصية</h2>
+          <label class="privacy-row">
+            <input id="privacy-private" type="checkbox">
+            <span>حساب خاص — منشوراتك تظهر لمتابعيك فقط</span>
+          </label>
+          <label class="privacy-row">
+            <span>من يراسلك</span>
+            <select id="privacy-dm">
+              <option value="everyone">الجميع</option>
+              <option value="followers">المتابِعون فقط</option>
+              <option value="none">لا أحد</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="card" id="notify-card">
+          <h2 class="card-title">الإشعارات</h2>
+          <p class="hint">اختر أنواع الإشعارات التي تصلك.</p>
+          <div id="notify-types" class="notify-types"></div>
+          <h3 class="search-idle-title">الأشخاص المكتومون</h3>
+          <div id="mute-list" class="mute-list"></div>
         </div>
 
         <div class="card" id="account-card">
@@ -758,6 +782,6 @@
       <button id="user-card-close" class="btn ghost" type="button">إغلاق</button>
     </div>
   </div>
-  <script type="module" src="/app.js?v=7.19"></script>
+  <script type="module" src="/app.js?v=7.20"></script>
 </body>
 </html>

@@ -1365,6 +1365,107 @@ async function runSearch(query) {
   }
 }
 
+// ---------- الخصوصية و تفضيلات الإشعارات ----------
+const NOTIFY_TYPES = [
+  ['reply', 'الردود'],
+  ['follow', 'المتابعات'],
+  ['like', 'الإعجابات'],
+  ['message', 'الرسائل'],
+  ['mention', 'الإشارات'],
+  ['quote', 'الاقتباسات'],
+  ['repost', 'إعادة النشر'],
+];
+
+async function loadPrivacyPanel() {
+  const card = $('#privacy-card');
+  if (!card) return;
+  try {
+    const data = await api('/api/me');
+    const me = data.user || {};
+    if ($('#privacy-private')) $('#privacy-private').checked = !!me.private_account;
+    if ($('#privacy-dm')) $('#privacy-dm').value = me.dm_policy || 'everyone';
+  } catch {
+    /* مش حرج */
+  }
+}
+
+async function savePrivacy() {
+  try {
+    await api('/api/me/privacy', {
+      method: 'PATCH',
+      body: {
+        private_account: $('#privacy-private').checked,
+        dm_policy: $('#privacy-dm').value,
+      },
+    });
+    toast('تم حفظ إعدادات الخصوصية');
+  } catch (error) {
+    toast(error.message || 'تعذّر الحفظ', true);
+  }
+}
+
+async function loadNotifyPanel() {
+  const box = $('#notify-types');
+  if (!box) return;
+  const data = await api('/api/me').catch(() => null);
+  let prefs = {};
+  try {
+    prefs = data?.user?.notify_prefs ? JSON.parse(data.user.notify_prefs) : {};
+  } catch {
+    prefs = {};
+  }
+  box.replaceChildren(
+    ...NOTIFY_TYPES.map(([key, label]) => {
+      const input = el('input', { type: 'checkbox', 'data-notify': key });
+      input.checked = prefs[key] !== false;
+      input.addEventListener('change', async () => {
+        try {
+          await api('/api/me/notifications', { method: 'PATCH', body: { [key]: input.checked } });
+          toast('تم حفظ تفضيلات الإشعارات');
+        } catch (error) {
+          toast(error.message || 'تعذّر الحفظ', true);
+        }
+      });
+      return el('label', { class: 'notify-row' }, input, el('span', { text: label }));
+    })
+  );
+  const mutesBox = $('#mute-list');
+  if (mutesBox) {
+    const mutes = await api('/api/me/mutes').catch(() => ({ mutes: [] }));
+    mutesBox.replaceChildren(
+      ...(mutes.mutes?.length
+        ? mutes.mutes.map((person) =>
+            el('div', { class: 'mute-row' },
+              el('span', { text: person.name || person.username }),
+              el('button', {
+                class: 'btn ghost small',
+                type: 'button',
+                text: 'إلغاء الكتم',
+                onclick: async () => {
+                  try {
+                    await api(`/api/me/mutes/${person.id}`, { method: 'DELETE' });
+                    toast('تم إلغاء الكتم');
+                    loadNotifyPanel();
+                  } catch (error) {
+                    toast(error.message, true);
+                  }
+                },
+              })
+            )
+          )
+        : [el('p', { class: 'hint', text: 'لا يوجد أحد مكتوم.' })])
+    );
+  }
+}
+
+document.addEventListener('lametna:settings-open', () => {
+  loadPrivacyPanel();
+  loadNotifyPanel();
+});
+
+$('#privacy-private')?.addEventListener('change', savePrivacy);
+$('#privacy-dm')?.addEventListener('change', savePrivacy);
+
 $('#export-data')?.addEventListener('click', async () => {
   const button = $('#export-data');
   button.disabled = true;
@@ -3828,6 +3929,8 @@ const statBox = (value, label) =>
   el('div', { class: 'stat' }, el('b', { text: String(value ?? 0) }), el('span', { text: label }));
 
 async function loadProfilePanels() {
+  loadPrivacyPanel();
+  loadNotifyPanel();
   try {
     const [mine, saved, blocks] = await Promise.all([
       api('/api/me/posts'),

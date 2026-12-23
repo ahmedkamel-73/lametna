@@ -72,7 +72,7 @@ async function currentUser(request, env) {
   const session = await readSession(token, env.SESSION_SECRET);
   if (!session) return null;
   return env.DB.prepare(
-    `SELECT id, handle, username, display_name, bio, created_at, role, status, hidden_from_stats, is_owner, ((users.is_owner = 1 OR users.verified = 1 OR EXISTS(SELECT 1 FROM verifications v WHERE v.user_id = users.id AND v.status = 'active' AND v.period_end > (strftime('%s','now') * 1000)))) AS verified, ${BADGE_SQL('users')} AS badge, deleted_at
+    `SELECT id, handle, username, display_name, bio, created_at, role, status, hidden_from_stats, is_owner, private_account, dm_policy, notify_prefs, ((users.is_owner = 1 OR users.verified = 1 OR EXISTS(SELECT 1 FROM verifications v WHERE v.user_id = users.id AND v.status = 'active' AND v.period_end > (strftime('%s','now') * 1000)))) AS verified, ${BADGE_SQL('users')} AS badge, deleted_at
      FROM users WHERE id = ?`
   )
     .bind(session.uid)
@@ -340,7 +340,14 @@ async function getMe(request, env) {
         avatar_url: avatar ? `/api/avatar/${user.id}?v=${avatar.updated_at}` : null,
         cover_url: cover ? `/api/cover/${user.id}?v=${cover.updated_at}` : null,
       },
-      { stats, avatar_version: avatar?.updated_at || 0, cover_version: cover?.updated_at || 0 }
+      {
+        stats,
+        avatar_version: avatar?.updated_at || 0,
+        cover_version: cover?.updated_at || 0,
+        private_account: user.private_account ? 1 : 0,
+        dm_policy: user.dm_policy || 'everyone',
+        notify_prefs: user.notify_prefs || null,
+      }
     ),
   });
 }
@@ -674,6 +681,7 @@ async function getWall(request, env, url) {
     : `SELECT ${POST_COLUMNS} FROM posts p JOIN users u ON u.id = p.user_id
      WHERE p.deleted_at IS NULL AND p.hidden = 0 AND p.parent_id IS NULL
        AND p.created_at < ?2${blockFilter}
+       AND (u.private_account = 0 OR u.id = ?1 OR EXISTS(SELECT 1 FROM follows f WHERE f.follower_id = ?1 AND f.followee_id = u.id))
      ORDER BY p.created_at DESC LIMIT ?${limitIdx}`;
   const { results } = await env.DB.prepare(sql)
     .bind(...binds, limit)
@@ -1702,6 +1710,70 @@ async function createUserReport(request, env, targetId) {
 }
 
 /** تصدير بيانات المستخدم: حسابه و منشوراته و ردوده، بصيغة JSON. */
+/** إعدادات الخصوصية: حساب خاص + سياسة الرسائل. */
+async function setPrivacy(request, env) {
+  const user = await requireActiveUser(request, env);
+  const body = await readJson(request);
+  const fields = [];
+  const binds = [];
+  if (body.private_account !== undefined) {
+    fields.push('private_account = ?');
+    binds.push(body.private_account ? 1 : 0);
+  }
+  if (body.dm_policy !== undefined) {
+    const policy = ['everyone', 'followers', 'none'].includes(body.dm_policy) ? body.dm_policy : 'everyone';
+    fields.push('dm_policy = ?');
+    binds.push(policy);
+  }
+  if (!fields.length) throw new HttpError(400, 'bad_request', 'لا يوجد ما يُحدَّث.');
+  binds.push(user.id);
+  await env.DB.prepare(`UPDATE users SET ${fields.join(', ')} WHERE id = ?`).bind(...binds).run();
+  return json({ ok: true, private_account: body.private_account, dm_policy: body.dm_policy });
+}
+
+/** تفضيلات الإشعارات: أنواع مفتوحة/مقفولة + قائمة المكتومين. */
+async function setNotifyPrefs(request, env) {
+  const user = await requireActiveUser(request, env);
+  const body = await readJson(request);
+  const prefs = {};
+  for (const key of ['reply', 'follow', 'like', 'message', 'mention', 'quote', 'repost', 'verify']) {
+    if (typeof body[key] === 'boolean') prefs[key] = body[key];
+  }
+  await env.DB.prepare('UPDATE users SET notify_prefs = ? WHERE id = ?')
+    .bind(JSON.stringify(prefs), user.id)
+    .run();
+  return json({ ok: true, prefs });
+}
+
+async function listMutes(request, env) {
+  const user = await requireActiveUser(request, env);
+  const { results } = await env.DB.prepare(
+    `SELECT u.id, u.display_name AS name, u.username, m.created_at
+       FROM mutes m JOIN users u ON u.id = m.muted_id
+      WHERE m.user_id = ? ORDER BY m.created_at DESC LIMIT 100`
+  )
+    .bind(user.id)
+    .all();
+  return json({ mutes: results || [] });
+}
+
+async function addMute(request, env) {
+  const user = await requireActiveUser(request, env);
+  const body = await readJson(request);
+  const target = String(body.user_id || '');
+  if (!target || target === user.id) throw new HttpError(400, 'bad_target', 'لا يمكن كتم هذا الحساب.');
+  await env.DB.prepare('INSERT OR IGNORE INTO mutes (user_id, muted_id, created_at) VALUES (?, ?, ?)')
+    .bind(user.id, target, now())
+    .run();
+  return json({ ok: true });
+}
+
+async function removeMute(request, env, userId) {
+  const user = await requireActiveUser(request, env);
+  await env.DB.prepare('DELETE FROM mutes WHERE user_id = ? AND muted_id = ?').bind(user.id, userId).run();
+  return json({ ok: true });
+}
+
 async function exportMyData(request, env) {
   const user = await requireActiveUser(request, env);
   await rate(user, env, `export:${user.id}`, 3, 60 * 60 * 1000, 'التصدير كثير في وقت قصير.');
@@ -3690,13 +3762,24 @@ async function openDmThread(request, env) {
   if (!targetId) throw new HttpError(400, 'bad_target', 'اختر شخصًا لإرسال الرسالة إليه.');
   if (targetId === user.id) throw new HttpError(400, 'self_dm', 'لا يمكنك مراسلة نفسك.');
   const target = await env.DB.prepare(
-    `SELECT id, display_name, handle, ((users.is_owner = 1 OR users.verified = 1 OR EXISTS(SELECT 1 FROM verifications v WHERE v.user_id = users.id AND v.status = 'active' AND v.period_end > (strftime('%s','now') * 1000)))) AS verified FROM users WHERE id = ? AND deleted_at IS NULL`
+    `SELECT id, display_name, handle, dm_policy, ((users.is_owner = 1 OR users.verified = 1 OR EXISTS(SELECT 1 FROM verifications v WHERE v.user_id = users.id AND v.status = 'active' AND v.period_end > (strftime('%s','now') * 1000)))) AS verified FROM users WHERE id = ? AND deleted_at IS NULL`
   )
     .bind(targetId)
     .first();
   if (!target) throw new HttpError(404, 'not_found', 'المستخدم غير موجود.');
   if (await blockedBetween(env, user.id, targetId)) {
     throw new HttpError(403, 'blocked', 'لا يمكنك بدء محادثة مع هذا الشخص.');
+  }
+  // سياسة الرسائل: الكل، المتابِعون فقط، أو مغلق
+  const policy = target.dm_policy || 'everyone';
+  if (policy === 'none') {
+    throw new HttpError(403, 'dm_closed', 'هذا الحساب لا يستقبل رسائل.');
+  }
+  if (policy === 'followers') {
+    const follows = await env.DB.prepare('SELECT 1 AS f FROM follows WHERE follower_id = ? AND followee_id = ?')
+      .bind(user.id, targetId)
+      .first();
+    if (!follows) throw new HttpError(403, 'dm_followers', 'هذا الحساب يستقبل رسائل من متابعيه فقط.');
   }
   const [a, b] = user.id < targetId ? [user.id, targetId] : [targetId, user.id];
   const ts = now();
@@ -4001,6 +4084,18 @@ async function deletePushSubscription(request, env) {
 async function notify(env, { userId, actorId, kind, postId = '', replyId = '', threadId = '', preview = '' }) {
   if (!userId || !actorId || userId === actorId) return;
   try {
+    // كتم شخص: ما يجيبش إشعارات منه
+    const muted = await env.DB.prepare('SELECT 1 AS m FROM mutes WHERE user_id = ? AND muted_id = ?')
+      .bind(userId, actorId)
+      .first();
+    if (muted) return;
+    // تفضيلات الأنواع: لو المستخدم قافل النوع ده، ما نبعتش
+    const prefRow = await env.DB.prepare('SELECT notify_prefs FROM users WHERE id = ?').bind(userId).first();
+    if (prefRow?.notify_prefs) {
+      let prefs = null;
+      try { prefs = JSON.parse(prefRow.notify_prefs); } catch { prefs = null; }
+      if (prefs && prefs[kind] === false) return;
+    }
     await env.DB.prepare(
       `INSERT OR IGNORE INTO notifications
          (id, user_id, actor_id, kind, post_id, reply_id, thread_id, preview, created_at)
@@ -4362,6 +4457,12 @@ export async function handleApi(request, env, ctx, url) {
     if (path === '/api/me' && (method === 'PATCH' || method === 'PUT')) return await patchMe(request, env);
     if (path === '/api/me' && method === 'DELETE') return await deleteAccount(request, env);
     if (path === '/api/me/export' && method === 'GET') return await exportMyData(request, env);
+    if (path === '/api/me/privacy' && method === 'PATCH') return await setPrivacy(request, env);
+    if (path === '/api/me/notifications' && method === 'PATCH') return await setNotifyPrefs(request, env);
+    if (path === '/api/me/mutes' && method === 'GET') return await listMutes(request, env);
+    if (path === '/api/me/mutes' && method === 'POST') return await addMute(request, env);
+    const muteMatch = /^\/api\/me\/mutes\/([\w-]{8,64})$/.exec(path);
+    if (muteMatch && method === 'DELETE') return await removeMute(request, env, muteMatch[1]);
     if (path === '/api/me/avatar' && method === 'PUT') return await putAvatar(request, env);
     if (path === '/api/me/posts' && method === 'GET') return await myPosts(request, env);
     if (path === '/api/me/saved' && method === 'GET') return await listSaved(request, env);
