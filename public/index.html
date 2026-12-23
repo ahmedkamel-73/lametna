@@ -27,7 +27,7 @@
   <link rel="apple-touch-icon" href="/icons/icon-192.png">
   <style>html{background:#fef7ec}html[data-theme="dark"]{background:#141210}</style>
   <script src="/theme.js?v=3.28"></script>
-  <link rel="stylesheet" href="/styles.css?v=3.87">
+  <link rel="stylesheet" href="/styles.css?v=3.88">
 </head>
 <body>
   <div id="push-ask" class="push-ask" hidden>
@@ -159,7 +159,7 @@
               <button id="composer-photo" class="btn ghost small" type="button" title="صورة من الجهاز">صورة</button>
               <button id="composer-video" class="btn ghost small" type="button" title="فيديو حتى 60 ثانية">فيديو</button>
               <button id="composer-audio" class="btn ghost small" type="button" title="تسجيل صوتي حتى 3 دقائق">تسجيل صوتي</button>
-              <button id="thread-add" class="btn ghost small" type="button" title="أضف منشور للتسلسل">+ سلسلة</button>
+              <button id="thread-add" class="btn ghost small" type="button" title="إضافة تكملة للسلسلة" aria-label="إضافة تكملة للسلسلة">+ تكملة</button>
               <span id="composer-count" class="counter" dir="ltr" hidden></span>
             </div>
             <button id="post-submit" class="btn primary" type="button">نشر</button>
@@ -315,6 +315,8 @@
         <div class="card" id="account-card">
           <h2 class="card-title">الحساب</h2>
           <p class="hint" id="code-warning">احفظ رمزك في مكان آمن. لا يمكن استرجاعه إذا نسيته.</p>
+          <button id="export-data" class="btn ghost wide" type="button">تصدير بياناتي</button>
+          <p class="hint">ملف JSON فيه بيانات حسابك و منشوراتك.</p>
           <button id="logout" class="btn ghost wide" type="button">تسجيل الخروج</button>
         </div>
 
@@ -756,6 +758,6 @@
       <button id="user-card-close" class="btn ghost" type="button">إغلاق</button>
     </div>
   </div>
-  <script type="module" src="/app.js?v=7.18"></script>
+  <script type="module" src="/app.js?v=7.19"></script>
 </body>
 </html>

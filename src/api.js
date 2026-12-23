@@ -1701,6 +1701,36 @@ async function createUserReport(request, env, targetId) {
   return json({ ok: true }, 201);
 }
 
+/** تصدير بيانات المستخدم: حسابه و منشوراته و ردوده، بصيغة JSON. */
+async function exportMyData(request, env) {
+  const user = await requireActiveUser(request, env);
+  await rate(user, env, `export:${user.id}`, 3, 60 * 60 * 1000, 'التصدير كثير في وقت قصير.');
+  const { results: posts } = await env.DB.prepare(
+    `SELECT id, text, created_at, parent_id, quoted_id, short_code
+       FROM posts WHERE user_id = ? AND deleted_at IS NULL ORDER BY created_at ASC`
+  )
+    .bind(user.id)
+    .all();
+  const { results: replies } = await env.DB.prepare(
+    `SELECT id, post_id, text, created_at FROM replies WHERE user_id = ? AND deleted_at IS NULL ORDER BY created_at ASC`
+  )
+    .bind(user.id)
+    .all();
+  const { results: likes } = await env.DB.prepare(
+    'SELECT post_id, created_at FROM likes WHERE user_id = ? ORDER BY created_at ASC'
+  )
+    .bind(user.id)
+    .all();
+  return json({
+    exported_at: now(),
+    app: 'لمتنا',
+    user: { id: user.id, username: user.username, name: user.display_name, bio: user.bio, created_at: user.created_at },
+    posts: posts || [],
+    replies: replies || [],
+    likes: likes || [],
+  });
+}
+
 async function deleteAccount(request, env) {
   const user = await requireUser(request, env);
   if (user.is_owner) {
@@ -4331,6 +4361,7 @@ export async function handleApi(request, env, ctx, url) {
     if (path === '/api/me' && method === 'GET') return await getMe(request, env);
     if (path === '/api/me' && (method === 'PATCH' || method === 'PUT')) return await patchMe(request, env);
     if (path === '/api/me' && method === 'DELETE') return await deleteAccount(request, env);
+    if (path === '/api/me/export' && method === 'GET') return await exportMyData(request, env);
     if (path === '/api/me/avatar' && method === 'PUT') return await putAvatar(request, env);
     if (path === '/api/me/posts' && method === 'GET') return await myPosts(request, env);
     if (path === '/api/me/saved' && method === 'GET') return await listSaved(request, env);

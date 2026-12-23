@@ -736,7 +736,6 @@ $('#post-submit').addEventListener('click', async () => {
       const data = await api('/api/posts', { method: 'POST', body });
       last = data.post;
       created = created || data.post;
-      maybeAskPush();
       parentId = parentId || data.post.id;   // باقي السلسلة تتربط بالأول
     }
     if (state.pendingImage && last) {
@@ -787,6 +786,8 @@ $('#post-submit').addEventListener('click', async () => {
     }
     await loadWall(true);
     toast(lines.length > 1 ? 'تم نشر السلسلة' : 'تم النشر');
+    // طلب الإشعارات مرة واحدة، بعد أول منشور و بهدوء
+    setTimeout(() => maybeAskPush(), 1500);
   } catch (error) {
     // لو المنشور اتعمل و الوسيط فشل، بنشيل المنشور الفاضي و نقول السبب
     if (created && lines.length === 1) {
@@ -1074,7 +1075,7 @@ function renderUserCard(data) {
       data.is_following = res.is_following;
       data.followers = res.followers;
       renderUserCard(data);
-      if (data.is_following) maybeAskPush();
+      /* طلب الإشعارات بعد أول منشور فقط، مش بعد المتابعة */
     } catch (error) {
       toast(error.message, true);
       followButton.disabled = false;
@@ -1363,6 +1364,26 @@ async function runSearch(query) {
     box.replaceChildren(el('p', { class: 'hint', text: error.message }));
   }
 }
+
+$('#export-data')?.addEventListener('click', async () => {
+  const button = $('#export-data');
+  button.disabled = true;
+  try {
+    const data = await api('/api/me/export');
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = el('a', { href: url, download: `lametna-${data.user?.username || 'data'}.json` });
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+    toast('تم تصدير بياناتك');
+  } catch (error) {
+    toast(error.message || 'تعذّر التصدير', true);
+  } finally {
+    button.disabled = false;
+  }
+});
 
 $('#tag-back')?.addEventListener('click', () => {
   history.pushState(null, '', '/');
@@ -3279,6 +3300,22 @@ $('#pf-cover-input')?.addEventListener('change', async (event) => {
 
 const NEWS_STATE = { category: 'top', categories: [], loading: false };
 
+// هيكل عظمي للأخبار بدل نص «جارٍ التحميل» الطويل
+function newsSkeleton(count = 5) {
+  const cards = [];
+  for (let i = 0; i < count; i += 1) {
+    cards.push(
+      el('div', { class: 'news-card skeleton-card', 'aria-hidden': 'true' },
+        el('div', { class: 'sk sk-line sk-line-lg' }),
+        el('div', { class: 'sk sk-line' }),
+        el('div', { class: 'sk sk-line sk-line-sm' }),
+        el('div', { class: 'sk sk-line sk-line-xs' })
+      )
+    );
+  }
+  return cards;
+}
+
 async function loadNews(force = false) {
   const list = $('#news-list');
   const cats = $('#news-cats');
@@ -3290,7 +3327,7 @@ async function loadNews(force = false) {
   if (!list) return;
   if (NEWS_STATE.loading && !force) return;
   NEWS_STATE.loading = true;
-  list.replaceChildren(el('p', { class: 'hint', text: 'جارٍ تحميل الأخبار…' }));
+  list.replaceChildren(...newsSkeleton());
   if (NEWS_STATE.category === 'trend') {
     try {
       const t = await api('/api/news/trends');
@@ -3633,7 +3670,7 @@ async function loadUserPage(userId) {
             posts: user.posts || 0,
             isMe: false,
           });
-          if (data.is_following) maybeAskPush();
+          /* طلب الإشعارات بعد أول منشور فقط، مش بعد المتابعة */
         } catch (error) {
           toast(error.message, true);
         } finally {
@@ -4875,7 +4912,6 @@ function openRoom(code) {
 
   client.start();
   updateMicButton();
-  maybeAskPush();
   // منفذ تشخيصي للفحص الآلي فقط (بلا أي بيانات حساسة).
   try {
     window.__room = client;
@@ -5552,7 +5588,11 @@ function showStory() {
     }
   }
 
-  storyState.timer = setTimeout(() => nextStory(), story.kind === 'image' ? 6000 : 5000);
+  const duration = story.kind === 'image' ? 6000 : 5000;
+  // الشريط يتحرك بنفس مدة القصة عشان المستخدم يشوف المدة الباقية
+  const fill = $('#story-progress .story-fill.active');
+  if (fill) fill.style.animationDuration = `${duration}ms`;
+  storyState.timer = setTimeout(() => nextStory(), duration);
 }
 
 function nextStory() {
