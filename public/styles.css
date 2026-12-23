@@ -966,7 +966,7 @@ textarea { resize: vertical; min-height: 72px; }
   padding: 0;
 }
 .site-footer-line { margin: 0; color: var(--muted); font-size: .875rem; }
-.site-footer-tagline { margin: 0 0 0 .5rem; color: var(--muted); font-size: .8125rem; white-space: nowrap; }
+.site-footer-tagline { margin: 0 0 0 .5rem; color: var(--muted); font-size: 14px; white-space: nowrap; }
 .site-footer-tagline::before { content: '· '; }
 @media (max-width: 640px) { .site-footer-tagline { display: none; } }
 /* الفوتر في الصفحة الرئيسية بس؛ باقي الشاشات بتسيب مساحة شريط التبويبات فقط */
@@ -1647,3 +1647,12 @@ body:not(.view-timeline) #app { padding-bottom: calc(64px + env(safe-area-inset-
 .composer-series select { flex: 0 0 auto; max-width: 100%; }
 .composer-series input { flex: 1 1 160px; min-width: 0; }
 .composer-series input[hidden] { display: none; }
+
+/* أزرار التابات في القائمة الجانبية على الديسكتوب: منطقة لمس 44 */
+@media (min-width: 900px) { button.tab { min-height: 44px; } }
+
+/* الديسكتوب: توسيط الكتلة (الخط الزمني + القائمة الجانبية) بدل ما المحتوى يبقى مدفوع لليمين */
+@media (min-width: 900px) {
+  #app { margin-inline-start: calc(50% - 264px); margin-inline-end: auto; }
+  .bottom-nav { inset-inline-start: calc(50% - 496px); }
+}

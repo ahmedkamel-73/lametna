@@ -1970,10 +1970,14 @@ function renderPost(post, { compact = false, chain = null, full = false } = {}) 
     // في الخط الزمني: أول 600 حرف بس + «اقرأ المزيد». في صفحة المنشور/السلسلة: النص كامل.
     const FOLD = 600;
     const tooLong = !full && !compact && post.text.length > FOLD + 80;
-    const shown = tooLong ? `${post.text.slice(0, FOLD).trim()}…` : post.text;
+    let shown = tooLong ? `${post.text.slice(0, FOLD).trim()}…` : post.text;
+    // لينك بيتحوّل لإمبيد: ما نعرضش نصه الخام فوق الفيديو
+    const embedUrl = firstUrl(shown);
+    if (embedUrl && videoEmbedFor(embedUrl)) {
+      shown = shown.replace(embedUrl, '').replace(/\n{3,}/g, '\n\n').trim();
+    }
     if (post.chapter_title) parts.push(el('p', { class: 'post-chapter', text: post.chapter_title }));
-    const textEl = el('p', { class: 'post-text' }, ...textNodes(shown));
-    parts.push(textEl);
+    if (shown.trim()) parts.push(el('p', { class: 'post-text' }, ...textNodes(shown)));
     if (tooLong) {
       const more = el('button', { class: 'read-more', type: 'button', text: 'اقرأ المزيد' });
       more.addEventListener('click', () => {
