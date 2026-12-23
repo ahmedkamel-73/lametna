@@ -3070,6 +3070,8 @@ function openRoom(code) {
 
   const client = new RoomClient(code.toUpperCase());
   state.room = client;
+  // على بيئة الفحص بس: مرجع للتشخيص من الكونسول. ما بيشتغلش على الإنتاج.
+  if (location.hostname.includes('staging')) window.__room = client;
 
   $('#room').hidden = false;
   $('#room-name').textContent = 'غرفة ' + code.toUpperCase();
@@ -3111,6 +3113,7 @@ function openRoom(code) {
     if (self.role === 'host') loadRoomRecordings(code);
   });
   client.addEventListener('presence', (event) => renderMembers(event.detail.members));
+  client.addEventListener('levels', (event) => applySpeaking(event.detail.speaking));
   client.addEventListener('recording', (event) => {
     const on = !!event.detail.on;
     $('#rec-banner').hidden = !on;
@@ -3131,6 +3134,27 @@ function openRoom(code) {
       loadRoomRecordings(code);
     }
   });
+  client.addEventListener('reaction', (event) => showReaction(event.detail.peerId, event.detail.kind));
+  client.addEventListener('mic', () => syncRoomControls());
+  client.addEventListener('mic-request', (event) => {
+    if (client.self?.role === 'host' || client.self?.role === 'cohost') {
+      toast(`${event.detail.name || 'مشارك'} يطلب الميكروفون`);
+    }
+    syncRoomControls();
+  });
+  client.addEventListener('mic-request-sent', () => {
+    toast('وصل طلبك للمضيف');
+    syncRoomControls();
+  });
+  client.addEventListener('mic-denied', () => {
+    toast('رفض المضيف طلب الميكروفون', true);
+    syncRoomControls();
+  });
+  client.addEventListener('force-unmute', () => {
+    toast('وافق المضيف على فتح ميكروفونك');
+    updateMicButton();
+    syncRoomControls();
+  });
   client.addEventListener('recording-progress', (event) => {
     if (!client.isHost() || !event.detail.pending) return;
     $('#rec-banner-text').textContent = `جارٍ الحفظ… المتبقي ${event.detail.pending}`;
@@ -3145,9 +3169,10 @@ function openRoom(code) {
     renderChat();
   });
   client.addEventListener('role', (event) => {
-    const label = event.detail.role === 'host' ? 'مضيف' : event.detail.role === 'cohost' ? 'مساعد' : 'مستمع';
+    const label = event.detail.role === 'host' ? 'مضيف' : event.detail.role === 'cohost' ? 'مضيف شريك' : 'مستمع';
     toast(`جاء دورك: ${label}`);
     renderMembers(client.members);
+    syncRoomControls();
   });
   client.addEventListener('force-mute', (event) => {
     showRoomNotice(`تم كتم صوتك بواسطة ${event.detail.by || 'المضيف'}.`);
@@ -3250,22 +3275,155 @@ function renderMembers(members) {
   for (const member of members) {
     const isMe = member.peerId === client?.self?.peerId;
     // الدور في مكانه، و حالة الصوت في مكانها: «متحدث» أو «الميكروفون مغلق»، لا «مستمع» بجانب «ميك مفتوح».
-    const roleLabel = member.role === 'host' ? 'مضيف' : member.role === 'cohost' ? 'مساعد' : '';
+    const roleLabel = member.role === 'host' ? 'مضيف' : member.role === 'cohost' ? 'مضيف شريك' : '';
     const stateLabel = member.muted ? 'الميكروفون مغلق' : 'متحدث';
-    const flags = `${member.muted ? '🔇' : '🎙️'}${member.hand ? ' ✋' : ''}`;
+    const flags = `${member.muted ? '🔇' : '🎙️'}${member.hand ? ' ✋' : ''}${member.micRequest ? ' 🎤' : ''}`;
     const node = el(
       'div',
-      { class: `member${isMe ? ' me' : ''}` },
+      { class: `member${isMe ? ' me' : ''}${state.speaking?.[member.peerId] ? ' speaking' : ''}` },
       el('div', { class: 'member-name', text: isMe ? 'أنت' : member.name }),
       el('div', { class: 'member-role', text: roleLabel ? `${roleLabel} · ${stateLabel}` : stateLabel }),
       el('div', { class: 'member-flags', text: flags })
     );
+    node.dataset.peer = member.peerId;
     node.addEventListener('click', () => openMemberSheet(member, isMe));
     box.append(node);
   }
   renderDmTargets(members);
+  syncRoomControls();
   updateRoomMini();
 }
+
+/** مؤشر المتحدث: بنغيّر الكلاس بس من غير ما نعيد رسم القايمة كلها. */
+function applySpeaking(speaking) {
+  state.speaking = speaking || {};
+  for (const node of $('#members').children) {
+    node.classList.toggle('speaking', !!state.speaking[node.dataset.peer]);
+  }
+}
+
+/** أزرار المضيف/المساعد و شريط طلب الميكروفون. */
+function syncRoomControls() {
+  const client = state.room;
+  if (!client) return;
+  const role = client.self?.role;
+  const manager = role === 'host' || role === 'cohost';
+  const muteAll = $('#mute-all');
+  if (muteAll) muteAll.hidden = !manager;
+  renderMicBar(manager);
+}
+
+function renderMicBar(manager) {
+  const client = state.room;
+  const bar = $('#mic-req-bar');
+  const text = $('#mic-req-text');
+  const ok = $('#mic-req-ok');
+  const no = $('#mic-req-no');
+  // لو الصفحة المحمّلة نسخة قديمة من الـHTML، العناصر دي مش موجودة: نتجاهل بهدوء
+  if (!bar || !text || !ok || !no) return;
+  bar.hidden = true;
+  ok.hidden = true;
+  no.hidden = true;
+  ok.textContent = 'موافقة';
+  if (!client) return;
+  const pending = (client.members || []).filter((m) => m.micRequest && m.peerId !== client.self?.peerId);
+  if (manager && pending.length) {
+    const first = pending[0];
+    text.textContent = pending.length > 1
+      ? `${first.name} يطلب الميكروفون (و ${pending.length - 1} آخر).`
+      : `${first.name} يطلب الميكروفون.`;
+    ok.hidden = false;
+    no.hidden = false;
+    ok.onclick = () => client.decideMic(first.peerId, true);
+    no.onclick = () => client.decideMic(first.peerId, false);
+    bar.hidden = false;
+    return;
+  }
+  if (manager) return;
+  if (client.micRequest) {
+    text.textContent = 'طلبك للميكروفون معلق عند المضيف.';
+    bar.hidden = false;
+    return;
+  }
+  if (client.muted && !client.micDenied) {
+    text.textContent = 'الميكروفون مغلق. تقدر تطلب الميكروفون من المضيف.';
+    ok.textContent = 'طلب الميكروفون';
+    ok.hidden = false;
+    ok.onclick = () => {
+      client.requestMic();
+      renderMicBar(false);
+    };
+    bar.hidden = false;
+  }
+}
+
+/* ---------------- الرأيكشنات ---------------- */
+
+const REACTIONS = [
+  { kind: 'heart', icon: '❤️', label: 'قلب' },
+  { kind: 'clap', icon: '👏', label: 'تصفيق' },
+  { kind: 'laugh', icon: '😂', label: 'ضحك' },
+  { kind: 'like', icon: '👍', label: 'إعجاب' },
+  { kind: 'thanks', icon: '🙏', label: 'شكرًا' },
+];
+
+function reactionMeta(kind) {
+  return REACTIONS.find((item) => item.kind === kind) || null;
+}
+
+function toggleReactBar(force) {
+  const bar = $('#react-bar');
+  const button = $('#react-toggle');
+  if (!bar || !button) return;
+  const open = typeof force === 'boolean' ? force : bar.hidden;
+  bar.hidden = !open;
+  button.setAttribute('aria-expanded', String(open));
+  button.classList.toggle('on', open);
+}
+
+/** رأيكشن طاير من عند صاحب الاسم، و بيختفي لوحده بعد ثانيتين و نص. */
+function showReaction(peerId, kind) {
+  const meta = reactionMeta(kind);
+  const layer = $('#react-layer');
+  if (!meta || !layer) return;
+  const row = [...$('#members').children].find((node) => node.dataset.peer === peerId);
+  const box = layer.getBoundingClientRect();
+  let x = box.width / 2;
+  if (row) {
+    const rect = row.getBoundingClientRect();
+    x = rect.left - box.left + rect.width / 2;
+  }
+  // ما نزحمش الشاشة: 12 رأيكشن في المرة الواحدة
+  while (layer.children.length >= 12) layer.firstElementChild?.remove();
+  const node = el('span', { class: 'react-float', text: meta.icon });
+  node.style.left = `${Math.max(8, Math.min(box.width - 40, x))}px`;
+  node.style.bottom = '5.5rem';
+  layer.append(node);
+  setTimeout(() => node.remove(), 2700);
+  if (row) {
+    const ping = el('span', { class: 'react-ping', text: meta.icon });
+    row.append(ping);
+    setTimeout(() => ping.remove(), 950);
+  }
+  const live = $('#react-live');
+  if (live) live.textContent = `${row ? row.querySelector('.member-name')?.textContent || '' : ''} أرسل ${meta.label}`;
+}
+
+$('#react-toggle')?.addEventListener('click', () => toggleReactBar());
+$('#react-bar')?.addEventListener('click', (event) => {
+  const button = event.target.closest('[data-react]');
+  if (!button) return;
+  const client = state.room;
+  if (!client) return;
+  client.react(button.dataset.react);
+});
+
+$('#mute-all')?.addEventListener('click', () => {
+  const client = state.room;
+  if (!client) return;
+  if (!confirm('سيُكتم ميكروفون كل المتحدثين في الغرفة. هل نكمل؟')) return;
+  client.muteAll();
+});
 
 function updateMicButton() {
   const client = state.room;
@@ -3398,6 +3556,8 @@ async function leaveRoom(silent) {
     state.room.leave();
     state.room = null;
   }
+  state.speaking = {};
+  toggleReactBar(false);
   $('#room').hidden = true;
   hideRoomMini();
   if (!silent) loadRooms();

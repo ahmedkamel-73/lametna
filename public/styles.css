@@ -348,7 +348,25 @@ textarea { resize: vertical; }
 
 .room-body { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .members-panel { padding: .6rem .8rem; border-bottom: 1px solid var(--line); }
-.panel-title { margin: 0 0 .4rem; font-size: .85rem; color: var(--muted); font-weight: 600; }
+.panel-title { margin: 0 0 .4rem; font-size: .85rem; color: var(--muted); font-weight: 600; display: flex; align-items: center; gap: .5rem; }
+.panel-title .btn { font-size: .72rem; padding: .15rem .5rem; min-height: 32px; }
+
+/* شريط طلب الميكروفون: للمستمع يطلب، و للمضيف يوافق أو يرفض */
+.mic-req-bar {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  flex-wrap: wrap;
+  margin: .4rem auto;
+  padding: .45rem .8rem;
+  max-width: 720px;
+  background: var(--soft);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  font-size: .85rem;
+}
+.mic-req-bar[hidden] { display: none; }
+.mic-req-bar #mic-req-text { flex: 1 1 12rem; }
 .members { display: flex; gap: .5rem; overflow-x: auto; padding-bottom: .3rem; }
 .member { min-width: 92px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: .5rem; text-align: center; cursor: pointer; }
 .member.me { border-color: var(--brand); background: var(--soft); }
@@ -356,6 +374,9 @@ textarea { resize: vertical; }
 .member-role { font-size: .7rem; color: var(--muted); }
 .member-flags { font-size: .8rem; height: 1.2em; }
 .member.speaking { box-shadow: 0 0 0 2px var(--ok) inset; }
+.member.speaking .member-flags { animation: memberPulse 1.1s ease-in-out infinite; }
+@keyframes memberPulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.18); } }
+@media (prefers-reduced-motion: reduce) { .member.speaking .member-flags { animation: none; } }
 
 .chat-panel { flex: 1; display: flex; flex-direction: column; min-height: 0; padding: .5rem .8rem 0; }
 .chat-tabs { display: flex; gap: .3rem; margin-bottom: .4rem; }
@@ -383,6 +404,63 @@ textarea { resize: vertical; }
 .sheet-card h3 { margin: 0 0 .3rem; font-size: 1rem; }
 
 .audio-sink { position: absolute; width: 0; height: 0; overflow: hidden; }
+
+/* الرأيكشنات: شريط صغير فوق الأزرار، و الرأيكشن بيطفو و يختفي */
+.react-bar {
+  display: flex;
+  gap: .4rem;
+  justify-content: center;
+  padding: .4rem .6rem;
+  border-top: 1px solid var(--line);
+  background: var(--glass);
+}
+.react-bar[hidden] { display: none; }
+.react-btn {
+  font-size: 1.3rem;
+  line-height: 1;
+  min-width: 48px;
+  min-height: 44px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  border-radius: 12px;
+  cursor: pointer;
+}
+.react-btn:active { transform: scale(.94); }
+.react-layer { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 40; }
+.react-float {
+  position: absolute;
+  font-size: 1.8rem;
+  line-height: 1;
+  animation: reactRise 2.6s ease-out forwards;
+  will-change: transform, opacity;
+}
+@keyframes reactRise {
+  0% { transform: translateY(0) scale(.8); opacity: 0; }
+  15% { transform: translateY(-10px) scale(1.1); opacity: 1; }
+  100% { transform: translateY(-120px) scale(1); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .react-float { animation-duration: .9s; }
+}
+.member .react-ping {
+  position: absolute;
+  inset-inline-end: -2px;
+  top: -6px;
+  font-size: .95rem;
+  animation: reactRise .9s ease-out forwards;
+}
+.member { position: relative; }
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
 
 .toast {
   position: fixed; inset-inline: 0; bottom: 1.2rem; margin: 0 auto;

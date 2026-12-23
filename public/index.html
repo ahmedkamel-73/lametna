@@ -13,7 +13,7 @@
   <link rel="apple-touch-icon" href="/icons/icon-192.png">
   <style>html{background:#fef7ec}html[data-theme="dark"]{background:#141210}</style>
   <script src="/theme.js?v=3.28"></script>
-  <link rel="stylesheet" href="/styles.css?v=3.43">
+  <link rel="stylesheet" href="/styles.css?v=3.45">
 </head>
 <body>
   <div id="push-ask" class="push-ask" hidden>
@@ -413,13 +413,20 @@
       <span class="rec-dot" aria-hidden="true"></span>
       <span id="rec-banner-text">الغرفة تُسجَّل الآن</span>
     </div>
+    <div id="mic-req-bar" class="mic-req-bar" hidden>
+      <span id="mic-req-text"></span>
+      <button id="mic-req-ok" class="btn primary small" type="button" hidden>موافقة</button>
+      <button id="mic-req-no" class="btn ghost small" type="button" hidden>رفض</button>
+    </div>
     <section id="room-recs" class="room-recs" hidden>
       <h3 class="panel-title">تسجيلات الغرفة</h3>
       <div id="room-recs-list" class="mini-list"></div>
     </section>
     <div class="room-body">
       <section class="members-panel">
-        <h3 class="panel-title">الموجودون <span id="member-count">0</span></h3>
+        <h3 class="panel-title">الموجودون <span id="member-count">0</span>
+          <button id="mute-all" class="btn ghost small" type="button" hidden>كتم الجميع</button>
+        </h3>
         <div id="members" class="members"></div>
       </section>
       <section class="chat-panel">
@@ -445,16 +452,28 @@
       <button id="rec-toggle" class="ctrl" type="button" aria-pressed="false" hidden>
         <span class="ctrl-icon">⏺</span><span class="ctrl-label">تسجيل</span>
       </button>
+      <button id="react-toggle" class="ctrl" type="button" aria-pressed="false" aria-expanded="false">
+        <span class="ctrl-icon">😊</span><span class="ctrl-label">رأيكشن</span>
+      </button>
       <button id="chat-toggle" class="ctrl" type="button" aria-pressed="false">
         <span class="ctrl-icon">💬</span><span class="ctrl-label">الشات</span>
       </button>
     </footer>
+    <div id="react-bar" class="react-bar" role="group" aria-label="الرأيكشنات" hidden>
+      <button class="react-btn" type="button" data-react="heart" aria-label="قلب">❤️</button>
+      <button class="react-btn" type="button" data-react="clap" aria-label="تصفيق">👏</button>
+      <button class="react-btn" type="button" data-react="laugh" aria-label="ضحك">😂</button>
+      <button class="react-btn" type="button" data-react="like" aria-label="إعجاب">👍</button>
+      <button class="react-btn" type="button" data-react="thanks" aria-label="شكرًا">🙏</button>
+    </div>
+    <div id="react-layer" class="react-layer" aria-hidden="true"></div>
+    <p id="react-live" class="sr-only" role="status" aria-live="polite"></p>
     <div id="member-sheet" class="sheet" hidden>
       <div class="sheet-card">
         <h3 id="sheet-title">خيارات</h3>
-        <button class="btn wide" data-act="promote" type="button">ترقية لمساعد</button>
-        <button class="btn wide" data-act="demote" type="button">إرجاع لمستمع</button>
-        <button class="btn wide danger" data-act="mute" type="button">كتم مؤقت</button>
+        <button class="btn wide" data-act="promote" type="button">تعيين مضيف شريك</button>
+        <button class="btn wide" data-act="demote" type="button">إرجاع إلى مستمع</button>
+        <button class="btn wide danger" data-act="mute" type="button">كتم الميكروفون</button>
         <button class="btn wide danger" data-act="kick" type="button">طرد</button>
         <button class="btn ghost wide" data-act="cancel" type="button">إلغاء</button>
       </div>
@@ -544,6 +563,6 @@
       <button id="user-card-close" class="btn ghost" type="button">إغلاق</button>
     </div>
   </div>
-  <script type="module" src="/app.js?v=3.73"></script>
+  <script type="module" src="/app.js?v=3.80"></script>
 </body>
 </html>

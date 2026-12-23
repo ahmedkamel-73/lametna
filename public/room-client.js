@@ -55,6 +55,11 @@ export class RoomClient extends EventTarget {
     this.reported = false;
     this.sfu = { mode: 'mesh', publishSession: '', pubPc: null, subs: new Map(), speakerCap: 6, maxMembers: 10 };
     // تسجيل الغرفة: بيشتغل عند المضيف بس، و بيتبعت على أجزاء للسيرفر أول بأول
+    this.micRequest = false;      // طلب ميكروفون معلق عند المضيف
+    this.levels = new Map();      // trackId -> محلل مستوى الصوت
+    this.meterCtx = null;
+    this.meterTimer = null;
+    this.speaking = {};           // peerId -> بيتكلم دلوقت
     this.rec = { on: false, id: '', recorder: null, ctx: null, dest: null, sources: new Map(), seq: 0, queue: [], busy: false, mime: '', startedAt: 0, sent: 0, failed: 0, roomState: { on: false } };
     this.onPageHide = () => {
       // بنسجّل بس لما الصفحة تختفي، و إلا الحدث بيجي مرتين و بيلخبط الطابور
@@ -74,6 +79,7 @@ export class RoomClient extends EventTarget {
     // ندخل الغرفة و نسمع و نكتب، و لو الإذن جه بعدها بيدخل في الأقران الجدد.
     const mic = this.initMic();
     await Promise.race([mic, new Promise((resolve) => setTimeout(resolve, 10000))]);
+    this.startMeters();
     this.connect();
   }
 
@@ -315,6 +321,21 @@ export class RoomClient extends EventTarget {
         this.applyMute(true);
         this.emit('force-mute', { by: msg.by });
         break;
+      case 'force-unmute':
+        this.micRequest = false;
+        this.applyMute(false);
+        this.emit('force-unmute', { by: msg.by });
+        break;
+      case 'mic-request':
+        this.emit('mic-request', { peerId: msg.peerId, name: msg.name });
+        break;
+      case 'mic-denied':
+        this.micRequest = false;
+        this.emit('mic-denied', { by: msg.by });
+        break;
+      case 'reaction':
+        this.emit('reaction', { peerId: msg.peerId, name: msg.name, kind: msg.kind, at: msg.at });
+        break;
       case 'pong':
         this.lastPong = Date.now();
         break;
@@ -478,10 +499,11 @@ export class RoomClient extends EventTarget {
       const audio = document.createElement('audio');
       audio.autoplay = true;
       audio.playsInline = true;
+      audio.dataset.peer = peerId;
       entry.audio = audio;
+      document.getElementById('audio-sink')?.append(audio);
       pc.addEventListener('track', (event) => {
         audio.srcObject = event.streams[0] || new MediaStream([event.track]);
-        document.getElementById('audio-sink')?.append(audio);
         audio.play().catch(() => {});
         this.syncRecordingGraph();
       });
@@ -547,6 +569,7 @@ export class RoomClient extends EventTarget {
     const audio = document.createElement('audio');
     audio.autoplay = true;
     audio.playsInline = true;
+    audio.dataset.peer = peerId;
     document.getElementById('audio-sink')?.append(audio);
 
     entry = { pc, audio, pending: [] };
@@ -1108,6 +1131,189 @@ export class RoomClient extends EventTarget {
 
   /* ---------------- أوامر ---------------- */
 
+  /* ---------------- مؤشر المتحدث ---------------- */
+
+  /** سياق صوت للتحليل بس (مش بيطلع صوت). المتصفح بيوقفه لحد أول لمسة. */
+  meterContext() {
+    if (this.meterCtx) return this.meterCtx;
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return null;
+    try {
+      this.meterCtx = new Ctx();
+    } catch {
+      return null;
+    }
+    const resume = () => {
+      try {
+        this.meterCtx?.resume?.().catch(() => {});
+      } catch {
+        /* ignore */
+      }
+    };
+    this.meterResume = resume;
+    document.addEventListener('pointerdown', resume, { passive: true });
+    document.addEventListener('keydown', resume);
+    resume();
+    return this.meterCtx;
+  }
+
+  /** كل المسارات اللي المفروض نقيس صوتها، و صاحب كل مسار. */
+  meterStreams() {
+    const out = [];
+    const seen = new Set();
+    if (this.stream) {
+      out.push({ peerId: this.self?.peerId || '', stream: this.stream });
+      seen.add(this.stream.id);
+    }
+    // الأهم: بنقيس اللي بيتشغّل فعلاً في الصفحة، مش بس اللي في الخرايط الداخلية،
+    // عشان أي مسار بعيد بيوصل الصوت لازم يبان عليه المؤشر.
+    for (const audio of document.querySelectorAll('#audio-sink audio[data-peer]')) {
+      const stream = audio.srcObject;
+      if (!stream || seen.has(stream.id)) continue;
+      seen.add(stream.id);
+      out.push({ peerId: audio.dataset.peer || '', stream });
+    }
+    const add = (peerId, entry) => {
+      const stream = entry?.audio?.srcObject;
+      if (stream) {
+        if (!seen.has(stream.id)) {
+          seen.add(stream.id);
+          out.push({ peerId, stream });
+        }
+        return;
+      }
+      // لو المتصفح ما وصّلش المسار بعنصر صوت، بناخده من مستقبلات الاتصال نفسه
+      try {
+        const tracks = (entry?.pc?.getReceivers?.() || []).map((r) => r.track).filter((t) => t && t.kind === 'audio');
+        if (tracks.length) out.push({ peerId, stream: new MediaStream(tracks) });
+        return;
+      } catch {
+        /* ignore */
+      }
+    };
+    for (const [peerId, entry] of this.peers) add(peerId, entry);
+    for (const [peerId, entry] of this.sfu.subs) add(peerId, entry);
+    return out;
+  }
+
+  startMeters() {
+    this.meterContext();
+    if (this.meterTimer) return;
+    this.meterTimer = setInterval(() => this.sampleLevels(), 120);
+  }
+
+  stopMeters() {
+    clearInterval(this.meterTimer);
+    this.meterTimer = null;
+    for (const meter of this.levels.values()) {
+      try {
+        meter.source?.disconnect();
+      } catch {
+        /* ignore */
+      }
+    }
+    this.levels.clear();
+    this.speaking = {};
+    document.removeEventListener('pointerdown', this.meterResume || (() => {}));
+    document.removeEventListener('keydown', this.meterResume || (() => {}));
+    try {
+      Promise.resolve(this.meterCtx?.close()).catch(() => {});
+    } catch {
+      /* ignore */
+    }
+    this.meterCtx = null;
+  }
+
+  /**
+   * مستوى الصوت لكل مسار: عتبة عالية شوية عشان الضوضاء ما تشغّلش المؤشر،
+   * و المؤشر بيفضل شغال 400 مللي بعد آخر صوت عشان ما يرفرفش، و بيقفل بسرعة لما يسكت.
+   */
+  sampleLevels() {
+    const ctx = this.meterCtx;
+    if (!ctx) return;
+    if (ctx.state !== 'running') {
+      try {
+        ctx.resume().catch(() => {});
+      } catch {
+        /* ignore */
+      }
+      return;
+    }
+    const now = Date.now();
+    const alive = new Set();
+    const speaking = {};
+    for (const { peerId, stream } of this.meterStreams()) {
+      // المهم: المصدر بيتعمل من الـMediaStream الأصلي نفسه. لو لفّينا المسار البعيد
+      // في MediaStream جديد، كروم بيخرجه صامت، و المؤشر ما بينورش للمشاركين.
+      const tracks = stream.getAudioTracks().filter((track) => track.readyState === 'live');
+      if (!tracks.length) continue;
+      const key = stream.id || tracks[0].id;
+      alive.add(key);
+      let meter = this.levels.get(key);
+      if (!meter) {
+        try {
+          const source = ctx.createMediaStreamSource(stream);
+          const analyser = ctx.createAnalyser();
+          analyser.fftSize = 512;
+          analyser.smoothingTimeConstant = 0.4;
+          source.connect(analyser);
+          meter = { source, analyser, data: new Uint8Array(analyser.fftSize), lastLoud: 0, peerId };
+          this.levels.set(key, meter);
+        } catch {
+          continue;
+        }
+      }
+      meter.peerId = peerId;
+      meter.analyser.getByteTimeDomainData(meter.data);
+      let sum = 0;
+      for (const value of meter.data) {
+        const diff = (value - 128) / 128;
+        sum += diff * diff;
+      }
+      const rms = Math.sqrt(sum / meter.data.length);
+      const anyEnabled = tracks.some((track) => track.enabled);
+      if (anyEnabled && rms > 0.02) meter.lastLoud = now;
+      if (peerId && meter.lastLoud && now - meter.lastLoud < 400) speaking[peerId] = true;
+    }
+    for (const key of [...this.levels.keys()]) {
+      if (alive.has(key)) continue;
+      try {
+        this.levels.get(key).source?.disconnect();
+      } catch {
+        /* ignore */
+      }
+      this.levels.delete(key);
+    }
+    const before = Object.keys(this.speaking).sort().join(',');
+    const after = Object.keys(speaking).sort().join(',');
+    this.speaking = speaking;
+    if (before !== after) this.emit('levels', { speaking });
+  }
+
+  /* ---------------- كتم الجميع و طلب الميكروفون ---------------- */
+
+  react(kind) {
+    const now = Date.now();
+    if (this.lastReact && now - this.lastReact < 280) return;
+    this.lastReact = now;
+    this.send({ t: 'reaction', kind });
+  }
+
+  muteAll() {
+    this.send({ t: 'mute-all' });
+  }
+
+  requestMic() {
+    if (this.micRequest) return;
+    this.micRequest = true;
+    this.send({ t: 'mic-request' });
+    this.emit('mic-request-sent', {});
+  }
+
+  decideMic(peerId, allow) {
+    this.send({ t: 'mic-decision', target: peerId, allow: !!allow });
+  }
+
   applyMute(muted) {
     this.muted = muted;
     if (this.stream) for (const track of this.stream.getAudioTracks()) track.enabled = !muted;
@@ -1163,6 +1369,7 @@ export class RoomClient extends EventTarget {
   }
 
   leave() {
+    this.stopMeters();
     this.intentional = true;
     this.closed = true;
     clearTimeout(this.reconnectTimer);

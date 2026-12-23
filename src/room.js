@@ -11,6 +11,9 @@ const HISTORY = 100;
 const ROLE_HOST = 'host';
 const ROLE_COHOST = 'cohost';
 const ROLE_LISTENER = 'listener';
+// الرأيكشنات: أنواع محددة، و سقف 3 في الثانية لكل مشارك عشان ما تبقاش زحمة.
+const REACTION_KINDS = ['heart', 'clap', 'laugh', 'like', 'thanks'];
+const REACTION_PER_SECOND = 3;
 
 const encoder = new TextEncoder();
 
@@ -119,6 +122,7 @@ export class RoomDO {
       // الجميع يدخل صامتًا، و الميكروفون يُفتح بطلب صريح من صاحبه (و هنا يُفرض سقف المتحدثين).
       muted: true,
       hand: false,
+      micRequest: false,
       sfuSession: '',
       sfuTrackName: '',
       joinedAt: Date.now(),
@@ -180,6 +184,7 @@ export class RoomDO {
           }
         }
         peer.muted = !!msg.muted;
+        if (!peer.muted) peer.micRequest = false;
         ws.serializeAttachment(peer);
         return this.broadcastPresence();
       }
@@ -229,6 +234,85 @@ export class RoomDO {
         return this.broadcast({ t: 'recording', ...state });
       }
 
+      case 'mute-all': {
+        if (peer.role !== ROLE_HOST && peer.role !== ROLE_COHOST) {
+          return safeSend(ws, { t: 'error', code: 'forbidden', message: 'كتم الجميع للمضيف والمضيف الشريك فقط.' });
+        }
+        let count = 0;
+        for (const target of this.ctx.getWebSockets()) {
+          const targetPeer = target.deserializeAttachment();
+          if (!targetPeer || targetPeer.peerId === peer.peerId) continue;
+          if (targetPeer.role === ROLE_HOST) continue;
+          if (targetPeer.role === ROLE_COHOST && peer.role !== ROLE_HOST) continue;
+          if (targetPeer.muted) continue;
+          targetPeer.muted = true;
+          targetPeer.micRequest = false;
+          target.serializeAttachment(targetPeer);
+          safeSend(target, { t: 'force-mute', muted: true, by: peer.name });
+          count += 1;
+        }
+        safeSend(ws, {
+          t: 'notice',
+          text: count ? 'تم كتم جميع المتحدثين.' : 'لا يوجد متحدثون مفتوحون الآن.',
+        });
+        return this.broadcastPresence();
+      }
+
+      case 'mic-request': {
+        if (peer.role === ROLE_HOST) return;
+        if (!peer.muted || peer.micRequest) return;
+        peer.micRequest = true;
+        ws.serializeAttachment(peer);
+        for (const target of this.ctx.getWebSockets()) {
+          const targetPeer = target.deserializeAttachment();
+          if (!targetPeer) continue;
+          if (targetPeer.role !== ROLE_HOST && targetPeer.role !== ROLE_COHOST) continue;
+          safeSend(target, { t: 'mic-request', peerId: peer.peerId, name: peer.name });
+        }
+        return this.broadcastPresence();
+      }
+
+      case 'mic-decision': {
+        if (peer.role !== ROLE_HOST && peer.role !== ROLE_COHOST) {
+          return safeSend(ws, { t: 'error', code: 'forbidden', message: 'الموافقة على الميكروفون للمضيف والمضيف الشريك فقط.' });
+        }
+        const target = this.findSocket(msg.target);
+        if (!target) return;
+        const targetPeer = target.deserializeAttachment();
+        if (!targetPeer || targetPeer.role === ROLE_HOST) return;
+        targetPeer.micRequest = false;
+        if (msg.allow) {
+          const speakers = this.members().filter((m) => m.peerId !== targetPeer.peerId && !m.muted).length;
+          if (speakers >= this.speakerCap()) {
+            return safeSend(ws, {
+              t: 'error',
+              code: 'mic_limit',
+              message: 'الحد الأقصى للمتحدثين مكتمل. اكتم أحد المتحدثين أولًا.',
+            });
+          }
+          targetPeer.muted = false;
+          target.serializeAttachment(targetPeer);
+          safeSend(target, { t: 'force-unmute', by: peer.name });
+        } else {
+          target.serializeAttachment(targetPeer);
+          safeSend(target, { t: 'mic-denied', by: peer.name });
+        }
+        return this.broadcastPresence();
+      }
+
+      case 'reaction': {
+        const kind = REACTION_KINDS.includes(msg.kind) ? msg.kind : '';
+        if (!kind) return;
+        const nowMs = Date.now();
+        const recent = (peer.reactions || []).filter((t) => nowMs - t < 1000);
+        if (recent.length >= REACTION_PER_SECOND) return;
+        recent.push(nowMs);
+        peer.reactions = recent;
+        ws.serializeAttachment(peer);
+        // ما بنخزنهاش: رأيكشن لحظي للكل، و بيختفي لوحده في الواجهة
+        return this.broadcast({ t: 'reaction', peerId: peer.peerId, name: peer.name, kind, at: nowMs });
+      }
+
       case 'chat': {
         const text = cleanMessage(msg.text);
         if (!text) return;
@@ -256,7 +340,7 @@ export class RoomDO {
 
       case 'mute': {
         if (peer.role !== ROLE_HOST && peer.role !== ROLE_COHOST) {
-          return safeSend(ws, { t: 'error', code: 'forbidden', message: 'الكتم للمضيف والمساعد فقط.' });
+          return safeSend(ws, { t: 'error', code: 'forbidden', message: 'الكتم للمضيف والمضيف الشريك فقط.' });
         }
         const target = this.findSocket(msg.target);
         if (!target) return;
@@ -265,7 +349,7 @@ export class RoomDO {
           return safeSend(ws, { t: 'error', code: 'forbidden', message: 'لا يمكنك كتم المضيف.' });
         }
         if (targetPeer.role === ROLE_COHOST && peer.role !== ROLE_HOST) {
-          return safeSend(ws, { t: 'error', code: 'forbidden', message: 'المضيف وحده يكتم المساعد.' });
+          return safeSend(ws, { t: 'error', code: 'forbidden', message: 'المضيف وحده يكتم المضيف الشريك.' });
         }
         targetPeer.muted = true;
         target.serializeAttachment(targetPeer);
@@ -275,7 +359,7 @@ export class RoomDO {
 
       case 'kick': {
         if (peer.role !== ROLE_HOST && peer.role !== ROLE_COHOST) {
-          return safeSend(ws, { t: 'error', code: 'forbidden', message: 'الطرد للمضيف والمساعد فقط.' });
+          return safeSend(ws, { t: 'error', code: 'forbidden', message: 'الطرد للمضيف والمضيف الشريك فقط.' });
         }
         const target = this.findSocket(msg.target);
         if (!target) return;
@@ -284,7 +368,7 @@ export class RoomDO {
           return safeSend(ws, { t: 'error', code: 'forbidden', message: 'لا يمكنك طرد المضيف.' });
         }
         if (targetPeer.role === ROLE_COHOST && peer.role !== ROLE_HOST) {
-          return safeSend(ws, { t: 'error', code: 'forbidden', message: 'المضيف وحده يستطيع طرد المساعد.' });
+          return safeSend(ws, { t: 'error', code: 'forbidden', message: 'المضيف وحده يستطيع طرد المضيف الشريك.' });
         }
         safeSend(target, { t: 'kicked', reason: `تم طردك بواسطة ${peer.name}`, by: peer.name });
         try {
