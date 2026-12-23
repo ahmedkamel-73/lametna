@@ -13,7 +13,7 @@
   <link rel="apple-touch-icon" href="/icons/icon-192.png">
   <style>html{background:#fef7ec}html[data-theme="dark"]{background:#141210}</style>
   <script src="/theme.js?v=3.28"></script>
-  <link rel="stylesheet" href="/styles.css?v=3.38">
+  <link rel="stylesheet" href="/styles.css?v=3.40">
 </head>
 <body>
   <div id="push-ask" class="push-ask" hidden>
@@ -483,8 +483,22 @@
       <button class="btn wide" data-post-act="story" type="button">انشرها في قصتك</button>
       <button class="btn wide" data-post-act="save" type="button">حفظ</button>
       <button class="btn wide" data-post-act="report" type="button">بلاغ</button>
+      <button class="btn wide" data-post-act="edit" type="button" hidden>تعديل المنشور</button>
       <button class="btn wide danger" data-post-act="delete" type="button" hidden>حذف</button>
       <button class="btn ghost wide" data-post-act="cancel" type="button">إلغاء</button>
+    </div>
+  </div>
+
+  <div id="edit-sheet" class="sheet" hidden>
+    <div class="sheet-card">
+      <h3>تعديل المنشور</h3>
+      <textarea id="edit-text" class="composer-input" maxlength="280" rows="4" dir="auto" placeholder="نص المنشور"></textarea>
+      <div class="edit-foot">
+        <span id="edit-count" class="counter" dir="ltr">0 / 280</span>
+      </div>
+      <p id="edit-error" class="hint bad" hidden></p>
+      <button id="edit-save" class="btn primary wide" type="button">حفظ التعديل</button>
+      <button id="edit-cancel" class="btn ghost wide" type="button">إلغاء</button>
     </div>
   </div>
 
@@ -494,6 +508,6 @@
       <button id="user-card-close" class="btn ghost" type="button">إغلاق</button>
     </div>
   </div>
-  <script type="module" src="/app.js?v=3.63"></script>
+  <script type="module" src="/app.js?v=3.64"></script>
 </body>
 </html>

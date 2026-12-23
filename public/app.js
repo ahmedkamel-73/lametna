@@ -1107,7 +1107,18 @@ function renderPost(post, { compact = false, chain = null } = {}) {
         }),
         post.author.verified ? iconEl('verified', 'verified') : null
       ),
-      el('div', { class: 'post-time', text: timeAgo(post.created_at) })
+      el(
+        'div',
+        { class: 'post-time' },
+        el('span', { text: timeAgo(post.created_at) }),
+        post.edited_at
+          ? el('span', {
+              class: 'edited-tag',
+              text: ` · عُدّل ${editStamp(post.edited_at)}`,
+              title: `آخر تعديل: ${notifStamp(post.edited_at)}`,
+            })
+          : null
+      )
     )
   );
 
@@ -1675,11 +1686,99 @@ function replyForm(post, box) {
 
 let sheetPost = null;
 
+/* تعديل المنشور: نفس القائمة بيفتح محرّر، و المنشور بيتحدّث في مكانه. */
+let editingPost = null;
+
+/** وقت التعديل بشكل قصير: الساعة لو النهاردة، و التاريخ لو قبله. */
+function editStamp(ts) {
+  if (!ts) return '';
+  try {
+    const date = new Date(ts);
+    const time = date.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
+    if (date.toDateString() === new Date().toDateString()) return time;
+    return `${date.toLocaleDateString('ar-EG', { day: 'numeric', month: 'long' })} — ${time}`;
+  } catch {
+    return timeAgo(ts);
+  }
+}
+
+function openEditSheet(post) {
+  editingPost = post;
+  const box = $('#edit-text');
+  box.value = post.text || '';
+  updateEditCount();
+  $('#edit-error').hidden = true;
+  $('#edit-sheet').hidden = false;
+  box.focus();
+  try {
+    box.setSelectionRange(box.value.length, box.value.length);
+  } catch {
+    /* بعض المتصفحات بترفض تحديد النص */
+  }
+}
+
+function updateEditCount() {
+  const box = $('#edit-text');
+  $('#edit-count').textContent = `${box.value.length} / 280`;
+}
+
+function closeEditSheet() {
+  $('#edit-sheet').hidden = true;
+  editingPost = null;
+}
+
+/** يستبدل بطاقة المنشور في مكانها بعد التعديل، من غير إعادة تحميل الصفحة. */
+function replacePostNode(post) {
+  const node = document.querySelector(`[data-post-id="${post.id}"]`);
+  if (node) {
+    node.replaceWith(renderPost(post));
+    return;
+  }
+  if (state.posts.some((p) => p.id === post.id)) renderWall();
+}
+
+$('#edit-text').addEventListener('input', updateEditCount);
+$('#edit-cancel').addEventListener('click', closeEditSheet);
+$('#edit-sheet').addEventListener('click', (event) => {
+  if (event.target.id === 'edit-sheet') closeEditSheet();
+});
+$('#edit-save').addEventListener('click', async () => {
+  const post = editingPost;
+  if (!post) return;
+  const text = $('#edit-text').value.trim();
+  if (!text) {
+    $('#edit-error').textContent = 'المنشور لازم يكون فيه كلام.';
+    $('#edit-error').hidden = false;
+    return;
+  }
+  const button = $('#edit-save');
+  button.disabled = true;
+  button.textContent = 'بيتحفظ…';
+  try {
+    const data = await api(`/api/posts/${post.id}`, { method: 'PUT', body: { text } });
+    const updated = data.post;
+    for (const p of state.posts) if (p.id === updated.id) Object.assign(p, updated);
+    Object.assign(post, updated);
+    if (post.quoted && updated.quoted) Object.assign(post.quoted, updated.quoted);
+    closeEditSheet();
+    replacePostNode(post);
+    toast(data.unchanged ? 'مفيش تغيير' : 'المنشور اتعدّل');
+  } catch (error) {
+    $('#edit-error').textContent = error.message;
+    $('#edit-error').hidden = false;
+  } finally {
+    button.disabled = false;
+    button.textContent = 'حفظ التعديل';
+  }
+});
+
 function openPostSheet(post) {
   sheetPost = post;
   $('#post-sheet-title').textContent = post.mine ? 'منشورك' : `منشور ${post.author.name}`;
   const del = $('[data-post-act="delete"]');
   del.hidden = !(post.mine || isAdmin());
+  const edit = $('[data-post-act="edit"]');
+  edit.hidden = !(post.mine && post.kind !== 'repost');
   $('#post-sheet').hidden = false;
 }
 
@@ -1695,6 +1794,10 @@ $('#post-sheet').addEventListener('click', async (event) => {
   $('#post-sheet').hidden = true;
   if (act === 'cancel' || !post) return;
 
+  if (act === 'edit') {
+    openEditSheet(post);
+    return;
+  }
   if (act === 'copy') {
     if (navigator.share) {
       await sharePost(post);

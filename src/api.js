@@ -355,7 +355,7 @@ async function getAvatar(env, userId, request) {
 /* ------------------------------------------------------------------ */
 
 const POST_COLUMNS = `
-  p.id, p.text, p.created_at, p.user_id, p.parent_id, p.quoted_id, p.repost_of,
+  p.id, p.text, p.created_at, p.edited_at, p.user_id, p.parent_id, p.quoted_id, p.repost_of,
   p.pinned, p.hidden, p.short_code,
   u.display_name AS author_name, u.handle AS author_handle, u.username AS author_username,
   ((u.is_owner = 1 OR u.verified = 1 OR EXISTS(SELECT 1 FROM verifications v WHERE v.user_id = u.id AND v.status = 'active' AND v.period_end > (strftime('%s','now') * 1000)))) AS author_verified,
@@ -380,6 +380,7 @@ function shapePost(row, viewerId, extra = {}) {
     id: row.id,
     text: row.text,
     created_at: row.created_at,
+    edited_at: row.edited_at || null,
     parent_id: row.parent_id || null,
     kind: row.repost_of ? 'repost' : row.quoted_id ? 'quote' : 'post',
     short_code: row.short_code || null,
@@ -828,6 +829,46 @@ async function deletePost(request, env, postId) {
   }
   await env.DB.prepare('UPDATE posts SET deleted_at = ? WHERE id = ?').bind(now(), postId).run();
   return json({ ok: true });
+}
+
+/* تعديل المنشور: لصاحبه فقط، والفرض على السيرفر قبل أي حاجة في الواجهة. */
+async function editPost(request, env, postId) {
+  const user = await requireActiveUser(request, env);
+  await rate(user, env, `edit:${user.id}`, 20, 10 * 60 * 1000, 'تعديل كثير في وقت قصير.');
+  const body = await readJson(request);
+  const text = cleanText(body.text, POST_MAX);
+  const post = await env.DB.prepare(
+    'SELECT id, user_id, text, repost_of FROM posts WHERE id = ? AND deleted_at IS NULL'
+  )
+    .bind(postId)
+    .first();
+  if (!post) throw new HttpError(404, 'not_found', 'المنشور غير موجود.');
+  if (post.user_id !== user.id) throw new HttpError(403, 'forbidden', 'لا يمكنك تعديل منشور ليس لك.');
+  if (post.repost_of) throw new HttpError(400, 'cannot_edit', 'إعادة النشر لا تُعدَّل. احذفها و أعد النشر.');
+  if (post.text === text) return json({ post: await fetchPost(env, postId, user.id), unchanged: true });
+
+  const ts = now();
+  await env.DB.prepare('UPDATE posts SET text = ?, edited_at = ? WHERE id = ? AND deleted_at IS NULL')
+    .bind(text, ts, postId)
+    .run();
+  // الوسوم القديمة تتشال و تتكتب من جديد، عشان المنشور ما يفضلش في وسم مش موجود في نصه
+  await env.DB.prepare('DELETE FROM post_tags WHERE post_id = ?').bind(postId).run();
+  await saveTags(env, postId, text, ts);
+
+  // ننبّه الإشارات الجديدة بس، من غير ما نبعتلهم تنبيه تاني على نفس الإشارة
+  const oldHandles = [...new Set((String(post.text || '').match(/@[\p{L}\p{N}_]{2,40}/gu) || []).map((m) => m.slice(1)))].slice(0, 5);
+  let skip = [];
+  if (oldHandles.length) {
+    const { results } = await env.DB.prepare(
+      `SELECT id FROM users WHERE username IN (${oldHandles.map((_, i) => `?${i + 1}`).join(',')})`
+    )
+      .bind(...oldHandles)
+      .all();
+    skip = (results || []).map((r) => r.id);
+  }
+  await notifyMentions(env, { actorId: user.id, text, postId, skip });
+
+  return json({ post: await fetchPost(env, postId, user.id), edited_at: ts });
 }
 
 async function likePost(request, env, postId) {
@@ -3176,6 +3217,7 @@ export async function handleApi(request, env, ctx, url) {
     const postMatch = /^\/api\/posts\/([\w-]{8,64})$/.exec(path);
     if (postMatch && method === 'GET') return await getPost(request, env, postMatch[1]);
     if (postMatch && method === 'DELETE') return await deletePost(request, env, postMatch[1]);
+    if (postMatch && method === 'PUT') return await editPost(request, env, postMatch[1]);
 
     if (path === '/api/posts/events' && method === 'POST') return await recordPostEvents(request, env);
 
