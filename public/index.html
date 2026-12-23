@@ -13,7 +13,7 @@
   <link rel="apple-touch-icon" href="/icons/icon-192.png">
   <style>html{background:#fef7ec}html[data-theme="dark"]{background:#141210}</style>
   <script src="/theme.js?v=3.28"></script>
-  <link rel="stylesheet" href="/styles.css?v=3.51">
+  <link rel="stylesheet" href="/styles.css?v=3.52">
 </head>
 <body>
   <div id="push-ask" class="push-ask" hidden>
@@ -535,27 +535,6 @@
     </div>
     <div id="react-layer" class="react-layer" aria-hidden="true"></div>
     <p id="react-live" class="sr-only" role="status" aria-live="polite"></p>
-    <div id="audio-sheet" class="sheet" hidden>
-      <div class="sheet-card audio-sheet-card">
-        <h3 id="audio-sheet-title">تسجيل صوتي</h3>
-        <p id="audio-sheet-hint" class="hint">أقصى مدة 3 دقائق. يُحفظ التسجيل على جهازك حتى ترسله.</p>
-        <div class="audio-rec-row">
-          <button id="audio-rec-btn" class="audio-rec-btn" type="button" aria-pressed="false">
-            <span class="audio-rec-dot" aria-hidden="true"></span>
-            <span id="audio-rec-label">ابدأ التسجيل</span>
-          </button>
-          <span id="audio-rec-timer" class="audio-rec-timer" dir="ltr">0:00 / 3:00</span>
-        </div>
-        <div id="audio-rec-live" class="audio-live-bars" hidden></div>
-        <audio id="audio-preview-el" controls preload="metadata" hidden></audio>
-        <div class="row">
-          <button id="audio-redo" class="btn ghost small" type="button" hidden>إعادة التسجيل</button>
-          <button id="audio-use" class="btn primary small" type="button" hidden>استخدام التسجيل</button>
-          <button id="audio-cancel" class="btn ghost small" type="button">إلغاء</button>
-        </div>
-      </div>
-    </div>
-
     <div id="member-sheet" class="sheet" hidden>
       <div class="sheet-card">
         <h3 id="sheet-title">خيارات</h3>
@@ -645,12 +624,33 @@
     </div>
   </div>
 
+    <div id="audio-sheet" class="sheet" hidden>
+      <div class="sheet-card audio-sheet-card">
+        <h3 id="audio-sheet-title">تسجيل صوتي</h3>
+        <p id="audio-sheet-hint" class="hint">أقصى مدة 3 دقائق. يُحفظ التسجيل على جهازك حتى ترسله.</p>
+        <div class="audio-rec-row">
+          <button id="audio-rec-btn" class="audio-rec-btn" type="button" aria-pressed="false">
+            <span class="audio-rec-dot" aria-hidden="true"></span>
+            <span id="audio-rec-label">ابدأ التسجيل</span>
+          </button>
+          <span id="audio-rec-timer" class="audio-rec-timer" dir="ltr">0:00 / 3:00</span>
+        </div>
+        <div id="audio-rec-live" class="audio-live-bars" hidden></div>
+        <audio id="audio-preview-el" controls preload="metadata" hidden></audio>
+        <div class="row">
+          <button id="audio-redo" class="btn ghost small" type="button" hidden>إعادة التسجيل</button>
+          <button id="audio-use" class="btn primary small" type="button" hidden>استخدام التسجيل</button>
+          <button id="audio-cancel" class="btn ghost small" type="button">إلغاء</button>
+        </div>
+      </div>
+    </div>
+
   <div id="user-card" class="sheet" hidden>
     <div class="sheet-card">
       <div id="user-card-body"></div>
       <button id="user-card-close" class="btn ghost" type="button">إغلاق</button>
     </div>
   </div>
-  <script type="module" src="/app.js?v=3.94"></script>
+  <script type="module" src="/app.js?v=3.95"></script>
 </body>
 </html>
