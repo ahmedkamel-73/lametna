@@ -4443,13 +4443,27 @@ function openRoom(code) {
   if (state.usageTimer) clearInterval(state.usageTimer);
   const usageEl = $('#room-usage');
   if (usageEl) usageEl.hidden = true;
+  const usageStart = { at: Date.now(), bytes: 0, limited: false };
   state.usageTimer = setInterval(async () => {
     try {
       const { total } = await client.usage();
       const el = $('#room-usage');
-      if (!el) return;
-      el.hidden = false;
-      el.textContent = `${(total / 1048576).toFixed(1)} ميجا`;
+      if (el) {
+        el.hidden = false;
+        el.textContent = `${(total / 1048576).toFixed(1)} ميجا`;
+      }
+      // السقف: 150 ميجا في ساعتين. لو التوقع عدّاه، ننزل الجودة تلقائيًا و نبلّغ المستخدم
+      if (!usageStart.limited && usageStart.at) {
+        const minutes = (Date.now() - usageStart.at) / 60000;
+        if (minutes >= 1) {
+          const projected = (total / 1048576) * (120 / minutes);
+          if (projected > 150) {
+            usageStart.limited = true;
+            await client.setUplinkBitrate(24000);
+            toast('تم تخفيف جودة الصوت لتقليل استهلاك النت.');
+          }
+        }
+      }
     } catch {
       /* تجاهل */
     }

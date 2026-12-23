@@ -30,7 +30,7 @@ function platformName() {
 
 export 
 // تقليل استهلاك النت: Opus أحادي 24 كيلوبت/ثانية + كتم الصمت (DTX)
-const OPUS_PARAMS = 'maxaveragebitrate=24000;stereo=0;sprop-stereo=0;usedtx=1';
+const OPUS_PARAMS = 'maxaveragebitrate=32000;stereo=0;sprop-stereo=0;usedtx=1';
 function tuneOpus(sdp) {
   if (!sdp) return sdp;
   const m = /a=rtpmap:(\d+) opus\/48000\/(\d)/i.exec(sdp);
@@ -690,6 +690,27 @@ class RoomClient extends EventTarget {
     } catch {
       /* ignore */
     }
+  }
+
+  // تخفيف الجودة عند الحاجة: نحدّ سقف ما نبعته (الاستقبال بيتحدد من عدد المشتركين)
+  async setUplinkBitrate(kbps) {
+    const pcs = [];
+    if (this.sfu && this.sfu.pubPc) pcs.push(this.sfu.pubPc);
+    for (const entry of this.peers.values()) if (entry && entry.pc) pcs.push(entry.pc);
+    for (const pc of pcs) {
+      try {
+        for (const sender of pc.getSenders()) {
+          if (!sender.track || sender.track.kind !== 'audio') continue;
+          const params = sender.getParameters();
+          if (!params.encodings || !params.encodings.length) params.encodings = [{}];
+          params.encodings[0].maxBitrate = kbps * 1000;
+          await sender.setParameters(params);
+        }
+      } catch {
+        /* متصفح ما بيدعمش */
+      }
+    }
+    this.uplinkKbps = kbps;
   }
 
   // إجمالي البايتات المرسلة و المستقبلة (للعرض في واجهة الغرفة)
