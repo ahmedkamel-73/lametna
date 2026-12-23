@@ -2279,7 +2279,7 @@ async function startAudioRecording() {
       if (event.data && event.data.size) audioRec.chunks.push(event.data);
     });
     recorder.addEventListener('error', () => {
-      toast('حدثت مشكلة في التسجيل.', true);
+      toast('تعذّر إكمال التسجيل. أعد المحاولة.', true);
       stopAudioRecording(true);
     });
     recorder.start(1000);

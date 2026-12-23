@@ -447,7 +447,7 @@ export class RoomDO {
         }
         let text = 'لا يوجد مكتومون الآن.';
         if (opened) text = `تم فك الكتم عن ${opened} ${opened === 1 ? 'عضو' : 'أعضاء'}.`;
-        if (skipped) text += ` و ${skipped} لسه مكتومين لأن الحد الأقصى للمتحدثين مكتمل.`;
+        if (skipped) text += ` و ${skipped} ما زالوا مكتومين لأن الحد الأقصى للمتحدثين مكتمل.`;
         safeSend(ws, { t: 'notice', text });
         return this.broadcastPresence();
       }

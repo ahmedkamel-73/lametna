@@ -3229,7 +3229,7 @@ async function adminInsights(request, env) {
     top_posts: topPosts || [],
     top_rooms: topRooms || [],
     notes: {
-      impressions: 'الظهور في الخط الزمني يعني أن المنشور عُرض في خط زمني، وليس مشاهدة مؤكدة.',
+      impressions: 'الظهور في الخط الزمني يدل على أن المنشور عُرض في خط زمني، و ليس مشاهدة مؤكدة.',
       owner_excluded: 'حساب المالك خارج الأرقام والمنشورات.',
     },
   });

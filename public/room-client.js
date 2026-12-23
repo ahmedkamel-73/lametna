@@ -956,7 +956,7 @@ export class RoomClient extends EventTarget {
         name: event?.error?.name || '',
         message: String(event?.error?.message || '').slice(0, 200),
       });
-      this.emit('notice', { text: 'حدثت مشكلة في التسجيل، فأُوقف التسجيل.' });
+      this.emit('notice', { text: 'تعذّر التسجيل، فأُوقف.' });
       this.stopRecording({ reason: 'recorder_error' }).catch(() => {});
     });
     recorder.start(6000); // جزء كل 6 ثوانٍ: لو الصفحة اتقفلت نخسر ثواني مش التسجيل كله
