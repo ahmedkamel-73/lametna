@@ -313,3 +313,20 @@ export async function maybeSendNadwaReminders(env) {
   }
   return { sent: total };
 }
+
+// ===== صفحة الندوة العامة: /nadwa =====
+// بتتقدّم لفيسبوك و واتساب كارت كامل، و بتشتغل لغير المسجلين (صفحة تعريفية + زرار دخول).
+export function nadwaCardPath(dateKey) {
+  return `/api/nadwa/card?d=${encodeURIComponent(dateKey || 'default')}`;
+}
+
+export function nadwaShareText(settings, next) {
+  const start = next ? cairoParts(next.startsAt) : null;
+  const dayName = WEEKDAY_NAMES[settings.weekday] || 'الخميس';
+  const time = start ? `${String(start.hour).padStart(2, '0')}:${String(start.minute).padStart(2, '0')}` : '19:00';
+  const topic = settings.topic ? `«${settings.topic}»` : '';
+  return {
+    title: topic ? `${settings.title}: ${topic}` : settings.title,
+    description: `${topic ? `${topic} — ` : ''}${dayName} ${time} بتوقيت القاهرة${settings.guest ? `، ضيف الأسبوع: ${settings.guest}` : ''}. ${settings.description}.`,
+  };
+}

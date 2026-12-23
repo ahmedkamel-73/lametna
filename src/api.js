@@ -4627,6 +4627,21 @@ export async function handleApi(request, env, ctx, url) {
       return await nadwaReaderDelete(request, env, nadwaReaderMatch[1], user);
     }
     if (path === '/api/nadwa/archive' && method === 'GET') return await nadwaArchive(request, env);
+    if (path === '/api/nadwa/card' && method === 'GET') {
+      // صورة كارت المشاركة 1200×630 من R2، باسم فيه تاريخ الندوة عشان كاش فيسبوك يتجدد
+      const d = (url.searchParams.get('d') || 'default').replace(/[^0-9a-z-]/gi, '');
+      const key = `nadwa/card-${d}.png`;
+      let obj = await env.MEDIA.get(key);
+      if (!obj) obj = await env.MEDIA.get('nadwa/card-default.png');
+      if (!obj) return Response.redirect('https://lametna.us.ci/icons/icon-512.png', 302);
+      return new Response(obj.body, {
+        headers: {
+          'content-type': 'image/png',
+          'cache-control': 'public, max-age=300, s-maxage=3600',
+        },
+      });
+    }
+
     if (path === '/api/rooms' && method === 'GET') return await listRooms(request, env);
     if (path === '/api/rooms' && method === 'POST') return await createRoom(request, env);
     if ((path === '/api/rooms/public' || path === '/api/rooms/feed') && method === 'GET') {

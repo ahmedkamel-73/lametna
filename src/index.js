@@ -3,6 +3,7 @@ import { handleApi } from './api.js';
 import { readSession, tokenFrom } from './auth.js';
 import { json, fail } from './util.js';
 import { RoomDO } from './room.js';
+import { getNadwaSettings, nextOccurrence, nadwaCardPath, nadwaShareText } from './nadwa.js';
 
 export { RoomDO };
 
@@ -229,6 +230,9 @@ export default {
     if (legacyThread) {
       return withHeaders(await redirectLegacyThread(env, request, legacyThread[1]));
     }
+    if (path === '/nadwa' || path === '/nadwa/') {
+      return withHeaders(await renderNadwaPage(request, env));
+    }
     const postPage = /^\/p\/([a-z0-9]{6,12})$/.exec(path);
     if (postPage) {
       const page = await renderPostPage(request, env, postPage[1]);
@@ -276,3 +280,113 @@ export default {
     return out;
   },
 };
+
+// ===== صفحة ندوة الخميس: /nadwa =====
+async function renderNadwaPage(request, env) {
+  const settings = await getNadwaSettings(env);
+  const next = nextOccurrence(settings);
+  const origin = new URL(request.url).origin;
+  const url = `${origin}/nadwa`;
+  const share = nadwaShareText(settings, next);
+  const card = `${origin}${nadwaCardPath(next?.dateKey || 'default')}`;
+  const dateText = next
+    ? new Intl.DateTimeFormat('ar-EG-u-nu-latn', {
+        timeZone: 'Africa/Cairo',
+        numberingSystem: 'latn',
+        weekday: 'long',
+        day: 'numeric',
+        month: 'long',
+        year: 'numeric',
+      }).format(new Date(next.startsAt))
+    : '';
+  const timeText = next
+    ? new Intl.DateTimeFormat('ar-EG-u-nu-latn', { timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit', hour12: false, numberingSystem: 'latn' }).format(new Date(next.startsAt))
+    : '';
+
+  const html = `<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>${escapeHtml(share.title)}</title>
+  <meta name="description" content="${escapeHtml(share.description)}">
+  <link rel="canonical" href="${escapeHtml(url)}">
+  <meta property="og:url" content="${escapeHtml(url)}">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="لمتنا">
+  <meta property="og:title" content="${escapeHtml(share.title)}">
+  <meta property="og:description" content="${escapeHtml(share.description)}">
+  <meta property="og:image" content="${escapeHtml(card)}">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:locale" content="ar_EG">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="${escapeHtml(share.title)}">
+  <meta name="twitter:description" content="${escapeHtml(share.description)}">
+  <meta name="twitter:image" content="${escapeHtml(card)}">
+  <meta name="theme-color" content="#f59e0b">
+  <link rel="icon" href="/icons/icon-192.png">
+  <style>
+    :root { --bg:#fef7ec; --card:#fff; --ink:#241c12; --muted:#7a6a56; --brand:#f59e0b; --brand-dark:#b45309; --line:#f0e2cd; }
+    * { box-sizing:border-box; }
+    body { margin:0; background:radial-gradient(1200px 600px at 50% -10%, #fff3dc 0%, var(--bg) 55%); color:var(--ink);
+      font-family:"Segoe UI",Tahoma,"Noto Naskh Arabic",Arial,sans-serif; min-height:100dvh; display:grid; place-items:center; padding:1.5rem; }
+    .card { width:min(560px,100%); background:var(--card); border:1px solid var(--line); border-radius:24px; padding:1.6rem;
+      box-shadow:0 12px 40px rgba(120,80,20,.10); }
+    .logo { width:56px; height:56px; border-radius:16px; display:block; margin-bottom:.7rem; }
+    h1 { margin:0 0 .3rem; font-size:1.6rem; }
+    .topic { margin:.2rem 0 .8rem; font-size:1.15rem; font-weight:700; color:var(--brand-dark); }
+    .desc { margin:0 0 1rem; color:var(--muted); line-height:1.7; }
+    .when { display:flex; gap:.6rem; flex-wrap:wrap; margin:0 0 1.1rem; }
+    .chip { background:#fff7e8; border:1px solid var(--line); color:var(--ink); border-radius:999px; padding:.35rem .8rem; font-size:.9rem; }
+    .guest { font-size:.95rem; color:var(--ink); margin:0 0 1rem; }
+    .row { display:flex; gap:.6rem; flex-wrap:wrap; }
+    .btn { flex:1 1 auto; text-align:center; text-decoration:none; border-radius:14px; padding:.8rem 1rem; font-weight:700; font-size:1rem; border:1px solid transparent; cursor:pointer; }
+    .btn.primary { background:var(--brand); color:#231400; }
+    .btn.ghost { background:#fff; color:var(--ink); border-color:var(--line); }
+    .foot { margin-top:1rem; text-align:center; color:var(--muted); font-size:.85rem; }
+    .foot a { color:var(--brand-dark); text-decoration:none; }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <img class="logo" src="/icons/icon-192.png" width="56" height="56" alt="لمتنا">
+    <h1>${escapeHtml(settings.title)}</h1>
+    <p class="topic">${escapeHtml(settings.topic || 'ندوة أدبية و فنية')}</p>
+    <p class="desc">${escapeHtml(settings.description)}</p>
+    <div class="when">
+      ${dateText ? `<span class="chip">${escapeHtml(dateText)}</span>` : ''}
+      ${timeText ? `<span class="chip">${escapeHtml(timeText)} بتوقيت القاهرة</span>` : ''}
+    </div>
+    ${settings.guest ? `<p class="guest">ضيف الأسبوع: ${escapeHtml(settings.guest)}</p>` : ''}
+    <div class="row">
+      <a class="btn primary" href="/?nadwa=1">ادخل الندوة</a>
+      <a class="btn ghost" id="share-fb" href="https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(url)}" target="_blank" rel="noopener">شارك على فيسبوك</a>
+      <button class="btn ghost" id="copy-link" type="button">نسخ الرابط</button>
+    </div>
+    <p class="foot">ندوة أسبوعية على <a href="/">لمتنا - مساحتك الحرة</a></p>
+  </main>
+  <script>
+    document.getElementById('copy-link').addEventListener('click', async function () {
+      var btn = this;
+      try {
+        await navigator.clipboard.writeText(${JSON.stringify(url)});
+        btn.textContent = 'تم نسخ الرابط';
+      } catch (e) {
+        btn.textContent = 'انسخ الرابط من شريط العنوان';
+      }
+      setTimeout(function () { btn.textContent = 'نسخ الرابط'; }, 2500);
+    });
+  </script>
+</body>
+</html>`;
+
+  return new Response(html, {
+    status: 200,
+    headers: {
+      'content-type': 'text/html; charset=utf-8',
+      'cache-control': 'no-store',
+      'cdn-cache-control': 'no-store',
+    },
+  });
+}
