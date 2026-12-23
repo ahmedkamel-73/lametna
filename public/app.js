@@ -5840,11 +5840,15 @@ function renderChat() {
   const myPeer = state.room?.self?.peerId;
   for (const message of list) {
     const mine = message.from?.peerId === myPeer || message.from?.id === state.me?.id;
+    const fromName = message.from?.name || '؟';
+    const avatar = message.from?.avatar
+      ? el('img', { class: 'msg-avatar', src: message.from.avatar, alt: '', loading: 'lazy' })
+      : el('span', { class: 'msg-avatar msg-avatar-initial', text: fromName.trim().charAt(0) || '؟' });
     log.append(
       el(
         'div',
         { class: `msg${mine ? ' mine' : ''}${message.kind === 'private' ? ' private' : ''}` },
-        el('div', { class: 'who', text: `${message.from?.name || '؟'} · ${timeAgo(message.created_at)}` }),
+        el('div', { class: 'msg-head' }, avatar, el('div', { class: 'who', text: `${fromName} · ${timeAgo(message.created_at)}` })),
         el('div', { class: 'body', text: message.text })
       )
     );

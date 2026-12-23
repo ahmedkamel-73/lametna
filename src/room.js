@@ -673,7 +673,7 @@ export class RoomDO {
     const record = {
       id: crypto.randomUUID(),
       kind,
-      from: { peerId: from.peerId, id: from.userId, name: from.name },
+      from: { peerId: from.peerId, id: from.userId, name: from.name, avatar: from.avatar || '' },
       to: toId,
       text,
       created_at: Date.now(),
