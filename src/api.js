@@ -1089,6 +1089,25 @@ async function putDmAudio(request, env, messageId, url) {
   return json({ audio: `/api/dm-audio/${messageId}?v=${ts}`, bytes: buf.byteLength, duration_ms: durationMs, peaks });
 }
 
+/** حذف رسالة صوتية بعد إرسالها: صاحبها فقط، و تُحذف من R2 كمان. */
+async function deleteDmMessage(request, env, messageId) {
+  const user = await requireUser(request, env);
+  const message = await env.DB.prepare('SELECT id, from_id FROM dm_messages WHERE id = ? AND deleted_at IS NULL')
+    .bind(messageId)
+    .first();
+  if (!message) throw new HttpError(404, 'not_found', 'الرسالة غير موجودة.');
+  if (message.from_id !== user.id) {
+    throw new HttpError(403, 'not_author', 'يمكنك حذف رسائلك أنت فقط.');
+  }
+  await env.DB.prepare('UPDATE dm_messages SET deleted_at = ?, body = ? WHERE id = ?').bind(now(), '', messageId).run();
+  const audio = await env.DB.prepare('SELECT object_key FROM dm_audio WHERE message_id = ?').bind(messageId).first();
+  if (audio) {
+    await env.DB.prepare('DELETE FROM dm_audio WHERE message_id = ?').bind(messageId).run();
+    await env.MEDIA.delete(audio.object_key).catch(() => {});
+  }
+  return json({ ok: true });
+}
+
 /** سماع الرسالة الصوتية: طرفا المحادثة فقط. */
 async function getDmAudio(request, env, messageId) {
   const user = await requireUser(request, env);
@@ -4060,6 +4079,8 @@ export async function handleApi(request, env, ctx, url) {
     if (dmMsgsMatch && method === 'POST') return await sendDmMessage(request, env, dmMsgsMatch[1]);
     const dmAudioPut = /^\/api\/dm\/messages\/([\w-]{8,64})\/audio$/.exec(path);
     if (dmAudioPut && method === 'PUT') return await putDmAudio(request, env, dmAudioPut[1], url);
+    const dmMessageMatch = /^\/api\/dm\/messages\/([\w-]{8,64})$/.exec(path);
+    if (dmMessageMatch && method === 'DELETE') return await deleteDmMessage(request, env, dmMessageMatch[1]);
     const dmAudioGet = /^\/api\/dm-audio\/([\w-]{8,64})$/.exec(path);
     if (dmAudioGet && method === 'GET') return await getDmAudio(request, env, dmAudioGet[1]);
     const dmReadMatch = /^\/api\/dm\/threads\/([\w-]{8,64})\/read$/.exec(path);

@@ -2010,6 +2010,7 @@ const audioRec = {
   timer: null,
   peaks: [],
   blob: null,
+  restored: false,
   durationMs: 0,
   onDone: null,
 };
@@ -2093,13 +2094,17 @@ function setAudioRecState() {
   if (!button) return;
   button.classList.toggle('on', audioRec.on);
   button.setAttribute('aria-pressed', String(audioRec.on));
-  label.textContent = audioRec.on ? 'إيقاف التسجيل' : audioRec.blob ? 'تسجيل جديد' : 'ابدأ التسجيل';
+  const stopLabel = audioRec.mode === 'dm' ? 'إيقاف و إرسال' : 'إيقاف و إرفاق';
+  label.textContent = audioRec.on ? stopLabel : 'ابدأ التسجيل';
   timer.textContent = `${fmtClock(audioRec.on ? Date.now() - audioRec.startedAt : audioRec.durationMs)} / 3:00`;
+  timer.classList.toggle('live', audioRec.on);
   live.hidden = !audioRec.on;
   const hasClip = !!audioRec.blob;
+  // المعاينة و الاستخدام للمسودة المستعادة فقط؛ التسجيل الجديد بيمشي لوحده
   preview.hidden = !hasClip || audioRec.on;
   redo.hidden = !hasClip || audioRec.on;
-  use.hidden = !hasClip || audioRec.on;
+  use.hidden = !(hasClip && audioRec.restored) || audioRec.on;
+  use.textContent = audioRec.mode === 'dm' ? 'إرسال التسجيل المحفوظ' : 'استخدام التسجيل المحفوظ';
   if (hasClip && !audioRec.on && preview.src !== audioRec.url) {
     audioRec.url = URL.createObjectURL(audioRec.blob);
     preview.src = audioRec.url;
@@ -2114,7 +2119,14 @@ async function openAudioSheet(mode, onDone, options = {}) {
   audioRec.url = '';
   audioRec.durationMs = 0;
   audioRec.peaks = [];
+  audioRec.restored = false;
   $('#audio-sheet-title').textContent = mode === 'reply' ? 'تعليق صوتي' : mode === 'dm' ? 'رسالة صوتية' : 'تسجيل صوتي';
+  $('#audio-sheet-hint').textContent =
+    mode === 'dm'
+      ? 'أقصى مدة 3 دقائق. عند الإيقاف تُرسل الرسالة مباشرة.'
+      : mode === 'reply'
+        ? 'أقصى مدة 3 دقائق. عند الإيقاف يُرفق التسجيل بالتعليق.'
+        : 'أقصى مدة 3 دقائق. عند الإيقاف يُرفق التسجيل بالمنشور.';
   setAudioRecState();
   $('#audio-sheet').hidden = false;
   const draft = await readAudioDraft(audioRec.draftKey);
@@ -2123,9 +2135,13 @@ async function openAudioSheet(mode, onDone, options = {}) {
     audioRec.durationMs = draft.durationMs || 0;
     audioRec.peaks = draft.peaks || [];
     audioRec.url = '';
+    audioRec.restored = true;
     setAudioRecState();
     toast(`استعدنا تسجيلًا محفوظًا (${fmtClock(audioRec.durationMs)})`);
+    return;
   }
+  // خطوة واحدة: الضغطة على الميكروفون تبدأ التسجيل فورًا
+  startAudioRecording();
 }
 
 function closeAudioSheet() {
@@ -2169,16 +2185,31 @@ async function startAudioRecording() {
   audioRec.blob = null;
   audioRec.url = '';
   audioRec.startedAt = Date.now();
-  const recorder = new MediaRecorder(audioRec.stream, { mimeType: mime, audioBitsPerSecond: 32000 });
+  let recorder;
+  try {
+    recorder = new MediaRecorder(audioRec.stream, { mimeType: mime, audioBitsPerSecond: 32000 });
+    recorder.addEventListener('dataavailable', (event) => {
+      if (event.data && event.data.size) audioRec.chunks.push(event.data);
+    });
+    recorder.addEventListener('error', () => {
+      toast('حدثت مشكلة في التسجيل.', true);
+      stopAudioRecording(true);
+    });
+    recorder.start(1000);
+  } catch (error) {
+    // أي فشل في بدء التسجيل لازم يبان للمستخدم، مش يبقى زرار بلا رد فعل
+    toast('تعذّر بدء التسجيل. تأكد من الميكروفون و جرّب مرة أخرى.', true);
+    try {
+      audioRec.stream?.getTracks().forEach((track) => track.stop());
+    } catch {
+      /* ignore */
+    }
+    audioRec.stream = null;
+    audioRec.on = false;
+    setAudioRecState();
+    return;
+  }
   audioRec.recorder = recorder;
-  recorder.addEventListener('dataavailable', (event) => {
-    if (event.data && event.data.size) audioRec.chunks.push(event.data);
-  });
-  recorder.addEventListener('error', () => {
-    toast('حدثت مشكلة في التسجيل.', true);
-    stopAudioRecording(true);
-  });
-  recorder.start(1000);
   audioRec.on = true;
   setAudioRecState();
   // مقياس مستوى حي عشان المستخدم يشوف إن الصوت واصل
@@ -2268,6 +2299,8 @@ function stopAudioRecording(discard = false) {
     audioRec.url = '';
     setAudioRecState();
     await saveAudioDraft(audioRec.blob, audioRec.durationMs, audioRec.peaks.slice(-64), audioRec.mode, audioRec.draftKey);
+    // من غير خطوة زيادة: الإيقاف بيكمّل على طول (إرسال في المحادثة، إرفاق في المنشور و الرد)
+    finishAudioClip();
   }, 400);
 }
 
@@ -2279,16 +2312,22 @@ $('#audio-redo')?.addEventListener('click', () => {
   audioRec.blob = null;
   audioRec.url = '';
   audioRec.durationMs = 0;
+  audioRec.restored = false;
   setAudioRecState();
   startAudioRecording();
 });
 $('#audio-cancel')?.addEventListener('click', () => closeAudioSheet());
-$('#audio-use')?.addEventListener('click', () => {
+/** التسجيل خلص: نسلّمه لصاحبه (إرسال أو إرفاق) و نقفل النافذة. */
+function finishAudioClip() {
+  if (!audioRec.blob) return;
   const done = audioRec.onDone;
   const clip = { blob: audioRec.blob, durationMs: audioRec.durationMs, peaks: audioRec.peaks.slice(-64) };
+  audioRec.restored = false;
   closeAudioSheet();
   if (done) done(clip);
-});
+}
+
+$('#audio-use')?.addEventListener('click', () => finishAudioClip());
 
 /** رفع الصوت لنفس مسار الفيديو: R2 + صف في قاعدة البيانات. */
 function uploadAudio(kind, ownerId, clip, onProgress) {
@@ -4857,6 +4896,30 @@ function dmBubble(message) {
   meta.append(el('span', { class: 'dm-time', text: timeAgo(message.created_at) }));
   const status = dmStatusNode(message);
   if (status) meta.append(status);
+  // حذف الرسالة الصوتية بعد إرسالها، عشان الغلط يبقى سهل يتصلح
+  if (message.mine && message.audio && !String(message.id).startsWith('tmp-')) {
+    const remove = el('button', {
+      class: 'dm-del',
+      type: 'button',
+      title: 'حذف الرسالة الصوتية',
+      'aria-label': 'حذف الرسالة الصوتية',
+      text: '🗑',
+    });
+    remove.addEventListener('click', async (event) => {
+      event.stopPropagation();
+      if (!confirm('حذف الرسالة الصوتية؟')) return;
+      try {
+        await api(`/api/dm/messages/${message.id}`, { method: 'DELETE' });
+        dmState.thread.messages = (dmState.thread.messages || []).filter((m) => m.id !== message.id);
+        dmRenderSig = '';
+        renderDmMessages(true);
+        toast('حُذفت الرسالة الصوتية');
+      } catch (error) {
+        toast(error.message, true);
+      }
+    });
+    meta.append(remove);
+  }
   bubble.append(meta);
   return bubble;
 }
