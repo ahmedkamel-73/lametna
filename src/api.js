@@ -2594,14 +2594,14 @@ async function getPeople(request, env, url) {
                 (SELECT count(*) FROM avatars a WHERE a.user_id = users.id) AS has_avatar,
             (SELECT '/api/avatar/' || users.id || '?v=' || a.updated_at FROM avatars a WHERE a.user_id = users.id) AS avatar_url
          FROM users
-         WHERE (username LIKE ?1 OR handle LIKE ?2) AND id != ?3 AND is_owner = 0 AND deleted_at IS NULL AND status != 'banned'
+         WHERE (username LIKE ?1 OR handle LIKE ?2) AND id != ?3 AND is_owner = 0 AND is_test = 0 AND deleted_at IS NULL AND status != 'banned'
          ORDER BY (username = ?4) DESC, last_seen_at DESC LIMIT 30`
       ).bind(`%${asUsername}%`, `%${asName}%`, user.id, asUsername)
     : env.DB.prepare(
         `SELECT id, display_name, handle, bio, ((users.is_owner = 1 OR users.verified = 1 OR EXISTS(SELECT 1 FROM verifications v WHERE v.user_id = users.id AND v.status = 'active' AND v.period_end > (strftime('%s','now') * 1000)))) AS verified,
                 (SELECT count(*) FROM avatars a WHERE a.user_id = users.id) AS has_avatar,
             (SELECT '/api/avatar/' || users.id || '?v=' || a.updated_at FROM avatars a WHERE a.user_id = users.id) AS avatar_url
-         FROM users WHERE id != ? AND is_owner = 0 AND deleted_at IS NULL AND status != 'banned'
+         FROM users WHERE id != ? AND is_owner = 0 AND is_test = 0 AND deleted_at IS NULL AND status != 'banned'
          ORDER BY last_seen_at DESC LIMIT 20`
       ).bind(user.id);
   const { results } = await stmt.all();
@@ -3418,12 +3418,12 @@ async function adminInsights(request, env) {
     for (let i = 7; i >= 0; i -= 1) out.push({ weeks_ago: i, count: map.get(i) || 0 });
     return out;
   };
-  const weeklyAccounts = await weekBuckets('users', 'AND deleted_at IS NULL AND is_owner = 0');
+  const weeklyAccounts = await weekBuckets('users', 'AND deleted_at IS NULL AND is_owner = 0 AND is_test = 0');
   const weeklyPosts = await weekBuckets('posts', 'AND deleted_at IS NULL AND hidden = 0');
 
   const totals = await env.DB.prepare(
     `SELECT
-       (SELECT count(*) FROM users WHERE deleted_at IS NULL AND is_owner = 0) AS users,
+       (SELECT count(*) FROM users WHERE deleted_at IS NULL AND is_owner = 0 AND is_test = 0) AS users,
        (SELECT count(*) FROM posts WHERE deleted_at IS NULL AND hidden = 0) AS posts,
        (SELECT count(*) FROM replies WHERE deleted_at IS NULL) AS replies,
        (SELECT count(*) FROM likes) AS likes,

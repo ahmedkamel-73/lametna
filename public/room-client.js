@@ -111,13 +111,13 @@ export class RoomClient extends EventTarget {
     const params = new URLSearchParams(location.search);
     this.forceRelay = params.get('relay') === '1';
     this.blockRelay = params.get('direct') === '1';
-    await this.loadIce();
-    // لا نعلّق الاتصال بالغرفة على إذن الميكروفون: لو نافذة الإذن معلّقة أو ما ردّش عليها،
-    // ندخل الغرفة و نسمع و نكتب، و لو الإذن جه بعدها بيدخل في الأقران الجدد.
-    const mic = this.initMic();
-    await Promise.race([mic, new Promise((resolve) => setTimeout(resolve, 10000))]);
-    this.startMeters();
+    // الاتصال الأول: منعلّقش دخول الغرفة على TURN و لا على إذن الميكروفون.
+    // نافذة إذن المايك ممكن تفضل معلّقة أو الجهاز يبقى مفيهوش مايك، و ده كان بيأخّر
+    // الـWebSocket 10 ثواني كاملة و المستخدم شايف «الموجودون 0» من غير أي مؤشر.
     this.connect();
+    this.startMeters();
+    this.loadIce().catch(() => {});
+    this.initMic().catch(() => {});
   }
 
   // كريدنشيال TURN قصيرة العمر من السيرفر؛ لو فشلت نكمل بـ STUN.

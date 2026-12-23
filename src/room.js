@@ -96,6 +96,7 @@ export class RoomDO {
     const code = request.headers.get('x-room-code') || '';
     const roomHostId = request.headers.get('x-room-host') || '';
     const title = decodeHeader(request.headers.get('x-room-title')) || '';
+    const avatar = request.headers.get('x-user-avatar') || '';
 
     if (!userId) return new Response('unauthorized', { status: 401 });
 
@@ -138,6 +139,7 @@ export class RoomDO {
       peerId: crypto.randomUUID().slice(0, 8),
       userId,
       name: userName.slice(0, 40),
+      avatar: avatar.slice(0, 200),
       role,
       // الجميع يدخل صامتًا، و الميكروفون يُفتح بطلب صريح من صاحبه (و هنا يُفرض سقف المتحدثين).
       muted: true,

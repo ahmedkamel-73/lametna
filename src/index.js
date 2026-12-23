@@ -60,7 +60,11 @@ async function handleRoomSocket(request, env, ctx, url) {
   const code = (url.pathname.split('/').pop() || '').toUpperCase();
   if (!/^[A-Z0-9-]{4,12}$/.test(code)) return fail(400, 'bad_room_code', 'رمز الغرفة غير صالح.');
 
-  const user = await env.DB.prepare('SELECT id, display_name FROM users WHERE id = ?')
+  const user = await env.DB.prepare(
+    `SELECT u.id, u.display_name,
+            (SELECT '/api/avatar/' || u.id || '?v=' || a.updated_at FROM avatars a WHERE a.user_id = u.id) AS avatar
+     FROM users u WHERE u.id = ?`
+  )
     .bind(session.uid)
     .first();
   if (!user) return fail(401, 'unauthorized', 'الحساب غير موجود.');
@@ -86,6 +90,7 @@ async function handleRoomSocket(request, env, ctx, url) {
   headers.set('upgrade', 'websocket');
   headers.set('x-user-id', user.id);
   headers.set('x-user-name', encodeURIComponent(user.display_name));
+  if (user.avatar) headers.set('x-user-avatar', user.avatar);
   headers.set('x-room-code', code);
   if (room.host_id) headers.set('x-room-host', room.host_id);
   headers.set('x-room-title', encodeURIComponent(room.title));

@@ -27,7 +27,7 @@
   <link rel="apple-touch-icon" href="/icons/icon-192.png">
   <style>html{background:#fef7ec}html[data-theme="dark"]{background:#141210}</style>
   <script src="/theme.js?v=3.28"></script>
-  <link rel="stylesheet" href="/styles.css?v=3.118">
+  <link rel="stylesheet" href="/styles.css?v=3.122">
 </head>
 <body>
   <div id="push-ask" class="push-ask" hidden>
@@ -580,7 +580,7 @@
         <button id="room-code" class="code-chip" type="button" title="نسخ رمز الغرفة">----</button>
       </div>
       <span id="room-status" class="room-status">جارٍ الاتصال…</span>
-      <span id="room-usage" class="room-usage" dir="ltr" hidden></span>
+      <span id="room-usage" class="room-usage" hidden></span>
     </header>
     <div id="room-notice" class="room-notice" hidden></div>
     <div id="rec-banner" class="rec-banner" role="status" hidden>
@@ -605,9 +605,12 @@
         <div id="members" class="members"></div>
       </section>
       <section class="chat-panel">
-        <div class="chat-tabs">
-          <button class="chat-tab active" data-chat="public" type="button">عام</button>
-          <button class="chat-tab" data-chat="private" type="button">خاص</button>
+        <div class="chat-head">
+          <h3 class="panel-title">الدردشة</h3>
+          <div class="chat-tabs">
+            <button class="chat-tab active" data-chat="public" type="button">عام</button>
+            <button class="chat-tab" data-chat="private" type="button">خاص</button>
+          </div>
         </div>
         <div id="chat-log" class="chat-log"></div>
         <form id="chat-form" class="chat-form">
@@ -807,6 +810,6 @@
       <button id="user-card-close" class="btn ghost" type="button">إغلاق</button>
     </div>
   </div>
-  <script type="module" src="/app.js?v=7.50"></script>
+  <script type="module" src="/app.js?v=7.57"></script>
 </body>
 </html>

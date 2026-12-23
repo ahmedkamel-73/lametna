@@ -5214,7 +5214,7 @@ function openRoom(code) {
       const el = $('#room-usage');
       if (el) {
         el.hidden = false;
-        el.textContent = `${(total / 1048576).toFixed(1)} ميجا`;
+        el.textContent = `البيانات ${(total / 1048576).toFixed(1)} ميجا`;
       }
       // السقف: 150 ميجا في ساعتين. لو التوقع عدّاه، ننزل الجودة تلقائيًا و نبلّغ المستخدم
       if (!usageStart.limited && usageStart.at) {
@@ -5244,7 +5244,7 @@ function openRoom(code) {
     qualityBtn.onclick = () => {
       const on = qualityBtn.getAttribute('aria-pressed') !== 'true';
       qualityBtn.setAttribute('aria-pressed', String(on));
-      qualityBtn.querySelector('.ctrl-label').textContent = on ? 'جودة عالية: مفتوحة' : 'جودة عالية';
+      qualityBtn.querySelector('.ctrl-label').textContent = on ? 'جودة مفتوحة' : 'جودة عالية';
       client.setQuality(on);
     };
   }
@@ -5253,7 +5253,7 @@ function openRoom(code) {
     const on = mode === 'performance';
     if (qualityBtn) {
       qualityBtn.setAttribute('aria-pressed', String(on));
-      qualityBtn.querySelector('.ctrl-label').textContent = on ? 'جودة عالية: مفتوحة' : 'جودة عالية';
+      qualityBtn.querySelector('.ctrl-label').textContent = on ? 'جودة مفتوحة' : 'جودة عالية';
     }
     if (on && !client.isHost()) {
       showRoomNotice('المنظّم في وضع العزف، المايكات مقفولة مؤقتًا.');
@@ -5466,8 +5466,12 @@ function renderMembers(members) {
   const client = state.room;
   const box = $('#members');
   box.replaceChildren();
-  $('#member-count').textContent = String(members.length);
-  for (const member of members) {
+  // أمان: قايمة السيرفر لازم تضم نفسك. لو وصل presence/دخول تاني بقايمة ناقصة،
+  // منسيبش العدّاد يبقى 0 و أنت جوه الغرفة.
+  const list = Array.isArray(members) ? members.slice() : [];
+  if (client?.self?.peerId && !list.some((m) => m.peerId === client.self.peerId)) list.unshift(client.self);
+  $('#member-count').textContent = String(list.length);
+  for (const member of list) {
     const isMe = member.peerId === client?.self?.peerId;
     // الدور في مكانه، و حالة الصوت في مكانها: «متحدث» أو «الميكروفون مغلق»، لا «مستمع» بجانب «ميك مفتوح».
     const roleLabel = member.role === 'host' ? 'مضيف' : member.role === 'cohost' ? 'مضيف شريك' : '';
@@ -5477,10 +5481,14 @@ function renderMembers(members) {
         : 'الميكروفون مغلق'
       : 'متحدث';
     const flags = `${member.muted ? (member.mutedBy === 'host' ? '🔒' : '🔇') : '🎙️'}${member.hand ? ' ✋' : ''}${member.micRequest ? ' 🎤' : ''}`;
+    const avatarNode = member.avatar
+      ? el('img', { class: 'member-avatar', src: member.avatar, alt: '', loading: 'lazy' })
+      : el('span', { class: 'member-avatar member-avatar-initial', text: (member.name || '؟').trim().charAt(0) });
     const node = el(
       'div',
       { class: `member${isMe ? ' me' : ''}${state.speaking?.[member.peerId] ? ' speaking' : ''}` },
-      el('div', { class: 'member-name', text: isMe ? 'أنت' : member.name }),
+      avatarNode,
+      el('div', { class: 'member-name', text: member.name || 'ضيف' }),
       el('div', { class: 'member-role', text: roleLabel ? `${roleLabel} · ${stateLabel}` : stateLabel }),
       el('div', { class: 'member-flags', text: flags })
     );
@@ -5655,7 +5663,8 @@ function updateMicButton() {
   button.setAttribute('aria-pressed', String(!muted));
   const byHost = muted && client?.mutedBy === 'host';
   $('.ctrl-icon', button).textContent = byHost ? '🔒' : muted ? '🔇' : '🎙️';
-  $('.ctrl-label', button).textContent = byHost ? 'مكتوم بواسطة المضيف' : muted ? 'الميكروفون مغلق' : 'متحدث';
+  $('.ctrl-label', button).textContent = 'الصوت';
+  button.setAttribute('aria-label', byHost ? 'مكتوم بواسطة المضيف' : muted ? 'الميكروفون مغلق' : 'متحدث');
   updateRoomMini();
 }
 
@@ -5698,7 +5707,8 @@ function updateRoomMini() {
   button.classList.toggle('off', muted);
   button.setAttribute('aria-pressed', String(!muted));
   $('.ctrl-icon', button).textContent = muted ? '🔇' : '🎙️';
-  $('.ctrl-label', button).textContent = muted ? 'الميكروفون مغلق' : 'متحدث';
+  $('.ctrl-label', button).textContent = 'الصوت';
+  button.setAttribute('aria-label', muted ? 'الميكروفون مغلق' : 'متحدث');
   if (!bar.hidden) syncMiniHeight();
 }
 
