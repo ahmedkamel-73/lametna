@@ -1367,7 +1367,7 @@ function authorLink(user, node) {
       class: 'author-link',
       role: 'button',
       tabindex: '0',
-      'aria-label': `بروفايل ${user.name || ''}`,
+      'aria-label': `الملف الشخصي: ${user.name || ''}`,
       onclick: open,
       onkeydown: (event) => {
         if (event.key === 'Enter' || event.key === ' ') open(event);
@@ -1574,7 +1574,7 @@ async function toggleStats(post) {
         el('span', { text: `اقتباس ${stats.quotes}` }),
         el('span', { text: `محفوظات ${stats.saves}` })
       ),
-      el('div', { class: 'stat-note', text: 'الظهور في الخط الزمني يعني أن المنشور عُرض في خط زمني، وليس مشاهدة مؤكدة.' })
+      el('div', { class: 'stat-note', text: 'الظهور في الخط الزمني يدل على أن المنشور عُرض في خط زمني، و ليس مشاهدة مؤكدة.' })
     );
     if (Array.isArray(stats.series) && stats.series.length) {
       panel.append(
@@ -2327,7 +2327,7 @@ async function startAudioRecording() {
       const timer = $('#audio-rec-timer');
       if (timer) timer.textContent = `${fmtClock(Date.now() - audioRec.startedAt)} / 3:00`;
       if (Date.now() - audioRec.startedAt >= AUDIO_MAX_MS) {
-        toast('وصلت للحد الأقصى 3 دقائق، و قفلنا التسجيل.');
+        toast('بلغت الحد الأقصى 3 دقائق، فأُوقف التسجيل.');
         stopAudioRecording();
       }
     }, 150);
@@ -3215,13 +3215,13 @@ async function renderTrends(list, data) {
     const local = await api('/api/hashtags/trending');
     const items = local.items || [];
     if (!items.length) {
-      frag.append(el('p', { class: 'hint', text: 'لسه محدش كتب هاشتاج. أول ما الناس تكتب هاشتاجات مشتركة هتظهر هنا.' }));
+      frag.append(el('p', { class: 'hint', text: 'لم يكتب أحد هاشتاجًا بعد. ستظهر هنا عندما يكتب المستخدمون هاشتاجات مشتركة.' }));
     } else {
       const box = el('div', { class: 'trend-tags' });
       for (const item of items) {
         const chip = el('button', { class: 'trend-tag', type: 'button' });
         chip.append(el('span', { text: `#${item.tag}` }));
-        chip.append(el('span', { class: 'trend-platform', text: `${item.users} مستخدم · ${item.posts} بوست` }));
+        chip.append(el('span', { class: 'trend-platform', text: `${item.users} مستخدم · ${item.posts} منشور` }));
         chip.addEventListener('click', () => openTag(item.tag));
         box.append(chip);
       }
@@ -3989,7 +3989,7 @@ async function renderAdminUsers(body) {
             el('button', {
               class: 'btn ghost small',
               type: 'button',
-              text: 'رجّع الشارة السابقة',
+              text: 'إرجاع الشارة السابقة',
               onclick: (event) => {
                 event.currentTarget.disabled = true;
                 adminBadgeSet(entry.target_id, entry.old_badge || '');
@@ -4591,7 +4591,7 @@ function openRoom(code) {
     showRoomNotice('تعذّر الاتصال الصوتي بأحد المشاركين. جارٍ إعادة المحاولة…');
   });
   client.addEventListener('peer-failed', () => {
-    showRoomNotice('تعذّر الاتصال الصوتي بأحد المشاركين. اخرج ثم ادخل من جديد.');
+    showRoomNotice('تعذّر الاتصال الصوتي بأحد المشاركين. اخرج ثم ادخل مرة أخرى.');
   });
   client.addEventListener('sfu', (event) => {
     if (event.detail.mode === 'mesh') {
