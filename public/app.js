@@ -762,27 +762,114 @@ function arChapters(n) {
 const COVER_MAX_BYTES = 5 * 1024 * 1024;
 const COVER_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 
-function clearCover() {
-  pendingCover = null;
-  const img = $('#composer-cover-img');
-  if (img) img.removeAttribute('src');
-  const preview = $('#composer-cover-preview');
-  if (preview) preview.hidden = true;
-  const file = $('#composer-cover-file');
-  if (file) file.value = '';
+const CARD_W = 1200;
+const CARD_H = 630;
+
+// نفس تقسيم السطور بتاع السيرفر (src/card.js) عشان المعاينة تطابق الكارت
+function wrapCardText(text, maxChars, maxLines) {
+  const words = String(text || '').replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
+  const lines = [];
+  let line = '';
+  for (const word of words) {
+    const next = line ? `${line} ${word}` : word;
+    if (next.length > maxChars && line) {
+      lines.push(line);
+      line = word;
+      if (lines.length === maxLines) break;
+    } else {
+      line = next;
+    }
+  }
+  if (lines.length < maxLines && line) lines.push(line);
+  return lines.slice(0, maxLines);
+}
+
+function cardText(text) {
+  return String(text || '').replace(/\s+([:،.؛!؟])/g, '$1');
+}
+
+/** معاينة الكارت: نفس هندسة الرندرر على السيرفر (1200×630) مصغّرة بالـ transform. */
+function renderCardPreview() {
+  const canvas = $('#card-canvas');
+  const box = $('#card-preview-box');
+  const note = $('#card-preview-note');
+  if (!canvas || !box) return;
+  const seriesTitle = ($('#composer-series-title')?.value || '').trim() || 'اسم السلسلة';
+  const chapterTitle = ($('#composer-chapter-title')?.value || '').trim() || 'عنوان الفصل';
+  const author = (state.me?.name || state.me?.display_name || 'اسمك').trim();
+  canvas.replaceChildren();
+
+  if (pendingCover) {
+    canvas.style.background = '#0b0b0c';
+    const cover = el('img', { class: 'card-cover', src: pendingCover, alt: '' });
+    canvas.append(cover);
+    canvas.append(el('div', { class: 'card-series', text: seriesTitle }));
+    const lines = wrapCardText(cardText(chapterTitle), 14, 3);
+    const size = lines.length >= 3 ? 64 : lines.length === 2 ? 80 : 100;
+    const lineHeight = Math.round(size * 1.32);
+    const startY = 330 - ((lines.length - 1) * lineHeight) / 2 + size * 0.34;
+    lines.forEach((line, i) => {
+      canvas.append(el('div', {
+        class: 'card-title',
+        text: line,
+        style: `font-size:${size}px;top:${Math.round(startY + i * lineHeight - size * 0.72)}px`,
+      }));
+    });
+    canvas.append(el('div', { class: 'card-author', text: `${author} · لمتنا` }));
+  } else {
+    // بدون غلاف: نفس الكارت الكريمي
+    canvas.style.background = '#fef7ec';
+    canvas.append(el('div', { class: 'card-topbar' }));
+    canvas.append(el('div', { class: 'card-brand', text: 'لمتنا' }));
+    const lines = wrapCardText(cardText(chapterTitle), 24, 3);
+    const size = lines.length >= 3 ? 62 : lines.length === 2 ? 72 : 84;
+    const lineHeight = Math.round(size * 1.42);
+    const startY = 250 - ((lines.length - 1) * lineHeight) / 2;
+    lines.forEach((line, i) => {
+      canvas.append(el('div', {
+        class: 'card-title cream',
+        text: line,
+        style: `font-size:${size}px;top:${Math.round(startY + i * lineHeight - size * 0.72)}px`,
+      }));
+    });
+    canvas.append(el('div', { class: 'card-rule' }));
+    canvas.append(el('div', { class: 'card-series cream', text: seriesTitle }));
+    canvas.append(el('div', { class: 'card-author cream', text: author }));
+  }
+  scaleCardPreview();
+}
+
+function scaleCardPreview() {
+  const canvas = $('#card-canvas');
+  const box = $('#card-preview-box');
+  if (!canvas || !box || box.hidden) return;
+  const width = box.clientWidth || 1;
+  const scale = width / CARD_W;
+  canvas.style.transform = `scale(${scale})`;
+  box.style.height = `${Math.round(CARD_H * scale)}px`;
 }
 
 function updateCoverPreview() {
-  const preview = $('#composer-cover-preview');
-  if (!preview) return;
-  preview.hidden = !pendingCover;
-  if (!pendingCover) return;
-  const img = $('#composer-cover-img');
-  if (img) img.src = pendingCover;
-  const series = $('#cover-preview-series');
-  if (series) series.textContent = ($('#composer-series-title')?.value || '').trim() || 'اسم السلسلة';
-  const chapter = $('#cover-preview-chapter');
-  if (chapter) chapter.textContent = ($('#composer-chapter-title')?.value || '').trim() || 'عنوان الفصل';
+  const box = $('#card-preview-box');
+  const note = $('#card-preview-note');
+  if (!box) return;
+  const select = $('#composer-series-select');
+  const show = select && select.value === 'new';
+  box.hidden = !show;
+  if (note) note.hidden = !show;
+  const clearBtn = $('#composer-cover-clear');
+  if (clearBtn) clearBtn.hidden = !(show && pendingCover);
+  if (!show) return;
+  renderCardPreview();
+}
+
+window.addEventListener('resize', () => window.requestAnimationFrame(scaleCardPreview));
+
+function clearCover() {
+  pendingCover = null;
+  const file = $('#composer-cover-file');
+  if (file) file.value = '';
+  updateCoverPreview();
 }
 
 $('#composer-cover-btn')?.addEventListener('click', () => $('#composer-cover-file')?.click());
