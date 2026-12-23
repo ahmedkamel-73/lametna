@@ -3577,13 +3577,13 @@ async function renderAdminUsers(body) {
   for (const user of data.users) {
     const statusLabel = user.status === 'banned' ? 'موقوف نهائيًا' : user.status === 'suspended' ? 'موقوف مؤقتًا' : 'نشط';
     const currentBadge = user.badge || '';
-    const isOfficial = currentBadge === 'official';
+    const isOfficial = user.username === 'lametna';
     const isSelf = state.me && state.me.id === user.id;
 
     const badgeSelect = el('select', {
       class: `badge-select b-${currentBadge || 'none'}`,
       'aria-label': `شارة ${user.display_name}`,
-      title: isOfficial ? 'هذا الحساب الرسمي، شارتة مقفولة.' : 'اختر شارة الحساب',
+      title: isOfficial ? 'حساب المنصة الرسمي، شارتة مقفولة.' : 'اختر شارة الحساب',
     });
     for (const [value, label] of BADGE_OPTIONS) {
       const option = el('option', { value, text: label });
@@ -3591,7 +3591,11 @@ async function renderAdminUsers(body) {
       badgeSelect.append(option);
     }
     if (isOfficial) badgeSelect.disabled = true;
-    badgeSelect.addEventListener('change', () => adminBadgeSet(user.id, badgeSelect.value, badgeSelect));
+    badgeSelect.addEventListener('change', () => {
+      // نفس القيمة المعروضة = مفيش تغيير حقيقي، فما بنبعتش طلب (عشان ما نقلبش NULL بـ '').
+      if (badgeSelect.value === currentBadge) return;
+      adminBadgeSet(user.id, badgeSelect.value, badgeSelect);
+    });
 
     body.append(
       el(
@@ -3616,7 +3620,7 @@ async function renderAdminUsers(body) {
           badgeSelect
         ),
         isOfficial
-          ? el('p', { class: 'hint official-note', text: 'هذا الحساب الرسمي: الشارة مقفولة و لا يمكن إيقافه أو حذفه.' })
+          ? el('p', { class: 'hint official-note', text: 'حساب المنصة الرسمي: الشارة مقفولة و لا يمكن إيقافه أو حذفه.' })
           : null,
         el(
           'div',

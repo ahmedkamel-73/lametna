@@ -458,7 +458,7 @@ async function getAvatar(env, userId, request) {
 /* ------------------------------------------------------------------ */
 
 /** تعبير SQL موحّد للشارة: القيمة المخزّنة، أو الإدارة، أو التوثيق القديم. */
-const BADGE_SQL = (a) => `COALESCE(NULLIF(${a}.badge, ''), CASE WHEN ${a}.role = 'admin' THEN 'admin' WHEN (${a}.is_owner = 1 OR ${a}.verified = 1 OR EXISTS(SELECT 1 FROM verifications v WHERE v.user_id = ${a}.id AND v.status = 'active' AND v.period_end > (strftime('%s','now') * 1000))) THEN 'verified' END)`;
+const BADGE_SQL = (a) => `CASE WHEN ${a}.badge IS NOT NULL THEN NULLIF(${a}.badge, '') ELSE (CASE WHEN ${a}.role = 'admin' THEN 'admin' WHEN (${a}.is_owner = 1 OR ${a}.verified = 1 OR EXISTS(SELECT 1 FROM verifications v WHERE v.user_id = ${a}.id AND v.status = 'active' AND v.period_end > (strftime('%s','now') * 1000))) THEN 'verified' END) END`;
 
 const POST_COLUMNS = `
   p.id, p.text, p.created_at, p.edited_at, p.user_id, p.parent_id, p.quoted_id, p.repost_of,
@@ -1645,8 +1645,8 @@ async function deleteAccount(request, env) {
   if (user.is_owner) {
     throw new HttpError(403, 'owner_protected', 'لا يمكن حذف حساب صاحب الموقع من التطبيق.');
   }
-  if (user.badge === 'official') {
-    throw new HttpError(403, 'official_protected', 'هذا حساب رسمي، لا يمكن حذفه.');
+  if (user.username === 'lametna') {
+    throw new HttpError(403, 'official_protected', 'هذا حساب المنصة الرسمي، لا يمكن حذفه.');
   }
   const body = await readJson(request);
   const code = validCode(body.code);
@@ -3309,12 +3309,13 @@ async function adminSetUser(request, env, userId) {
     fields.push('role = ?');
     values.push(role);
   }
-  const exists = await env.DB.prepare('SELECT id, badge FROM users WHERE id = ? AND deleted_at IS NULL')
+  const exists = await env.DB.prepare('SELECT id, badge, username FROM users WHERE id = ? AND deleted_at IS NULL')
     .bind(userId)
     .first();
   if (!exists) throw new HttpError(404, 'not_found', 'المستخدم غير موجود.');
-  if (exists.badge === 'official' && (body.status !== undefined || body.role !== undefined)) {
-    throw new HttpError(400, 'official_protected', 'هذا حساب رسمي، لا يمكن إيقافه أو تغيير دوره.');
+  const isPlatformAccount = exists.username === 'lametna';
+  if (isPlatformAccount && (body.status !== undefined || body.role !== undefined)) {
+    throw new HttpError(400, 'official_protected', 'هذا حساب المنصة الرسمي، لا يمكن إيقافه أو تغيير دوره.');
   }
 
   let nextBadge = null;
@@ -3324,24 +3325,14 @@ async function adminSetUser(request, env, userId) {
     if (!['', 'verified', 'official', 'admin', 'founder'].includes(badge)) {
       throw new HttpError(400, 'bad_badge', 'نوع الشارة غير معروف.');
     }
-    if (exists.badge === 'official') {
-      throw new HttpError(403, 'official_protected', 'هذا الحساب الرسمي، لا يمكن تغيير شارته.');
+    if (isPlatformAccount) {
+      throw new HttpError(403, 'official_protected', 'هذا حساب المنصة الرسمي، لا يمكن تغيير شارته.');
     }
-    if (badge === 'official') {
-      const other = await env.DB.prepare("SELECT id, display_name FROM users WHERE badge = 'official' AND id != ? LIMIT 1")
-        .bind(userId)
-        .first();
-      if (other) throw new HttpError(400, 'official_exists', 'يوجد حساب رسمي بالفعل. أزل الشارة عنه أولًا.');
-    }
-    nextBadge = badge || null;
-    badgeChanged = (exists.badge || null) !== nextBadge;
+    // '' = بدون شارة صراحةً (مفيش استنتاج)، NULL = مفيش اختيار صريح.
+    nextBadge = badge;
+    badgeChanged = (exists.badge ?? null) !== nextBadge;
     fields.push('badge = ?');
     values.push(nextBadge);
-    if (!nextBadge) {
-      // «بدون شارة» تعني إزالة التوثيق القديم أيضًا، و إلا الاستنتاج يرجّعها.
-      fields.push('verified = ?');
-      values.push(0);
-    }
   }
 
   if (!fields.length) throw new HttpError(400, 'nothing_to_update', 'لا يوجد ما يمكن تعديله.');

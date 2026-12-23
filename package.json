@@ -1,6 +1,6 @@
 {
   "name": "lametna",
-  "version": "2.31.1",
+  "version": "2.31.3",
   "private": true,
   "description": "لمتنا — مساحة حرة للحديث: تايملاين + غرف صوتية (Worker + D1 + Durable Object)",
   "type": "module",
