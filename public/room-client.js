@@ -30,6 +30,17 @@ function platformName() {
 
 export 
 // تقليل استهلاك النت: Opus أحادي 24 كيلوبت/ثانية + كتم الصمت (DTX)
+
+// ===== اشتراك أعلى 3 متكلمين (active-speaker subscription) =====
+// بنقيس مستوى الصوت من getSynchronizationSources، و بنحتفظ بأعلى 3 بس.
+// hysteresis: المتكلم يدخل التوب لما صوته يعدّي SPEAK_ON، و يخرج لما يفضل تحت SPEAK_OFF لمدة SPEAK_HOLD.
+const SPEAK_TOP = 3;
+const SPEAK_ON = 0.02;
+const SPEAK_OFF = 0.008;
+const SPEAK_HOLD = 2000;
+const SPEAK_SAMPLE_MS = 2500;   // مدة أخذ عيّنة من متكلم بره التوب
+const SPEAK_ROTATE_MS = 8000;   // كل قد إيه ناخد عيّنة من واحد بره التوب
+
 const OPUS_PARAMS = 'maxaveragebitrate=32000;stereo=0;sprop-stereo=0;usedtx=1';
 function tuneOpus(sdp) {
   if (!sdp) return sdp;
@@ -481,6 +492,7 @@ class RoomClient extends EventTarget {
       await pc.setRemoteDescription({ type: 'answer', sdp: res.sdp });
       this.sfu.publishSession = pub.sessionId;
       this.sfu.mode = 'sfu';
+      this.startSpeakerManager();
       // نعلن الجلسة لباقي الغرفة بعد ما الاتصال يبقى قائم، عشان اللي يسحب المسار
       // ما يطلبش من جلسة لسه مش جاهزة.
       await this.waitConnected(pc, 6000);
@@ -574,6 +586,105 @@ class RoomClient extends EventTarget {
       console.warn('sfu_subscribe_failed', peerId, error?.message || error);
       this.dropSub(peerId);
       if (this.sfu.mode === 'mesh') this.createOffer(peerId);
+    }
+  }
+
+
+  // ----- إدارة أعلى 3 متكلمين -----
+  startSpeakerManager() {
+    if (this.sfu.spk && this.sfu.spk.timer) return;
+    this.sfu.spk = { timer: null, loudAt: new Map(), outAt: new Map(), sampling: new Set(), lastRotate: 0 };
+    this.sfu.spk.timer = setInterval(() => {
+      this.manageSpeakers().catch(() => {});
+    }, 1000);
+  }
+
+  stopSpeakerManager() {
+    if (this.sfu.spk && this.sfu.spk.timer) clearInterval(this.sfu.spk.timer);
+    if (this.sfu.spk) this.sfu.spk.timer = null;
+  }
+
+  async subLevel(peerId) {
+    const entry = this.sfu.subs.get(peerId);
+    if (!entry || !entry.pc) return 0;
+    let level = 0;
+    for (const receiver of entry.pc.getReceivers()) {
+      let sources = [];
+      try {
+        sources = receiver.getSynchronizationSources ? receiver.getSynchronizationSources() : [];
+      } catch {
+        sources = [];
+      }
+      for (const src of sources) {
+        if (typeof src.audioLevel === 'number') level = Math.max(level, src.audioLevel);
+      }
+    }
+    return level;
+  }
+
+  setAudible(peerId, audible) {
+    const entry = this.sfu.subs.get(peerId);
+    if (!entry || !entry.audio) return;
+    const want = !audible;
+    if (entry.audio.muted !== want) entry.audio.muted = want;
+  }
+
+  async manageSpeakers() {
+    if (this.sfu.mode !== 'sfu' || !this.sfu.spk) return;
+    const now = Date.now();
+    const levels = [];
+    for (const peerId of this.sfu.subs.keys()) levels.push([peerId, await this.subLevel(peerId)]);
+    if (!levels.length) return;
+
+    // سجّل آخر لحظة كان فيها المتكلم مسموع
+    for (const [peerId, level] of levels) {
+      if (level >= SPEAK_ON) this.sfu.spk.loudAt.set(peerId, now);
+    }
+
+    // المتكلم «مسموع» لو صوته فوق الحد أو كان فوقه خلال آخر SPEAK_HOLD
+    const audible = levels
+      .map(([peerId, level]) => {
+        const loudAt = this.sfu.spk.loudAt.get(peerId) || 0;
+        const holding = now - loudAt < SPEAK_HOLD;
+        return { peerId, level, holding, audible: level >= SPEAK_ON || holding };
+      })
+      .sort((a, b) => b.level - a.level);
+
+    const top = new Set();
+    for (const item of audible) {
+      if (top.size >= SPEAK_TOP) break;
+      if (item.audible) top.add(item.peerId);
+    }
+    // عيّنة من متكلم مفتوح و مش مشترك، عشان نعرف إذا دخل التوب من غير ما نفضل مشتركين في الكل
+    if (now - (this.sfu.spk.lastRotate || 0) > SPEAK_ROTATE_MS) {
+      const selfId = this.self && this.self.peerId;
+      const candidate = (this.members || []).find(
+        (m) => m.peerId && m.peerId !== selfId && m.sfuSession && m.muted === false && !this.sfu.subs.has(m.peerId)
+      );
+      if (candidate) {
+        this.sfu.spk.lastRotate = now;
+        this.subscribe(candidate.peerId, candidate.sfuSession, candidate.sfuTrackName || 'mic');
+      }
+    }
+
+    // اللي صوته تحت الحد خالص و بره التوب: يخرج بعد SPEAK_HOLD
+    for (const item of audible) {
+      if (top.has(item.peerId)) {
+        this.sfu.spk.outAt.delete(item.peerId);
+        this.setAudible(item.peerId, true);
+      } else if (item.level >= SPEAK_OFF) {
+        this.sfu.spk.outAt.delete(item.peerId);
+        this.setAudible(item.peerId, false);
+      } else {
+        this.setAudible(item.peerId, false);
+        const since = this.sfu.spk.outAt.get(item.peerId) || now;
+        this.sfu.spk.outAt.set(item.peerId, since);
+        if (now - since > SPEAK_HOLD) {
+          this.dropSub(item.peerId);
+          this.sfu.spk.outAt.delete(item.peerId);
+          this.sfu.spk.loudAt.delete(item.peerId);
+        }
+      }
     }
   }
 
