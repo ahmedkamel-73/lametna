@@ -107,14 +107,24 @@
       <!-- الخط الزمني -->
       <!-- وسم -->
       <section id="view-tag" class="view" hidden>
-        <h2 class="view-title" id="tag-title"></h2>
+        <div class="view-head">
+          <button id="tag-back" class="btn ghost small" type="button" aria-label="رجوع">→ رجوع</button>
+          <h2 class="view-title" id="tag-title"></h2>
+        </div>
         <div id="tag-posts"></div>
       </section>
 
       <!-- البحث -->
       <section id="view-search" class="view" hidden>
-        <input id="search-input" class="search-input" type="search" placeholder="ابحث عن منشور أو شخص…" autocomplete="off" dir="auto">
+        <input id="search-input" class="search-input" type="search" placeholder="ابحث عن منشور أو شخص…" autocomplete="off" dir="auto" aria-label="البحث في المنشورات و الأشخاص و الوسوم">
         <div id="search-results" class="search-results"></div>
+        <div id="search-idle" class="search-idle">
+          <p class="hint">ابحث باسم شخص أو كلمة في المنشورات، أو اكتب # قبل الوسم للبحث عن وسم معيّن.</p>
+          <h3 class="search-idle-title">وسوم شائعة</h3>
+          <div id="search-trending" class="tag-cloud"></div>
+          <h3 class="search-idle-title" id="search-recent-title" hidden>آخر عمليات البحث</h3>
+          <div id="search-recent" class="tag-cloud"></div>
+        </div>
       </section>
 
       <!-- التنبيهات -->

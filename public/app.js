@@ -1239,7 +1239,13 @@ async function loadNotifications() {
 }
 
 $('#bell').addEventListener('click', () => switchView('notifications'));
-$('#search-open').addEventListener('click', () => switchView('search'));
+$('#search-open').addEventListener('click', () => {
+  switchView('search');
+  if (!$('#search-input').value.trim()) {
+    showSearchIdle(true);
+    renderSearchIdle();
+  }
+});
 
 /* ---------------- البحث ---------------- */
 
@@ -1269,13 +1275,71 @@ function renderPersonRow(person) {
   return row;
 }
 
+const RECENT_SEARCH_KEY = 'lametna_recent_searches';
+
+function readRecentSearches() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(RECENT_SEARCH_KEY) || '[]');
+    return Array.isArray(raw) ? raw.filter((x) => typeof x === 'string').slice(0, 6) : [];
+  } catch {
+    return [];
+  }
+}
+
+function rememberSearch(q) {
+  const clean = String(q || '').trim();
+  if (clean.length < 2) return;
+  const next = [clean, ...readRecentSearches().filter((x) => x !== clean)].slice(0, 6);
+  try {
+    localStorage.setItem(RECENT_SEARCH_KEY, JSON.stringify(next));
+  } catch {
+    /* التخزين ممنوع في بعض المتصفحات */
+  }
+}
+
+function showSearchIdle(show) {
+  const idle = $('#search-idle');
+  if (idle) idle.hidden = !show;
+}
+
+async function renderSearchIdle() {
+  const recent = readRecentSearches();
+  const recentBox = $('#search-recent');
+  const recentTitle = $('#search-recent-title');
+  if (recentBox) {
+    recentBox.replaceChildren(
+      ...recent.map((q) => el('button', { class: 'tag-chip', type: 'button', text: q, onclick: () => { const input = $('#search-input'); input.value = q; input.dispatchEvent(new Event('input')); } }))
+    );
+  }
+  if (recentTitle) recentTitle.hidden = !recent.length;
+
+  const trending = $('#search-trending');
+  if (!trending || trending.dataset.loaded) return;
+  try {
+    const data = await api('/api/hashtags/trending');
+    const tags = (data.tags || data.hashtags || []).slice(0, 10);
+    trending.replaceChildren(
+      ...(tags.length
+        ? tags.map((tag) => el('a', { class: 'tag-chip', href: `/tags/${encodeURIComponent(tag.tag || tag.name || tag)}`, text: `#${tag.tag || tag.name || tag}` }))
+        : [el('p', { class: 'hint', text: 'لا توجد وسوم شائعة بعد.' })])
+    );
+    trending.dataset.loaded = '1';
+  } catch {
+    trending.replaceChildren(el('p', { class: 'hint', text: 'تعذّر تحميل الوسوم الشائعة.' }));
+  }
+}
+
 async function runSearch(query) {
   const box = $('#search-results');
   const q = String(query || '').trim();
   if (q.length < 2) {
-    box.replaceChildren(el('p', { class: 'hint', text: 'اكتب حرفين على الأقل.' }));
+    box.replaceChildren();
+    showSearchIdle(true);
+    await renderSearchIdle();
     return;
   }
+  showSearchIdle(false);
+  rememberSearch(q);
   box.replaceChildren(el('p', { class: 'hint', text: 'جارٍ البحث…' }));
   try {
     const data = await api(`/api/search?q=${encodeURIComponent(q)}`);
@@ -1294,6 +1358,11 @@ async function runSearch(query) {
     box.replaceChildren(el('p', { class: 'hint', text: error.message }));
   }
 }
+
+$('#tag-back')?.addEventListener('click', () => {
+  history.pushState(null, '', '/');
+  switchView('timeline');
+});
 
 $('#search-input').addEventListener('input', () => {
   clearTimeout(searchTimer);
@@ -6446,6 +6515,8 @@ function maybeAskPush() {
 function routeFromPath() {
   const byCode = /^\/p\/([a-z0-9]{6,12})$/.exec(location.pathname);
   if (byCode) return { code: byCode[1] };
+  const byTag = /^\/tags\/(.+)$/.exec(location.pathname);
+  if (byTag) return { tag: decodeURIComponent(byTag[1]) };
   const match = /^\/t\/([\w-]{8,64})$/.exec(location.pathname);
   return match ? { id: match[1] } : null;
 }
@@ -6499,6 +6570,7 @@ async function boot() {
     const threadId = routeFromPath();
     if (threadId?.id) openThread(threadId.id);
     else if (threadId?.code) openThreadByCode(threadId.code);
+    else if (threadId?.tag) openTag(threadId.tag);
     else restoreFromHash();
     suppressHash = false;
   } catch {

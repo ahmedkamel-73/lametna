@@ -1492,3 +1492,28 @@ body:not(.view-timeline) #app { padding-bottom: calc(64px + env(safe-area-inset-
 .link-card-desc, .stat-note, .insight-value, .audio-chip-dur, .post-handle,
 .person-handle, .mic-req-bar, .dm-deleted { font-size: .875rem; }
 .bar-label { font-size: .75rem; }
+
+/* صف العنوان مع زر رجوع */
+.view-head { display: flex; align-items: center; gap: .6rem; margin-bottom: .4rem; }
+.view-head .view-title { margin: 0; }
+
+/* حالة فراغ شاشة البحث */
+.search-idle { padding: .4rem 0 1rem; }
+.search-idle-title { font-size: .95rem; margin: 1rem 0 .5rem; color: var(--muted); }
+.tag-cloud { display: flex; flex-wrap: wrap; gap: .45rem; }
+.tag-chip {
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--ink);
+  border-radius: 999px;
+  padding: .45rem .8rem;
+  font-size: .88rem;
+  text-decoration: none;
+  cursor: pointer;
+  font-family: inherit;
+}
+.tag-chip:hover { border-color: var(--brand); color: var(--brand-dark); }
+
+/* حلقة تركيز واضحة في الوضعين، و كهرماني في الداكن */
+.search-input:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+[data-theme='dark'] .search-input:focus-visible { outline-color: #fbbf24; }
