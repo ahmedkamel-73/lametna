@@ -2198,6 +2198,8 @@ async function getUserCard(request, env, targetId) {
     .first();
   if (!row) throw new HttpError(404, 'not_found', 'الحساب غير موجود.');
   const counts = await followCounts(env, targetId, user.id);
+  const badgeRow = await env.DB.prepare('SELECT badge FROM users WHERE id = ?').bind(targetId).first();
+  const badgeKind = (badgeRow && badgeRow.badge) || (row.role === 'admin' ? 'admin' : (row.verified ? 'verified' : null));
   return json({
     user: {
       id: row.id,
@@ -2206,7 +2208,7 @@ async function getUserCard(request, env, targetId) {
       handle: row.handle,
       bio: row.bio || '',
       verified: !!row.verified,
-      badge: row.badge || null,
+      badge: badgeKind,
       owner: !!row.is_owner,
       avatar_url: row.avatar_url || null,
       cover_url: row.cover_url || null,
