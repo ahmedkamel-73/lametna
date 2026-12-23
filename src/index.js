@@ -165,7 +165,7 @@ function repliesHtml(post) {
   const counter = total > 0 ? `<span class="replies-count">${total} رد</span>` : '';
   const list = shown.length ? `<ul class="reply-list">${shown.map(replyItemHtml).join('')}</ul>` : '';
   const more = rest.length
-    ? `<details class="replies-more"><summary>شوف كل الردود (${total})</summary><ul class="reply-list">${rest.map(replyItemHtml).join('')}</ul></details>`
+    ? `<details class="replies-more"><summary>عرض كل الردود (${total})</summary><ul class="reply-list">${rest.map(replyItemHtml).join('')}</ul></details>`
     : '';
   return `<section class="replies">
         <div class="replies-head">${counter}</div>
@@ -283,11 +283,11 @@ function readerShell({ origin, url, title, ogTitle, description, image, heading,
     ${sub ? `<p class="sub">${escapeHtml(sub)}</p>` : ''}
 
     ${body}
-    <div class="cta">${escapeHtml(cta)}<br><a href="${origin}/">اعمل حساب</a></div>
+    <div class="cta">${escapeHtml(cta)}<br><a href="${origin}/">إنشاء حساب</a></div>
     <footer>لمتنا - مساحتك الحرة · <a href="${origin}/about.html">من نحن</a> · <a href="${origin}/rules.html">القواعد</a> · <a href="${origin}/privacy.html">الخصوصية</a></footer>
   </div>
   <script>
-    // الزائر بيكتب رده، و لما يبعت بنحفظ اللي كتبه و نوديه التسجيل — الكلام ما يضيعش
+    // الزائر يكتب رده، وعند الإرسال يُحفظ ما كتبه ويُوجَّه إلى التسجيل — الكلام لا يضيع
     document.querySelectorAll('.reply-box').forEach(function (form) {
       form.addEventListener('submit', function (event) {
         event.preventDefault();
@@ -387,9 +387,9 @@ async function renderReaderPage(request, env, code) {
     : `${origin}/api/series/card?c=${rootCode}`;
   const totalReplies = posts.reduce((sum, item) => sum + (item.reply_count || 0), 0);
   const sub = seriesTitle
-    ? `${first.display_name} · ${firstChapter ? `الفصل: ${firstChapter}` : 'فصل'} من «${seriesTitle}»${totalReplies ? ` · ${repliesText(totalReplies)}` : ''}`
+    ? `${first.display_name} · الفصل 1 من «${seriesTitle}»${totalReplies ? ` · ${repliesText(totalReplies)}` : ''}`
     : `${first.display_name} · ${posts.length > 1 ? chaptersText(posts.length) : 'منشور على لمتنا'}${totalReplies ? ` · ${repliesText(totalReplies)}` : ''}${posts.length > 1 ? ' · تنقّل بين الفصول من أسفل كل فصل' : ''}`;
-  const cta = 'عايز ترد أو تتابع؟ اعمل حساب.';
+  const cta = 'للرد أو المتابعة، أنشئ حساباً.';
   posts.forEach((item, index) => {
     const chapterName = (item.chapter_title || '').trim();
     item.chapter_label = posts.length > 1

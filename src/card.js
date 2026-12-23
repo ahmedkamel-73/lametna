@@ -40,33 +40,28 @@ function wrapText(text, maxChars, maxLines) {
 
 function buildCoverSvg({ title, series, author, cover }) {
   const clean = String(title || '').replace(/\s+([:،.؛!؟])/g, '$1');
-  const lines = wrapText(clean, 22, 2);
-  const size = lines.length > 1 ? 76 : 92;
-  const lineHeight = Math.round(size * 1.35);
-  const startY = 315 - ((lines.length - 1) * lineHeight) / 2;
+  const lines = wrapText(clean, 14, 3);
+  const size = lines.length >= 3 ? 64 : lines.length === 2 ? 80 : 100;
+  const lineHeight = Math.round(size * 1.32);
+  const centerY = 330;
+  const startY = centerY - ((lines.length - 1) * lineHeight) / 2 + size * 0.34;
+  const coverH = 560;
+  const coverW = Math.round((coverH * 2) / 3);
+  const textRight = 1140;
   const titleSvg = lines
-    .map((line, i) => `<text x="${W / 2}" y="${startY + i * lineHeight}" text-anchor="middle" font-family="Cairo" font-weight="700" font-size="${size}" fill="#ffffff" filter="url(#shadow)">${escapeXml(line)}</text>`)
+    .map((line, i) => `<text x="${textRight}" y="${startY + i * lineHeight}" text-anchor="end" font-family="Cairo" font-weight="700" font-size="${size}" fill="#ffffff">${escapeXml(line)}</text>`)
     .join('\n    ');
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
     <defs>
-      <linearGradient id="fade" x1="0" y1="1" x2="0" y2="0">
-        <stop offset="0%" stop-color="#000000" stop-opacity="0.88"/>
-        <stop offset="55%" stop-color="#000000" stop-opacity="0.35"/>
-        <stop offset="100%" stop-color="#000000" stop-opacity="0.25"/>
-      </linearGradient>
-      <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
-        <feDropShadow dx="0" dy="3" stdDeviation="6" flood-color="#000000" flood-opacity="0.65"/>
-      </filter>
-      <filter id="soft" x="-10%" y="-10%" width="120%" height="120%">
-        <feGaussianBlur stdDeviation="9"/>
+      <filter id="soft" x="-20%" y="-20%" width="140%" height="140%">
+        <feDropShadow dx="0" dy="10" stdDeviation="18" flood-color="#000000" flood-opacity="0.55"/>
       </filter>
     </defs>
-    <image href="${cover}" x="-30" y="-30" width="${W + 60}" height="${H + 60}" preserveAspectRatio="xMidYMid slice" filter="url(#soft)"/>
-    <rect width="${W}" height="${H}" fill="#000000" opacity="0.5"/>
-    <rect width="${W}" height="${H}" fill="url(#fade)"/>
-    <text x="${W / 2}" y="112" text-anchor="middle" font-family="Cairo" font-weight="700" font-size="38" fill="#f59e0b">${escapeXml(series)}</text>
+    <rect width="${W}" height="${H}" fill="#0b0b0c"/>
+    <image href="${cover}" x="60" y="${(H - coverH) / 2}" width="${coverW}" height="${coverH}" preserveAspectRatio="xMidYMid meet" filter="url(#soft)"/>
+    <text x="${textRight}" y="150" text-anchor="end" font-family="Cairo" font-weight="700" font-size="42" fill="#f59e0b">${escapeXml(series)}</text>
     ${titleSvg}
-    <text x="${W / 2}" y="566" text-anchor="middle" font-family="Cairo" font-weight="400" font-size="34" fill="#e8e2d8">${escapeXml(author)} · لمتنا</text>
+    <text x="${textRight}" y="520" text-anchor="end" font-family="Cairo" font-weight="400" font-size="28" fill="#9a9a9a">${escapeXml(author)} · لمتنا</text>
   </svg>`;
 }
 
@@ -106,7 +101,7 @@ async function loadFonts(env) {
 
 /** بيرسم كارت السلسلة و يخزنه في R2 عشان ما يترسمش كل مرة */
 export async function seriesCardPng(env, key, data) {
-  const cacheKey = `cards/v3-${key}.png`;
+  const cacheKey = `cards/v4-${key}.png`;
   const cached = await env.MEDIA.get(cacheKey);
   if (cached) return cached.body;
 

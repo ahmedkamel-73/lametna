@@ -6745,7 +6745,7 @@ function restorePendingReply() {
   } catch {}
   box.focus();
   box.setSelectionRange(box.value.length, box.value.length);
-  toast('ردّك اللي كتبته قبل التسجيل موجود في المربع — أرسله دلوقتي.');
+  toast('ردّك الذي كتبته قبل التسجيل موجود في المربع — أرسله الآن.');
 }
 
 function routeFromPath() {
