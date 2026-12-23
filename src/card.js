@@ -103,7 +103,7 @@ async function loadFonts(env) {
 export async function seriesCardPng(env, key, data) {
   const cacheKey = `cards/v4-${key}.png`;
   const cached = await env.MEDIA.get(cacheKey);
-  if (cached) return cached.body;
+  if (cached) return new Uint8Array(await cached.arrayBuffer());
 
   const fonts = await loadFonts(env);
   if (!fonts) return null;

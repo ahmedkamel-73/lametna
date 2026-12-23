@@ -4522,7 +4522,22 @@ export async function handleApi(request, env, ctx, url) {
 
     // الخط الزمني
     if (path === '/api/wall' && method === 'GET') return await getWall(request, env, url);
-    if (path === '/api/posts' && method === 'POST') return await createPost(request, env);
+    if (path === '/api/posts' && method === 'POST') {
+      const response = await createPost(request, env);
+      // سخّن كارت المشاركة أول ما ينشر، عشان أول crawler ما يستناش الرسم
+      try {
+        const created = await response.clone().json();
+        const code = created?.post?.short_code;
+        if (code && typeof caches !== 'undefined') {
+          const origin = url.origin;
+          const warm = fetch(`${origin}/api/series/card?c=${code}`, { method: 'GET' }).catch(() => {});
+          if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(warm);
+        }
+      } catch {
+        /* الكارت هيتولد عند أول طلب لو التسخين فشل */
+      }
+      return response;
+    }
 
     const threadMatch = /^\/api\/posts\/([\w-]{8,64})\/thread$/.exec(path);
     if (threadMatch && method === 'PUT') return await setPostThread(request, env, threadMatch[1]);
@@ -4808,7 +4823,8 @@ export async function handleApi(request, env, ctx, url) {
       });
     }
 
-    if (path === '/api/series/card' && method === 'GET') {
+    if (path === '/api/series/card' && (method === 'GET' || method === 'HEAD')) {
+      const isHead = method === 'HEAD';
       // كارت السلسلة: عنوان الفصل هو البطل، برسم السيرفر (resvg + خط عربي من R2)
       const code = (url.searchParams.get('c') || '').replace(/[^a-z0-9]/gi, '');
       if (code) {
@@ -4862,8 +4878,12 @@ export async function handleApi(request, env, ctx, url) {
             cover,
           }).catch(() => null);
           if (png) {
-            return new Response(png, {
-              headers: { 'content-type': 'image/png', 'cache-control': 'public, max-age=3600, s-maxage=86400' },
+            return new Response(isHead ? null : png, {
+              headers: {
+                'content-type': 'image/png',
+                'content-length': String(png.byteLength || png.length || 0),
+                'cache-control': 'public, max-age=86400, s-maxage=86400, immutable',
+              },
             });
           }
         }
@@ -4871,8 +4891,8 @@ export async function handleApi(request, env, ctx, url) {
       let obj = await env.MEDIA.get('series/card-default.png');
       if (!obj) obj = await env.MEDIA.get('nadwa/card-default.png');
       if (!obj) return Response.redirect('https://lametna.us.ci/icons/icon-512.png', 302);
-      return new Response(obj.body, {
-        headers: { 'content-type': 'image/png', 'cache-control': 'public, max-age=300, s-maxage=3600' },
+      return new Response(isHead ? null : obj.body, {
+        headers: { 'content-type': 'image/png', 'cache-control': 'public, max-age=86400, s-maxage=86400, immutable' },
       });
     }
 
