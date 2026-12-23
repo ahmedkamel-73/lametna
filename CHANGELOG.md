@@ -1,5 +1,13 @@
 # التغييرات
 
+## 2.32.1 — 23 ديسمبر 2026
+
+### الأخبار: مصادر عربية و غربية معًا
+- كل قسم بقى فيه مصادر عربية و إنجليزية، مرتبة حسب الأحدث فقط (مش حسب اللغة).
+- مصادر غربية جديدة: Al Jazeera English، DW English، CNBC (Business و World)، BBC Business، Sky Sports، BBC Football، TechCrunch، The Verge، Ars Technica، Engadget، Variety، Hollywood Reporter، ScienceDaily Health.
+- علامة صغيرة (ع / EN) جنب اسم المصدر عشان المستخدم يعرف اللغة قبل ما يفتح.
+- المصادر كلها RSS رسمي، و المصدر الذي يفشل لا يؤثر على القسم.
+
 ## 2.32.0 — 23 ديسمبر 2026
 
 ### قسم الأخبار

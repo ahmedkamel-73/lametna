@@ -17,23 +17,39 @@ export const NEWS_CATEGORIES = [
 
 // مصدر واحد لكل سطر: الاسم، الرابط الرسمي، و التصنيفات اللي بيغذّيها.
 export const NEWS_SOURCES = [
-  { id: 'bbc-ar', name: 'BBC عربي', url: 'https://feeds.bbci.co.uk/arabic/rss.xml', cats: ['top', 'world', 'politics'] },
-  { id: 'aljazeera', name: 'الجزيرة', url: 'https://www.aljazeera.net/aljazeerarss/a7c186be-1baa-4bd4-9d80-a84db769f779/73d0e1b4-532f-45ef-b135-bfdff8b8cab9', cats: ['top', 'world', 'politics'] },
-  { id: 'dw-ar', name: 'DW عربية', url: 'https://rss.dw.com/rdf/rss-ar-all', cats: ['top', 'world'] },
-  { id: 'cnn-ar', name: 'CNN عربية', url: 'https://arabic.cnn.com/api/v1/rss/rss.xml', cats: ['top', 'world'] },
-  { id: 'france24-ar', name: 'France 24 عربية', url: 'https://www.france24.com/ar/rss', cats: ['world'] },
-  { id: 'almasryalyoum', name: 'المصري اليوم', url: 'https://www.almasryalyoum.com/rss/rssfeed', cats: ['egypt', 'top'] },
-  { id: 'bbc-business', name: 'BBC Business', url: 'https://feeds.bbci.co.uk/news/business/rss.xml', cats: ['economy'] },
-  { id: 'bbc-sport', name: 'BBC Sport', url: 'https://feeds.bbci.co.uk/sport/rss.xml', cats: ['sports'] },
-  { id: 'bbc-tech', name: 'BBC Technology', url: 'https://feeds.bbci.co.uk/news/technology/rss.xml', cats: ['tech'] },
-  { id: 'bbc-arts', name: 'BBC Entertainment', url: 'https://feeds.bbci.co.uk/news/entertainment_and_arts/rss.xml', cats: ['arts'] },
-  { id: 'dw-cul', name: 'DW ثقافة', url: 'https://rss.dw.com/rdf/rss-ar-cul', cats: ['arts'] },
-  { id: 'bbc-health', name: 'BBC Health', url: 'https://feeds.bbci.co.uk/news/health/rss.xml', cats: ['health'] },
-  { id: 'dw-sci', name: 'DW علوم', url: 'https://rss.dw.com/rdf/rss-ar-sci', cats: ['tech', 'health'] },
+  // عربي
+  { id: 'bbc-ar', name: 'BBC عربي', lang: 'ar', url: 'https://feeds.bbci.co.uk/arabic/rss.xml', cats: ['top', 'world', 'politics'] },
+  { id: 'aljazeera-ar', name: 'الجزيرة', lang: 'ar', url: 'https://www.aljazeera.net/aljazeerarss/a7c186be-1baa-4bd4-9d80-a84db769f779/73d0e1b4-532f-45ef-b135-bfdff8b8cab9', cats: ['top', 'world', 'politics'] },
+  { id: 'dw-ar', name: 'DW عربية', lang: 'ar', url: 'https://rss.dw.com/rdf/rss-ar-all', cats: ['top', 'world', 'economy'] },
+  { id: 'cnn-ar', name: 'CNN عربية', lang: 'ar', url: 'https://arabic.cnn.com/api/v1/rss/rss.xml', cats: ['top', 'world'] },
+  { id: 'france24-ar', name: 'France 24 عربية', lang: 'ar', url: 'https://www.france24.com/ar/rss', cats: ['world'] },
+  { id: 'almasryalyoum', name: 'المصري اليوم', lang: 'ar', url: 'https://www.almasryalyoum.com/rss/rssfeed', cats: ['egypt', 'top'] },
+  { id: 'dw-cul-ar', name: 'DW ثقافة', lang: 'ar', url: 'https://rss.dw.com/rdf/rss-ar-cul', cats: ['arts'] },
+  { id: 'dw-sci-ar', name: 'DW علوم', lang: 'ar', url: 'https://rss.dw.com/rdf/rss-ar-sci', cats: ['tech', 'health'] },
+
+  // إنجليزي
+  { id: 'aljazeera-en', name: 'Al Jazeera English', lang: 'en', url: 'https://www.aljazeera.com/xml/rss/all.xml', cats: ['top', 'world', 'politics'] },
+  { id: 'dw-en', name: 'DW English', lang: 'en', url: 'https://rss.dw.com/rdf/rss-en-all', cats: ['world', 'top'] },
+  { id: 'cnbc-business', name: 'CNBC Business', lang: 'en', url: 'https://www.cnbc.com/id/100003114/device/rss/rss.html', cats: ['economy'] },
+  { id: 'cnbc-world', name: 'CNBC World', lang: 'en', url: 'https://www.cnbc.com/id/100727362/device/rss/rss.html', cats: ['world', 'economy'] },
+  { id: 'bbc-business', name: 'BBC Business', lang: 'en', url: 'https://feeds.bbci.co.uk/news/business/rss.xml', cats: ['economy'] },
+  { id: 'bbc-sport', name: 'BBC Sport', lang: 'en', url: 'https://feeds.bbci.co.uk/sport/rss.xml', cats: ['sports'] },
+  { id: 'bbc-football', name: 'BBC Football', lang: 'en', url: 'https://feeds.bbci.co.uk/sport/football/rss.xml', cats: ['sports'] },
+  { id: 'skysports', name: 'Sky Sports', lang: 'en', url: 'https://www.skysports.com/rss/12040', cats: ['sports'] },
+  { id: 'bbc-tech', name: 'BBC Technology', lang: 'en', url: 'https://feeds.bbci.co.uk/news/technology/rss.xml', cats: ['tech'] },
+  { id: 'techcrunch', name: 'TechCrunch', lang: 'en', url: 'https://techcrunch.com/feed/', cats: ['tech'] },
+  { id: 'theverge', name: 'The Verge', lang: 'en', url: 'https://www.theverge.com/rss/index.xml', cats: ['tech'] },
+  { id: 'arstechnica', name: 'Ars Technica', lang: 'en', url: 'https://feeds.arstechnica.com/arstechnica/index', cats: ['tech'] },
+  { id: 'engadget', name: 'Engadget', lang: 'en', url: 'https://www.engadget.com/rss.xml', cats: ['tech'] },
+  { id: 'bbc-arts', name: 'BBC Entertainment', lang: 'en', url: 'https://feeds.bbci.co.uk/news/entertainment_and_arts/rss.xml', cats: ['arts'] },
+  { id: 'variety', name: 'Variety', lang: 'en', url: 'https://variety.com/feed/', cats: ['arts'] },
+  { id: 'thr', name: 'Hollywood Reporter', lang: 'en', url: 'https://www.hollywoodreporter.com/feed/', cats: ['arts'] },
+  { id: 'bbc-health', name: 'BBC Health', lang: 'en', url: 'https://feeds.bbci.co.uk/news/health/rss.xml', cats: ['health'] },
+  { id: 'sciencedaily', name: 'ScienceDaily Health', lang: 'en', url: 'https://www.sciencedaily.com/rss/health_medicine.xml', cats: ['health'] },
 ];
 
 const TTL_MS = 10 * 60 * 1000;       // الكاش 10 دقائق
-const PER_SOURCE_MAX = 12;
+const PER_SOURCE_MAX = 10;
 const MAX_AGE_MS = 3 * 24 * 60 * 60 * 1000;   // لا نعرض أقدم من 3 أيام
 const FETCH_TIMEOUT_MS = 15000;
 
@@ -100,6 +116,7 @@ export function parseFeed(xml, source) {
       link,
       source: source.name,
       source_id: source.id,
+      lang: source.lang || 'ar',
       published_at: parseDate(pick(block, ['pubDate', 'published', 'updated', 'dc:date'])),
       excerpt,
       image: image || null,

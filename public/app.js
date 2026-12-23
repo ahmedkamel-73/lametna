@@ -3088,6 +3088,7 @@ async function loadNews(force = false) {
         el('div', { class: 'news-body' },
           el('div', { class: 'news-headline', text: item.title }),
           el('div', { class: 'news-meta' },
+            el('span', { class: 'news-lang', text: item.lang === 'en' ? 'EN' : 'ع', title: item.lang === 'en' ? 'مصدر بالإنجليزية' : 'مصدر عربي' }),
             el('span', { class: 'news-source', text: item.source }),
             el('span', { text: '·' }),
             el('span', { text: timeAgo(item.published_at) })
