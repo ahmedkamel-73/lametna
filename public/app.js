@@ -3243,7 +3243,28 @@ async function renderTrends(list, data) {
   } catch {
     frag.append(el('p', { class: 'hint', text: 'تعذّر تحميل الرائج عندنا.' }));
   }
-  // 2) الرائج عالميًا
+  // 2) الأكثر تداولًا عربيًا من تحليل عناوين أخبارنا
+  frag.append(el('h3', { class: 'trend-title', text: 'الأكثر تداولًا عربيًا' }));
+  try {
+    const ar = await api('/api/news/arabic-trends');
+    const list = ar.items || [];
+    if (!list.length) {
+      frag.append(el('p', { class: 'hint', text: 'لا توجد كلمات متكررة في عناوين الساعات الماضية.' }));
+    } else {
+      const box = el('div', { class: 'trend-tags' });
+      for (const entry of list) {
+        const chip = el('button', { class: 'trend-tag', type: 'button' });
+        chip.append(el('span', { text: entry.phrase }));
+        chip.append(el('span', { class: 'trend-platform', text: `${entry.uses} خبر · ${entry.sources} مصدر` }));
+        chip.addEventListener('click', () => openTrendSearch(entry.phrase));
+        box.append(chip);
+      }
+      frag.append(box);
+    }
+  } catch {
+    frag.append(el('p', { class: 'hint', text: 'تعذّر تحليل العناوين الآن.' }));
+  }
+  // 3) الرائج عالميًا
   frag.append(el('h3', { class: 'trend-title', text: 'الرائج عالميًا الآن' }));
   if (!all.length) {
     frag.append(el('p', { class: 'hint', text: 'لا توجد ترندات الآن. جرّب التحديث بعد قليل.' }));

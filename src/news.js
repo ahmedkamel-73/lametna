@@ -319,3 +319,158 @@ export async function newsFor(env, category, background = null) {
   }
   return { category: cat.id, fetched_at: row?.fetched_at || null, items };
 }
+
+
+/* ---------------- الأكثر تداولًا عربيًا (تحليل عناوين أخبارنا) ---------------- */
+
+const AR_STOP = new Set(`من في على إلى ان أن إن هذا هذه ذلك التي الذي الذين ما لا لم لن قد كان كانت يكون هو هي هم نحن أنا انت مع عن بعد قبل بين لدى عند حتى إذا او أو ثم كما كل بعض غير سوى حول خلال دون ضد منذ نحو الا إلا لكن و يا ايضا أيضا فقد وقد وهو وهي وهم التى الذي وقال قالت قال اكد أكد اعلن أعلن كشف اعلنت أعلنت نشرت نشر اوضح أوضح`.split(/\s+/).filter(Boolean));
+
+const AR_NEWS_STOP = new Set(`اليوم امس أمس غدا غدًا مصادر مصدر تفاصيل عاجل عاجلة بالفيديو فيديو صور صورة تقرير خاص حصري اخبار أخبار جديد جديدة جديده مباشر مباشرة الان الآن تعرف اعرف كيف لماذا ماذا هل بعد قبل حول ازمة أزمة قرار تصريح تصريحات بيان حكومة وزير رئيس احد اول أول الاولي بشان بشأن وفق ضمن حيث منها منه فيه فيها له لها لهم به بها كذلك عام سنه سنة سنوات مليون مليار بالمئه واصلت واصل مستمر توقعات يحذر حذر ارتفاع انخفاض نسبه قالت وقالت اكدت وأكدت اعلنت وأعلنت كشفت نشرت اوضح عدد نحو اكثر أكثر اقل أقل جميع بعض عدة انواع أنواع خلالها بينما فيما الذي التي والي وإلى عليه عليها اليها إليها لديه لديها`.split(/\s+/).filter(Boolean));
+
+function normalizeArabicWord(word) {
+  return String(word || '')
+    .replace(/[\u064B-\u0652\u0640\u0670]/g, '')
+    .replace(/[أإآٱ]/g, 'ا')
+    .replace(/ى/g, 'ي')
+    .replace(/ة/g, 'ه')
+    .trim();
+}
+
+function titleTokens(title) {
+  return String(title || '')
+    .replace(/[\u064B-\u0652\u0640]/g, '')
+    .replace(/[^\p{L}\p{N} ]/gu, ' ')
+    .split(/\s+/)
+    .map((w) => w.trim())
+    .filter((w) => w.length >= 3)
+    .filter((w) => !AR_STOP.has(w) && !AR_NEWS_STOP.has(normalizeArabicWord(w)))
+    .map(normalizeArabicWord)
+    .filter((w) => w.length >= 3);
+}
+
+/** أفعال و أدوات تدل على عبارة مقطوعة مش كيان. */
+const AR_VERB_STOP = new Set(`يوافق توافق قال قالت يقول تقول اعلن أعلن اعلنت أعلنت كشف كشفت حذر حذرت اكد أكد اكدت أكدت شدد شددت اوضح أوضح اوضحت أوضحت نشر نشرت بحث يبحث تبحث نفي نفى تنفي يدعو دعت يلتقي التقي يشيد اشاد أشاد يصل وصلت يزور زار يستقبل استقبل يوقع وقع يفتتح افتتح يطلق اطلق يعلن يعلنون يرفض رفض يواجه واجه يطالب طالب ينفي ينفون يقدم قدم يبدأ بدأ تستقبل يستقبلون يقر يقرر قرر`.split(/\s+/).filter(Boolean));
+
+const AR_LINK_STOP = new Set(`و او أو ثم كما في من علي على الي إلى عن مع بعد قبل بين لدي لدى عند منذ خلال دون ضد حول نحو ايضا أيضا`.split(/\s+/).filter(Boolean));
+
+function phraseLooksTruncated(phrase) {
+  const words = phrase.split(' ');
+  if (words.some((w) => AR_VERB_STOP.has(w) || AR_VERB_STOP.has(normalizeArabicWord(w)))) return true;
+  const first = words[0];
+  const last = words[words.length - 1];
+  if (AR_LINK_STOP.has(first) || AR_LINK_STOP.has(normalizeArabicWord(first))) return true;
+  if (AR_LINK_STOP.has(last) || AR_LINK_STOP.has(normalizeArabicWord(last))) return true;
+  // عبارة بتبدأ بحرف عطف أو بلام الجر = جزء من عبارة أطول، مش كيان
+  if (first.startsWith('و') && first.length > 3) return true;
+  if (first.startsWith('لل') || first.startsWith('بال') || first.startsWith('كال')) return true;
+  // كلمة واحدة مقطوعة في آخر العبارة (زي «تنفذان»)
+  if (/^(تنفذ|تنفذان|تنفذين|يقول|تقول|قال|قالت)$/.test(last)) return true;
+  return false;
+}
+
+/** يجمع العبارات الثنائية من قائمة أخبار، مع مصدر كل عبارة. */
+function phraseCounts(items) {
+  const stats = new Map();
+  for (const item of items) {
+    const tokens = titleTokens(item.title);
+    const seen = new Set();
+    // عبارات من كلمتين حتى أربع، عشان نلقط الكيان كامل بدل شريحة منه
+    for (let size = 2; size <= 4; size += 1) {
+      for (let i = 0; i + size <= tokens.length; i += 1) {
+        const phrase = tokens.slice(i, i + size).join(' ');
+        if (seen.has(phrase)) continue;
+        seen.add(phrase);
+        const entry = stats.get(phrase) || { phrase, uses: 0, sources: new Set() };
+        entry.uses += 1;
+        entry.sources.add(item.source);
+        stats.set(phrase, entry);
+      }
+    }
+  }
+  return stats;
+}
+
+/** الأكثر تداولًا عربيًا: عبارات صاعدة مقارنة بالفترة السابقة، موزونة بعدد المصادر. */
+export async function arabicTrends(env) {
+  const cats = ['top', 'world', 'egypt', 'politics'];
+  const placeholders = cats.map(() => '?').join(',');
+  const { results } = await env.DB.prepare(`SELECT id, payload FROM news_cache WHERE id IN (${placeholders})`)
+    .bind(...cats)
+    .all();
+  const items = [];
+  for (const row of results || []) {
+    try {
+      for (const item of JSON.parse(row.payload || '[]')) {
+        if ((item.lang || 'ar') !== 'ar') continue;
+        items.push(item);
+      }
+    } catch {
+      /* payload تالف */
+    }
+  }
+
+  const nowTs = Date.now();
+  const HOUR = 60 * 60 * 1000;
+  const windowOf = (fromH, toH) => items.filter((i) => i.published_at >= nowTs - fromH * HOUR && i.published_at < nowTs - toH * HOUR);
+
+  const build = (recentItems, previousItems, minSources) => {
+    const recent = phraseCounts(recentItems);
+    const previous = phraseCounts(previousItems);
+    const total = Math.max(1, recentItems.length);
+    const scored = [];
+    for (const entry of recent.values()) {
+      if (entry.uses < 2 || entry.sources.size < minSources) continue;
+      if (entry.uses / total > 0.4) continue;
+      if (phraseLooksTruncated(entry.phrase)) continue;
+      const before = previous.get(entry.phrase);
+      const beforeUses = before ? before.uses : 0;
+      // لازم يكون طالع جديد أو زاد بشكل واضح
+      const spike = (entry.uses + 1) / (beforeUses + 1);
+      if (beforeUses >= entry.uses) continue;
+      scored.push({
+        phrase: entry.phrase,
+        uses: entry.uses,
+        sources: entry.sources.size,
+        before: beforeUses,
+        score: spike * entry.sources.size,
+        spike: Number(spike.toFixed(2)),
+      });
+    }
+    scored.sort((a, b) => b.score - a.score || b.uses - a.uses);
+    // دمج المتداخل: نعرض العبارة الأطول بس
+    const picked = [];
+    for (const entry of scored) {
+      const words = new Set(entry.phrase.split(' '));
+      const clash = picked.findIndex((p) => p.phrase.split(' ').some((w) => words.has(w)));
+      if (clash === -1) {
+        picked.push(entry);
+      } else if (entry.phrase.split(' ').length > picked[clash].phrase.split(' ').length) {
+        // عند التداخل نعرض العبارة الأطول (الكيان الأكمل)
+        picked[clash] = entry;
+      }
+      if (picked.length >= 20) break;
+    }
+    // تمريرة تنضيف أخيرة: العبارة الأطول بتحسم أي عبارة بتشاركها كلمة
+    const byLength = [...picked].sort((a, b) => b.phrase.split(' ').length - a.phrase.split(' ').length || b.score - a.score);
+    const kept = [];
+    for (const entry of byLength) {
+      const words = entry.phrase.split(' ');
+      if (kept.some((k) => k.phrase.split(' ').some((w) => words.includes(w)))) continue;
+      kept.push(entry);
+    }
+    kept.sort((a, b) => b.score - a.score || b.uses - a.uses);
+    return kept;
+  };
+
+  let mode = '6h';
+  let picked = build(windowOf(6, 0), windowOf(12, 6), 2);
+  if (picked.length < 8) {
+    mode = '24h';
+    picked = build(windowOf(24, 0), windowOf(48, 24), 2);
+  }
+  if (picked.length < 8) {
+    mode = 'week';
+    picked = build(windowOf(24 * 7, 0), windowOf(24 * 14, 24 * 7), 2);
+  }
+  return { items: picked, analyzed: items.length, mode };
+}
