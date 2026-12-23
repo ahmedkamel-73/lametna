@@ -13,7 +13,7 @@
   <link rel="apple-touch-icon" href="/icons/icon-192.png">
   <style>html{background:#fef7ec}html[data-theme="dark"]{background:#141210}</style>
   <script src="/theme.js?v=3.28"></script>
-  <link rel="stylesheet" href="/styles.css?v=3.40">
+  <link rel="stylesheet" href="/styles.css?v=3.43">
 </head>
 <body>
   <div id="push-ask" class="push-ask" hidden>
@@ -144,11 +144,11 @@
           </div>
           <div id="composer-video-preview" class="composer-photo" hidden>
             <video id="composer-video-el" class="composer-video-thumb" playsinline muted></video>
-            <button id="composer-video-clear" class="btn ghost small" type="button">شيل الفيديو</button>
+            <button id="composer-video-clear" class="btn ghost small" type="button">إزالة الفيديو</button>
           </div>
           <div id="composer-photo-preview" class="composer-photo" hidden>
             <img id="composer-photo-img" alt="">
-            <button id="composer-photo-clear" class="btn ghost small" type="button">شيل الصورة</button>
+            <button id="composer-photo-clear" class="btn ghost small" type="button">إزالة الصورة</button>
           </div>
         </div>
         <div id="wall" class="wall"></div>
@@ -278,10 +278,19 @@
 
         <div class="card">
           <div class="panel-head">
-            <h2 class="card-title">المحجوبين</h2>
+            <h2 class="card-title">المحجوبون</h2>
             <button class="btn ghost small" data-profile-panel="blocks" type="button">عرض</button>
           </div>
           <div id="my-blocks" class="mini-list"></div>
+        </div>
+
+        <div class="card" id="my-recordings-card">
+          <div class="panel-head">
+            <h2 class="card-title">تسجيلاتي</h2>
+            <span id="recordings-count" class="verify-flag">0</span>
+          </div>
+          <p class="hint">تسجيلات الغرف التي سجّلتها. يمكنك سماعها في أي وقت دون فتح الغرفة.</p>
+          <div id="my-recordings" class="mini-list"></div>
         </div>
 
         <div class="card" id="invite-card">
@@ -289,22 +298,22 @@
             <h2 class="card-title">رابط الدعوة</h2>
             <span id="invite-count" class="verify-flag">0</span>
           </div>
-          <p class="hint">اللي يسجّل من الرابط ده يتحسب إنه جه عن طريقك.</p>
+          <p class="hint">كل من يسجّل من هذا الرابط يُحتسب أنه جاء عن طريقك.</p>
           <div class="row">
             <input id="invite-link" type="text" readonly dir="ltr" placeholder="جارٍ التحميل…">
             <button id="invite-copy" class="btn small" type="button">نسخ</button>
             <button id="invite-share" class="btn ghost small" type="button">مشاركة</button>
           </div>
-          <button id="invite-people-toggle" class="btn ghost small" type="button" hidden>عرض اللي انضموا</button>
+          <button id="invite-people-toggle" class="btn ghost small" type="button" hidden>عرض المنضمين</button>
           <div id="invite-people" class="mini-list" hidden></div>
         </div>
 
         <div class="card" id="push-card">
           <div class="panel-head">
-            <h2 class="card-title">إشعارات على التليفون</h2>
+            <h2 class="card-title">إشعارات على الهاتف</h2>
             <button id="push-toggle" class="btn small" type="button" aria-pressed="false">تشغيل</button>
           </div>
-          <p id="push-hint" class="hint">تصلك تنبيهات الردود و المتابعات و الرسائل حتى لو التطبيق مقفول.</p>
+          <p id="push-hint" class="hint">تصلك تنبيهات الردود والمتابعات والرسائل حتى لو كان التطبيق مغلقًا.</p>
         </div>
 
         <div class="card">
@@ -326,7 +335,7 @@
       <section id="view-admin" class="view" hidden>
         <div id="admin-stats" class="stats admin-stats"></div>
         <div class="segmented" id="admin-tabs">
-          <button class="seg active" data-admin="users" type="button">المستخدمين</button>
+          <button class="seg active" data-admin="users" type="button">المستخدمون</button>
           <button class="seg" data-admin="insights" type="button">الإحصاءات</button>
           <button class="seg" data-admin="posts" type="button">المنشورات</button>
           <button class="seg" data-admin="reports" type="button">البلاغات</button>
@@ -400,6 +409,14 @@
       <span id="room-status" class="room-status">جارٍ الاتصال…</span>
     </header>
     <div id="room-notice" class="room-notice" hidden></div>
+    <div id="rec-banner" class="rec-banner" role="status" hidden>
+      <span class="rec-dot" aria-hidden="true"></span>
+      <span id="rec-banner-text">الغرفة تُسجَّل الآن</span>
+    </div>
+    <section id="room-recs" class="room-recs" hidden>
+      <h3 class="panel-title">تسجيلات الغرفة</h3>
+      <div id="room-recs-list" class="mini-list"></div>
+    </section>
     <div class="room-body">
       <section class="members-panel">
         <h3 class="panel-title">الموجودون <span id="member-count">0</span></h3>
@@ -413,17 +430,20 @@
         <div id="chat-log" class="chat-log"></div>
         <form id="chat-form" class="chat-form">
           <select id="dm-target" class="dm-target" hidden></select>
-          <input id="chat-text" type="text" maxlength="800" placeholder="رسالة عامة..." dir="auto" autocomplete="off">
+          <input id="chat-text" type="text" maxlength="800" placeholder="رسالة عامة…" dir="auto" autocomplete="off">
           <button class="btn primary small" type="submit">إرسال</button>
         </form>
       </section>
     </div>
     <footer class="room-controls">
       <button id="mic-toggle" class="ctrl" type="button" aria-pressed="true">
-        <span class="ctrl-icon">🎙️</span><span class="ctrl-label">ميك مفتوح</span>
+        <span class="ctrl-icon">🎙️</span><span class="ctrl-label">الميكروفون مفتوح</span>
       </button>
       <button id="hand-toggle" class="ctrl" type="button" aria-pressed="false">
         <span class="ctrl-icon">✋</span><span class="ctrl-label">رفع يد</span>
+      </button>
+      <button id="rec-toggle" class="ctrl" type="button" aria-pressed="false" hidden>
+        <span class="ctrl-icon">⏺</span><span class="ctrl-label">تسجيل</span>
       </button>
       <button id="chat-toggle" class="ctrl" type="button" aria-pressed="false">
         <span class="ctrl-icon">💬</span><span class="ctrl-label">الشات</span>
@@ -442,10 +462,10 @@
     <div id="audio-sink" class="audio-sink" aria-hidden="true"></div>
   </div>
 
-  <!-- قصة جديد -->
+  <!-- قصة جديدة -->
   <div id="story-maker" class="sheet" hidden>
     <div class="sheet-card story-maker">
-      <h3>قصة جديد</h3>
+      <h3>قصة جديدة</h3>
       <div id="story-preview" class="story-preview bg-amber"><p id="story-preview-text"></p><img id="story-preview-img" alt="" hidden></div>
       <div class="story-bgs" id="story-bgs" role="group" aria-label="لون الخلفية">
         <button class="bg-dot bg-amber" data-bg="amber" type="button" aria-label="خلفية كهرماني"></button>
@@ -476,7 +496,7 @@
       <div id="story-body" class="story-body"></div>
       <footer id="story-foot" class="story-foot"></footer>
       <button id="story-prev" class="story-nav prev" type="button" aria-label="القصة السابقة"></button>
-      <button id="story-next" class="story-nav next" type="button" aria-label="القصة التالي"></button>
+      <button id="story-next" class="story-nav next" type="button" aria-label="القصة التالية"></button>
     </div>
   </div>
 
@@ -524,6 +544,6 @@
       <button id="user-card-close" class="btn ghost" type="button">إغلاق</button>
     </div>
   </div>
-  <script type="module" src="/app.js?v=3.68"></script>
+  <script type="module" src="/app.js?v=3.72"></script>
 </body>
 </html>

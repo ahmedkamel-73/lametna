@@ -135,7 +135,7 @@ async function ensureInviteCode(env, userId) {
     const after = await env.DB.prepare('SELECT invite_code FROM users WHERE id = ?').bind(userId).first();
     if (after?.invite_code) return after.invite_code;
   }
-  throw new HttpError(500, 'invite_failed', 'مش قادر أعمل رابط دعوة دلوقتي.');
+  throw new HttpError(500, 'invite_failed', 'تعذّر إنشاء رابط دعوة الآن.');
 }
 
 /** كود الدعوة من رابط حد: بيرجع صاحب الكود لو موجود و نشط، و إلا null. */
@@ -213,7 +213,7 @@ async function login(request, env) {
     if (existing.deleted_at) throw new HttpError(403, 'deleted', 'تم حذف هذا الحساب.');
     if (existing.status === 'banned') throw new HttpError(403, 'banned', 'الحساب موقوف نهائيًا.');
     const ok = await verifyCode(code, existing.code_hash);
-    if (!ok) throw new HttpError(401, 'wrong_code', 'الاسم أو الرمز غلط.');
+    if (!ok) throw new HttpError(401, 'wrong_code', 'اسم المستخدم أو الرمز غير صحيح.');
     await env.DB.prepare('UPDATE users SET last_seen_at = ? WHERE id = ?')
       .bind(now(), existing.id)
       .run();
@@ -234,7 +234,7 @@ async function login(request, env) {
     const username = validUsername(body.username);
     const invitedBy = await inviteOwner(env, body.invite);
     const taken = await env.DB.prepare('SELECT id FROM users WHERE username = ?').bind(username).first();
-    if (taken) throw new HttpError(409, 'username_taken', 'اسم المستخدم هذا مستخدم بالفعل. جرّب اسمًا غيره.');
+    if (taken) throw new HttpError(409, 'username_taken', 'اسم المستخدم هذا مستخدم بالفعل. جرّب اسمًا آخر.');
     const id = newId();
     const ts = now();
     const codeHash = await hashCode(code);
@@ -348,7 +348,7 @@ async function patchMe(request, env) {
     const clash = await env.DB.prepare('SELECT id FROM users WHERE username = ? AND id != ?')
       .bind(username, user.id)
       .first();
-    if (clash) throw new HttpError(409, 'username_taken', 'اسم المستخدم هذا مستخدم بالفعل. جرّب اسمًا غيره.');
+    if (clash) throw new HttpError(409, 'username_taken', 'اسم المستخدم هذا مستخدم بالفعل. جرّب اسمًا آخر.');
     fields.push('username = ?');
     values.push(username);
   }
@@ -559,7 +559,7 @@ async function getWall(request, env, url) {
   let rows = results || [];
   if (tab === 'you') {
     // ترتيب «لك»: معادلة واضحة و ثابتة، تُحسب في السيرفر بلا تعلّم آلي:
-    // ٠.٥ × الحداثة (تتناقص للنصف كل ١٢ ساعة) + ٠.٣ × التفاعل + ٠.٢ × القرب.
+    // 0.5 × الحداثة (تتناقص للنصف كل 12 ساعة) + 0.3 × التفاعل + 0.2 × القرب.
     const followRows = await env.DB.prepare('SELECT followee_id FROM follows WHERE follower_id = ?').bind(user.id).all();
     const followees = new Set((followRows.results || []).map((r) => r.followee_id));
     const interRows = await env.DB.prepare(
@@ -786,7 +786,7 @@ async function putPostImage(request, env, postId) {
   const b64 = match[2].replace(/\s+/g, '');
   if (b64.length > POST_IMAGE_MAX_B64) {
     const mb = (POST_IMAGE_MAX_B64 * 0.75 / 1000000).toFixed(1);
-    throw new HttpError(400, 'image_too_big', `الصورة كبيرة. أقصى حجم ${mb} ميجا — جرّب صورة أصغر.`);
+    throw new HttpError(400, 'image_too_big', `الصورة كبيرة. أقصى حجم ${mb} ميجابايت — جرّب صورة أصغر.`);
   }
   const ts = now();
   await env.DB.prepare(
@@ -843,7 +843,7 @@ async function putPostVideo(request, env, postId, url) {
   if (!buf || buf.byteLength === 0) throw new HttpError(400, 'empty_video', 'الفيديو فارغ.');
   if (buf.byteLength > VIDEO_MAX_BYTES) {
     const mb = Math.round((VIDEO_MAX_BYTES / 1000000));
-    throw new HttpError(413, 'video_too_big', `حجم الفيديو أكبر من ${mb} ميجا. جرّب فيديو أقصر.`);
+    throw new HttpError(413, 'video_too_big', `حجم الفيديو أكبر من ${mb} ميجابايت. جرّب فيديو أقصر.`);
   }
 
   const ts = now();
@@ -1178,7 +1178,7 @@ async function createUserReport(request, env, targetId) {
     .bind(targetId)
     .first();
   if (!target || target.deleted_at) throw new HttpError(404, 'not_found', 'هذا الحساب غير موجود.');
-  if (target.id === user.id) throw new HttpError(400, 'self_report', 'مش ممكن تبلّغ عن حسابك.');
+  if (target.id === user.id) throw new HttpError(400, 'self_report', 'لا يمكنك الإبلاغ عن حسابك.');
   if (target.is_owner) throw new HttpError(403, 'owner_protected', 'لا يمكنك الإبلاغ عن صاحب الموقع.');
 
   const existing = await env.DB.prepare(
@@ -1934,6 +1934,263 @@ async function listRooms(request, env) {
   return json({ rooms: results || [] });
 }
 
+/* ------------------------------------------------------------------ */
+/* تسجيل الغرف الصوتية                                                  */
+/* ------------------------------------------------------------------ */
+
+const REC_MAX_CHUNK = 4 * 1024 * 1024;          // أقصى حجم جزء واحد (10 ثوانٍ تقريبًا)
+const REC_MAX_BYTES = 200 * 1024 * 1024;        // أقصى حجم للتسجيل الواحد
+const REC_MAX_MS = 3 * 60 * 60 * 1000;          // أقصى مدة 3 ساعات
+const REC_STALE_MS = 2 * 60 * 1000;             // تسجيل حي مفيش منه جزء جديد من دقيقتين = اتقفل
+
+function partKey(rec, seq) {
+  return `rec/${rec.host_id}/${rec.id}/${String(seq).padStart(5, '0')}.part`;
+}
+
+function recStamp(rec) {
+  return {
+    id: rec.id,
+    room_code: rec.room_code,
+    room_title: rec.room_title || '',
+    status: rec.status,
+    started_at: rec.started_at,
+    ended_at: rec.ended_at || null,
+    duration_ms: rec.duration_ms || 0,
+    size_bytes: rec.size_bytes || 0,
+    parts: rec.parts || 0,
+    mime: rec.mime || '',
+  };
+}
+
+/** الغرفة للمضيف بس: بيرجع الغرفة أو يرمي 403/404. */
+async function hostRoom(env, user, code) {
+  const room = await env.DB.prepare('SELECT code, title, host_id, closed_at FROM rooms WHERE code = ?')
+    .bind(code)
+    .first();
+  if (!room) throw new HttpError(404, 'not_found', 'الغرفة غير موجودة.');
+  if (room.host_id !== user.id) throw new HttpError(403, 'host_only', 'التسجيل للمضيف وحده.');
+  return room;
+}
+
+async function getRecording(env, id) {
+  return await env.DB.prepare('SELECT * FROM room_recordings WHERE id = ?').bind(id).first();
+}
+
+/** التسجيل الحي اللي اتقطع (قفل الغرفة أو النت) بيتقفل كـ«انتهى» عشان يظهر في تسجيلاتي. */
+async function settleRecording(env, rec) {
+  if (!rec || rec.status !== 'live') return rec;
+  const last = rec.last_part_at || rec.started_at;
+  if (Date.now() - last < REC_STALE_MS) return rec;
+  const endedAt = last;
+  const duration = Math.max(0, Math.min(REC_MAX_MS, endedAt - rec.started_at));
+  await env.DB.prepare(
+    "UPDATE room_recordings SET status = 'ended', ended_at = ?, duration_ms = ? WHERE id = ? AND status = 'live'"
+  )
+    .bind(endedAt, duration, rec.id)
+    .run();
+  return { ...rec, status: 'ended', ended_at: endedAt, duration_ms: duration };
+}
+
+async function startRoomRecording(request, env, code) {
+  const user = await requireUser(request, env);
+  await rate(user, env, `rec:${user.id}`, 12, 60 * 60 * 1000, 'تسجيلات كثيرة في وقت قصير.');
+  const room = await hostRoom(env, user, code);
+  if (room.closed_at) throw new HttpError(400, 'room_closed', 'الغرفة مغلقة.');
+
+  const body = await readJson(request).catch(() => ({}));
+  const mime = String(body.mime || 'audio/webm').slice(0, 60);
+
+  const live = await env.DB.prepare(
+    "SELECT * FROM room_recordings WHERE room_code = ? AND status = 'live' ORDER BY started_at DESC LIMIT 1"
+  )
+    .bind(room.code)
+    .first();
+  const settled = live ? await settleRecording(env, live) : null;
+  if (settled && settled.status === 'live') return json({ recording: recStamp(settled), resumed: true });
+
+  const id = newId();
+  const ts = now();
+  await env.DB.prepare(
+    `INSERT INTO room_recordings (id, room_code, room_title, host_id, status, mime, started_at)
+     VALUES (?, ?, ?, ?, 'live', ?, ?)`
+  )
+    .bind(id, room.code, room.title || '', user.id, mime, ts)
+    .run();
+  const rec = await getRecording(env, id);
+  return json({ recording: recStamp(rec) }, 201);
+}
+
+async function uploadRecordingChunk(request, env, code, id, url) {
+  const user = await requireUser(request, env);
+  await hostRoom(env, user, code);
+  const rec = await getRecording(env, id);
+  if (!rec || rec.room_code !== code) throw new HttpError(404, 'not_found', 'التسجيل غير موجود.');
+  if (rec.host_id !== user.id) throw new HttpError(403, 'host_only', 'التسجيل للمضيف وحده.');
+  if (rec.status !== 'live') throw new HttpError(409, 'recording_ended', 'انتهى التسجيل.');
+  if (rec.size_bytes >= REC_MAX_BYTES) throw new HttpError(413, 'too_large', 'التسجيل وصل الحد الأقصى للحجم.');
+
+  const seq = Math.max(0, Math.min(100000, Number(url.searchParams.get('seq')) || 0));
+  const bytes = await request.arrayBuffer();
+  if (!bytes || !bytes.byteLength) throw new HttpError(400, 'empty_chunk', 'الجزء فارغ.');
+  if (bytes.byteLength > REC_MAX_CHUNK) throw new HttpError(413, 'too_large', 'الجزء أكبر من المسموح.');
+
+  await env.MEDIA.put(partKey(rec, seq), bytes, {
+    httpMetadata: { contentType: 'application/octet-stream' },
+    customMetadata: { recording: rec.id, seq: String(seq) },
+  });
+
+  const ts = now();
+  await env.DB.prepare(
+    `INSERT INTO room_recording_parts (recording_id, seq, size, created_at) VALUES (?, ?, ?, ?)
+     ON CONFLICT(recording_id, seq) DO UPDATE SET size = excluded.size`
+  )
+    .bind(rec.id, seq, bytes.byteLength, ts)
+    .run();
+
+  const agg = await env.DB.prepare(
+    'SELECT count(*) AS parts, coalesce(sum(size), 0) AS size FROM room_recording_parts WHERE recording_id = ?'
+  )
+    .bind(rec.id)
+    .first();
+  const duration = Math.max(0, Math.min(REC_MAX_MS, ts - rec.started_at));
+  await env.DB.prepare(
+    'UPDATE room_recordings SET parts = ?, size_bytes = ?, last_part_at = ?, duration_ms = ? WHERE id = ?'
+  )
+    .bind(agg?.parts || 0, agg?.size || 0, ts, duration, rec.id)
+    .run();
+
+  return json({ ok: true, seq, parts: agg?.parts || 0, size_bytes: agg?.size || 0, duration_ms: duration });
+}
+
+async function stopRoomRecording(request, env, code, id) {
+  const user = await requireUser(request, env);
+  await hostRoom(env, user, code);
+  const rec = await getRecording(env, id);
+  if (!rec || rec.room_code !== code) throw new HttpError(404, 'not_found', 'التسجيل غير موجود.');
+  if (rec.host_id !== user.id) throw new HttpError(403, 'host_only', 'التسجيل للمضيف وحده.');
+  if (rec.status === 'live') {
+    const ts = now();
+    const end = Math.min(ts, (rec.last_part_at || ts) + 15000);
+    const duration = Math.max(0, Math.min(REC_MAX_MS, end - rec.started_at));
+    await env.DB.prepare(
+      "UPDATE room_recordings SET status = 'ended', ended_at = ?, duration_ms = ? WHERE id = ? AND status = 'live'"
+    )
+      .bind(ts, duration, rec.id)
+      .run();
+  }
+  const after = await getRecording(env, id);
+  // تسجيل ما فيهوش أي جزء = مفيش صوت اتسجل، فما بنسيبش صف فاضي في «تسجيلاتي»
+  if (after && !after.parts) {
+    await env.DB.prepare('DELETE FROM room_recording_parts WHERE recording_id = ?').bind(id).run();
+    await env.DB.prepare('DELETE FROM room_recordings WHERE id = ?').bind(id).run();
+    return json({ empty: true, recording: null });
+  }
+  return json({ recording: recStamp(after) });
+}
+
+async function myRecordings(request, env, url) {
+  const user = await requireUser(request, env);
+  const roomFilter = url.searchParams.get('room');
+  if (roomFilter) await hostRoom(env, user, String(roomFilter).toUpperCase());
+  const live = await env.DB.prepare("SELECT * FROM room_recordings WHERE host_id = ? AND status = 'live'")
+    .bind(user.id)
+    .all();
+  for (const rec of live.results || []) await settleRecording(env, rec);
+
+  const rows = roomFilter
+    ? await env.DB.prepare(
+        'SELECT * FROM room_recordings WHERE host_id = ? AND room_code = ? ORDER BY started_at DESC LIMIT 50'
+      )
+        .bind(user.id, String(roomFilter).toUpperCase())
+        .all()
+    : await env.DB.prepare('SELECT * FROM room_recordings WHERE host_id = ? ORDER BY started_at DESC LIMIT 100')
+        .bind(user.id)
+        .all();
+  return json({ recordings: (rows.results || []).map(recStamp) });
+}
+
+async function recordingAudio(request, env, id, url) {
+  const user = await requireUser(request, env);
+  const rec = await settleRecording(env, await getRecording(env, id));
+  if (!rec) throw new HttpError(404, 'not_found', 'التسجيل غير موجود.');
+  if (rec.host_id !== user.id) throw new HttpError(403, 'host_only', 'التسجيل للمضيف وحده.');
+
+  const { results } = await env.DB.prepare(
+    'SELECT seq FROM room_recording_parts WHERE recording_id = ? ORDER BY seq'
+  )
+    .bind(rec.id)
+    .all();
+  const seqs = (results || []).map((row) => row.seq);
+  if (!seqs.length) throw new HttpError(404, 'empty', 'التسجيل فارغ.');
+
+  const headers = {
+    'content-type': rec.mime || 'audio/webm',
+    'cache-control': 'private, no-store',
+    'accept-ranges': 'none',
+  };
+  if (url.searchParams.get('download')) {
+    const ext = (rec.mime || '').includes('mp4') ? 'm4a' : 'webm';
+    headers['content-disposition'] = `attachment; filename="lametna-${rec.room_code}-${rec.id.slice(0, 6)}.${ext}"`;
+  }
+
+  let index = 0;
+  let reader = null;
+  const stream = new ReadableStream({
+    async pull(controller) {
+      for (;;) {
+        if (!reader) {
+          if (index >= seqs.length) {
+            controller.close();
+            return;
+          }
+          const object = await env.MEDIA.get(partKey(rec, seqs[index]));
+          index += 1;
+          if (!object || !object.body) continue;
+          reader = object.body.getReader();
+        }
+        const { done, value } = await reader.read();
+        if (done) {
+          reader = null;
+          continue;
+        }
+        controller.enqueue(value);
+        return;
+      }
+    },
+    cancel() {
+      try {
+        reader?.cancel();
+      } catch {
+        /* ignore */
+      }
+    },
+  });
+
+  return new Response(stream, { headers });
+}
+
+async function deleteRecording(request, env, id) {
+  const user = await requireUser(request, env);
+  const rec = await getRecording(env, id);
+  if (!rec) throw new HttpError(404, 'not_found', 'التسجيل غير موجود.');
+  if (rec.host_id !== user.id) throw new HttpError(403, 'host_only', 'التسجيل للمضيف وحده.');
+
+  const { results } = await env.DB.prepare('SELECT seq FROM room_recording_parts WHERE recording_id = ?')
+    .bind(rec.id)
+    .all();
+  const keys = (results || []).map((row) => partKey(rec, row.seq));
+  for (const key of keys) {
+    try {
+      await env.MEDIA.delete(key);
+    } catch {
+      /* نكمل الباقي */
+    }
+  }
+  await env.DB.prepare('DELETE FROM room_recording_parts WHERE recording_id = ?').bind(rec.id).run();
+  await env.DB.prepare('DELETE FROM room_recordings WHERE id = ?').bind(rec.id).run();
+  return json({ ok: true, deleted: keys.length });
+}
+
 async function getRoom(request, env, code) {
   await requireUser(request, env);
   const room = await env.DB.prepare(
@@ -2676,7 +2933,7 @@ async function openDmThread(request, env) {
   const user = await requireUser(request, env);
   const body = await readJson(request);
   const targetId = String(body.user_id || '');
-  if (!targetId) throw new HttpError(400, 'bad_target', 'اختار حد تبعته له.');
+  if (!targetId) throw new HttpError(400, 'bad_target', 'اختر شخصًا لإرسال الرسالة إليه.');
   if (targetId === user.id) throw new HttpError(400, 'self_dm', 'لا يمكنك مراسلة نفسك.');
   const target = await env.DB.prepare(
     `SELECT id, display_name, handle, ((users.is_owner = 1 OR users.verified = 1 OR EXISTS(SELECT 1 FROM verifications v WHERE v.user_id = users.id AND v.status = 'active' AND v.period_end > (strftime('%s','now') * 1000)))) AS verified FROM users WHERE id = ? AND deleted_at IS NULL`
@@ -3440,6 +3697,27 @@ export async function handleApi(request, env, ctx, url) {
     if (path === '/api/push/subscribe' && method === 'POST') return await savePushSubscription(request, env);
     if (path === '/api/push/diag' && method === 'POST') return await pushDiag(request, env);
     if (path === '/api/push/subscribe' && method === 'DELETE') return await deletePushSubscription(request, env);
+    if (path === '/api/me/recordings' && method === 'GET') return await myRecordings(request, env, url);
+    const recStartMatch = /^\/api\/rooms\/([A-Za-z0-9-]{4,12})\/recording\/start$/.exec(path);
+    if (recStartMatch && method === 'POST') return await startRoomRecording(request, env, recStartMatch[1].toUpperCase());
+    const recChunkMatch = /^\/api\/rooms\/([A-Za-z0-9-]{4,12})\/recording\/([\w-]{8,64})\/chunk$/.exec(path);
+    if (recChunkMatch && method === 'POST') {
+      return await uploadRecordingChunk(request, env, recChunkMatch[1].toUpperCase(), recChunkMatch[2], url);
+    }
+    const recStopMatch = /^\/api\/rooms\/([A-Za-z0-9-]{4,12})\/recording\/([\w-]{8,64})\/stop$/.exec(path);
+    if (recStopMatch && method === 'POST') {
+      return await stopRoomRecording(request, env, recStopMatch[1].toUpperCase(), recStopMatch[2]);
+    }
+    const roomRecsMatch = /^\/api\/rooms\/([A-Za-z0-9-]{4,12})\/recordings$/.exec(path);
+    if (roomRecsMatch && method === 'GET') {
+      const only = new URL(request.url);
+      only.searchParams.set('room', roomRecsMatch[1].toUpperCase());
+      return await myRecordings(request, env, only);
+    }
+    const recAudioMatch = /^\/api\/recordings\/([\w-]{8,64})\/audio$/.exec(path);
+    if (recAudioMatch && method === 'GET') return await recordingAudio(request, env, recAudioMatch[1], url);
+    const recOneMatch = /^\/api\/recordings\/([\w-]{8,64})$/.exec(path);
+    if (recOneMatch && method === 'DELETE') return await deleteRecording(request, env, recOneMatch[1]);
     if (path === '/api/rooms/ice' && method === 'GET') return await roomIce(request, env);
     if (path === '/api/rooms/sfu/session' && method === 'POST') return await sfuSession(request, env);
     if (path === '/api/rooms/sfu/publish' && method === 'POST') return await sfuTracks(request, env, 'local');
@@ -3477,6 +3755,6 @@ export async function handleApi(request, env, ctx, url) {
   } catch (error) {
     if (error instanceof HttpError) return fail(error.status, error.code, error.message);
     console.error('api_error', path, error?.stack || error);
-    return fail(500, 'internal_error', 'حدث خطأ في السيرفر.');
+    return fail(500, 'internal_error', 'حدث خطأ في الخادم.');
   }
 }

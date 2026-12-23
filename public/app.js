@@ -1,5 +1,6 @@
 // لمتنا — واجهة التطبيق
 import { RoomClient } from './room-client.js';
+import { maybeShowIosNotice } from './ios-notice.js';
 
 /* ---------------- أدوات ---------------- */
 
@@ -62,9 +63,9 @@ function timeAgo(ts) {
   const hours = Math.floor(minutes / 60);
   if (hours < 24) return `قبل ${hours} ساعة`;
   const days = Math.floor(hours / 24);
-  if (days === 1) return 'امبارح';
+  if (days === 1) return 'أمس';
   if (days < 30) return `قبل ${days} يوم`;
-  return new Date(ts).toLocaleDateString('ar-EG', { day: 'numeric', month: 'short' });
+  return new Date(ts).toLocaleDateString('ar-EG-u-nu-latn', { day: 'numeric', month: 'short' });
 }
 
 async function api(path, { method = 'GET', body } = {}) {
@@ -81,7 +82,7 @@ async function api(path, { method = 'GET', body } = {}) {
     data = {};
   }
   if (!response.ok) {
-    const error = new Error(data.message || 'حصل خطأ');
+    const error = new Error(data.message || 'حدث خطأ');
     error.code = data.error;
     error.status = response.status;
     throw error;
@@ -452,7 +453,7 @@ function uploadVideo(postId, video, onProgress) {
           resolve({});
         }
       } else {
-        let message = 'الرفع فشل.';
+        let message = 'فشل الرفع.';
         try {
           message = JSON.parse(xhr.responseText).message || message;
         } catch {}
@@ -504,7 +505,7 @@ $('#thread-add').addEventListener('click', () => {
     class: 'composer-input',
     maxlength: '280',
     rows: '2',
-    placeholder: 'كمّل التسلسل…',
+    placeholder: 'أكمل التسلسل…',
     dir: 'auto',
   });
   box.addEventListener('input', updateCounter);
@@ -755,14 +756,14 @@ async function openUserCard(userId) {
 async function reportUser(author) {
   if (!author || !author.id) return;
   if (state.me && author.id === state.me.id) {
-    toast('مش ممكن تبلّغ عن حسابك', true);
+    toast('لا يمكنك الإبلاغ عن حسابك', true);
     return;
   }
   const reason = prompt(`سبب البلاغ عن ${author.name}؟ (مثال: إساءة، سبام، حساب مزيف)`, 'إساءة');
   if (!reason) return;
   try {
     await api(`/api/users/${author.id}/report`, { method: 'POST', body: { reason } });
-    toast('البلاغ وصل للإدارة');
+    toast('وصل البلاغ إلى الإدارة');
   } catch (error) {
     toast(error.message, true);
   }
@@ -836,7 +837,7 @@ async function showFollowList(userId, type) {
     const data = await api(`/api/users/${userId}/follows?type=${type}`);
     const list = el('div', { class: 'uc-list' });
     if (!data.users.length) {
-      list.append(el('p', { class: 'hint', text: type === 'followers' ? 'لا متابعين بعد.' : 'لا يتابع أحدًا بعد.' }));
+      list.append(el('p', { class: 'hint', text: type === 'followers' ? 'لا يوجد متابعون بعد.' : 'لا يتابع أحدًا بعد.' }));
     }
     for (const person of data.users) {
       const row = el(
@@ -903,8 +904,8 @@ function notifStamp(ts) {
   if (!ts) return '';
   try {
     const date = new Date(ts);
-    const day = date.toLocaleDateString('ar-EG', { day: 'numeric', month: 'long' });
-    const time = date.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
+    const day = date.toLocaleDateString('ar-EG-u-nu-latn', { day: 'numeric', month: 'long' });
+    const time = date.toLocaleTimeString('ar-EG-u-nu-latn', { hour: '2-digit', minute: '2-digit' });
     return `${day} — ${time}`;
   } catch {
     return timeAgo(ts);
@@ -1112,6 +1113,13 @@ if (footerTop) footerTop.addEventListener('click', () => {
   window.scrollTo({ top: 0, behavior: reduce ? 'auto' : 'smooth' });
 });
 
+/* تنبيه الآيفون: مرة واحدة، و بعد جهوزية الصفحة */
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', () => maybeShowIosNotice(), { once: true });
+} else {
+  maybeShowIosNotice();
+}
+
 function renderWall() {
   const wall = $('#wall');
   wall.replaceChildren();
@@ -1244,7 +1252,7 @@ function renderPost(post, { compact = false, chain = null } = {}) {
       el('button', {
         class: 'chain-more',
         type: 'button',
-        text: 'اعرض التسلسل كامل',
+        text: 'اعرض التسلسل كاملًا',
         onclick: () => openThread(post.id),
       })
     );
@@ -1598,7 +1606,7 @@ async function sharePost(post) {
   }
   try {
     await navigator.clipboard.writeText(text ? `${text}\n${link}` : link);
-    toast(text ? 'نص المنشور و رابطه اتنسخوا' : 'الرابط اتنسخ');
+    toast(text ? 'تم نسخ نص المنشور ورابطه' : 'تم نسخ الرابط');
   } catch {
     toast(link);
   }
@@ -1632,7 +1640,7 @@ async function toggleRepost(post) {
   try {
     if (post.reposted) {
       await api(`/api/posts/${post.id}/repost`, { method: 'DELETE' });
-      toast('اتلغت إعادة النشر');
+      toast('أُلغيت إعادة النشر');
     } else {
       await api(`/api/posts/${post.id}/repost`, { method: 'POST' });
       toast('تمت إعادة النشر');
@@ -1649,7 +1657,7 @@ async function toggleSave(post) {
       ? await api(`/api/posts/${post.id}/save`, { method: 'DELETE' })
       : await api(`/api/posts/${post.id}/save`, { method: 'POST' });
     post.saved = data.saved;
-    toast(data.saved ? 'تم الحفظ' : 'اتشال من المحفوظات');
+    toast(data.saved ? 'تم الحفظ' : 'أُزيل من المحفوظات');
     refreshPost(post);
   } catch (error) {
     toast(error.message, true);
@@ -1751,9 +1759,9 @@ function editStamp(ts) {
   if (!ts) return '';
   try {
     const date = new Date(ts);
-    const time = date.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
+    const time = date.toLocaleTimeString('ar-EG-u-nu-latn', { hour: '2-digit', minute: '2-digit' });
     if (date.toDateString() === new Date().toDateString()) return time;
-    return `${date.toLocaleDateString('ar-EG', { day: 'numeric', month: 'long' })} — ${time}`;
+    return `${date.toLocaleDateString('ar-EG-u-nu-latn', { day: 'numeric', month: 'long' })} — ${time}`;
   } catch {
     return timeAgo(ts);
   }
@@ -1804,13 +1812,13 @@ $('#edit-save').addEventListener('click', async () => {
   if (!post) return;
   const text = $('#edit-text').value.trim();
   if (!text) {
-    $('#edit-error').textContent = 'المنشور لازم يكون فيه كلام.';
+    $('#edit-error').textContent = 'لا يمكن حفظ منشور بلا نص.';
     $('#edit-error').hidden = false;
     return;
   }
   const button = $('#edit-save');
   button.disabled = true;
-  button.textContent = 'بيتحفظ…';
+  button.textContent = 'جارٍ الحفظ…';
   try {
     const data = await api(`/api/posts/${post.id}`, { method: 'PUT', body: { text } });
     const updated = data.post;
@@ -1819,7 +1827,7 @@ $('#edit-save').addEventListener('click', async () => {
     if (post.quoted && updated.quoted) Object.assign(post.quoted, updated.quoted);
     closeEditSheet();
     replacePostNode(post);
-    toast(data.unchanged ? 'مفيش تغيير' : 'المنشور اتعدّل');
+    toast(data.unchanged ? 'لا يوجد تغيير' : 'تم تعديل المنشور');
   } catch (error) {
     $('#edit-error').textContent = error.message;
     $('#edit-error').hidden = false;
@@ -1869,7 +1877,7 @@ $('#post-sheet').addEventListener('click', async (event) => {
     const link = postLink(post);
     try {
       await navigator.clipboard.writeText(link);
-      toast('الرابط اتنسخ');
+      toast('تم نسخ الرابط');
     } catch {
       toast(link);
     }
@@ -1889,18 +1897,18 @@ $('#post-sheet').addEventListener('click', async (event) => {
     if (!reason) return;
     try {
       await api(`/api/posts/${post.id}/report`, { method: 'POST', body: { reason } });
-      toast('البلاغ وصل للإدارة');
+      toast('وصل البلاغ إلى الإدارة');
     } catch (error) {
       toast(error.message, true);
     }
   }
   if (act === 'delete') {
-    if (!confirm('تحذف المنشور؟')) return;
+    if (!confirm('هل تريد حذف المنشور؟')) return;
     try {
       await api(`/api/posts/${post.id}`, { method: 'DELETE' });
       state.posts = state.posts.filter((p) => p.id !== post.id);
       renderWall();
-      toast('اتحذف');
+      toast('تم الحذف');
     } catch (error) {
       toast(error.message, true);
     }
@@ -1981,6 +1989,148 @@ $('#create-room-form').addEventListener('submit', async (event) => {
   }
 });
 
+/* ---------------- تسجيلات الغرف ---------------- */
+
+function fmtDur(ms) {
+  const total = Math.max(0, Math.round((Number(ms) || 0) / 1000));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  const two = (n) => String(n).padStart(2, '0');
+  return h ? `${h}:${two(m)}:${two(s)}` : `${m}:${two(s)}`;
+}
+
+function fmtSize(bytes) {
+  const value = Number(bytes) || 0;
+  if (value < 1024) return `${value} بايت`;
+  if (value < 1024 * 1024) return `${(value / 1024).toFixed(0)} كيلو`;
+  return `${(value / (1024 * 1024)).toFixed(1)} ميجا`;
+}
+
+function recordingRow(rec, { onDelete } = {}) {
+  const row = el('div', { class: 'rec-row' });
+  const title = rec.room_title || `غرفة ${rec.room_code}`;
+  const when = notifStamp(rec.started_at);
+  const meta = `${fmtDur(rec.duration_ms)} · ${fmtSize(rec.size_bytes)} · ${when}`;
+  const play = el('button', { class: 'btn small', type: 'button', text: 'استماع' });
+  const player = el('audio', { controls: '', preload: 'none', hidden: '' });
+  const status = el('span', { class: 'hint', text: '' });
+
+  play.addEventListener('click', async () => {
+    if (player.src) {
+      if (player.paused) player.play().catch(() => {});
+      else player.pause();
+      return;
+    }
+    play.disabled = true;
+    status.textContent = 'جارٍ التحميل…';
+    try {
+      const res = await fetch(`/api/recordings/${rec.id}/audio`, { credentials: 'same-origin' });
+      if (!res.ok) throw new Error('تعذّر جلب التسجيل');
+      const blob = await res.blob();
+      player.src = URL.createObjectURL(blob);
+      player.hidden = false;
+      status.textContent = '';
+      player.play().catch(() => {});
+    } catch (error) {
+      status.textContent = error.message;
+    } finally {
+      play.disabled = false;
+    }
+  });
+
+  const download = el('a', {
+    class: 'btn ghost small',
+    href: `/api/recordings/${rec.id}/audio?download=1`,
+    text: 'تنزيل',
+    rel: 'noopener',
+  });
+
+  const del = onDelete
+    ? el('button', { class: 'btn ghost small danger', type: 'button', text: 'حذف', onclick: onDelete })
+    : null;
+  const parts = [
+    el('div', { class: 'rec-head' }, el('strong', { text: title }), el('span', { class: 'hint', text: meta })),
+    el('div', { class: 'rec-actions' }, play, download, del),
+    status,
+    player,
+  ];
+  if (rec.status === 'live') {
+    parts.unshift(el('div', { class: 'hint', text: 'التسجيل لا يزال جاريًا في الغرفة' }));
+  }
+  row.append(...parts.filter(Boolean));
+  return row;
+}
+
+async function loadRoomRecordings(code) {
+  const box = $('#room-recs-list');
+  const wrap = $('#room-recs');
+  if (!box || !wrap) return;
+  try {
+    const data = await api(`/api/rooms/${code}/recordings`);
+    if (!data.recordings.length) {
+      wrap.hidden = true;
+      return;
+    }
+    wrap.hidden = false;
+    box.replaceChildren(...data.recordings.map((rec) => recordingRow(rec, { onDelete: () => deleteRecording(rec.id, () => loadRoomRecordings(code)) })));
+  } catch {
+    wrap.hidden = true;
+  }
+}
+
+async function deleteRecording(id, after) {
+  if (!confirm('هل تريد حذف التسجيل نهائيًا؟')) return;
+  try {
+    await api(`/api/recordings/${id}`, { method: 'DELETE' });
+    toast('تم حذف التسجيل');
+    after?.();
+  } catch (error) {
+    toast(error.message, true);
+  }
+}
+
+async function loadMyRecordings() {
+  const box = $('#my-recordings');
+  if (!box) return;
+  try {
+    const data = await api('/api/me/recordings');
+    $('#recordings-count').textContent = String(data.recordings.length);
+    if (!data.recordings.length) {
+      box.replaceChildren(el('p', { class: 'hint', text: 'لا توجد تسجيلات حتى الآن. إن كنت مضيفًا لغرفة، فزر «تسجيل» موجود داخل الغرفة.' }));
+      return;
+    }
+    box.replaceChildren(
+      ...data.recordings.map((rec) =>
+        recordingRow(rec, { onDelete: () => deleteRecording(rec.id, loadMyRecordings) })
+      )
+    );
+  } catch (error) {
+    box.replaceChildren(el('p', { class: 'hint', text: error.message }));
+  }
+}
+
+$('#rec-toggle').addEventListener('click', async () => {
+  const client = state.room;
+  if (!client) return;
+  const button = $('#rec-toggle');
+  button.disabled = true;
+  try {
+    if (client.rec.on) {
+      await client.stopRecording();
+    } else {
+      const ok = confirm('سيبدأ التسجيل، وسيرى كل من في الغرفة أن التسجيل جارٍ. هل نبدأ؟');
+      if (!ok) return;
+      await client.startRecording();
+      toast('بدأ التسجيل');
+    }
+  } catch (error) {
+    toast(error.message, true);
+  } finally {
+    button.disabled = false;
+  }
+});
+
 $('#join-room-form').addEventListener('submit', (event) => {
   event.preventDefault();
   const code = $('#join-code').value.trim().toUpperCase();
@@ -2012,6 +2162,7 @@ async function loadProfile() {
     loadProfilePanels();
     loadVerification();
     loadInvite();
+    loadMyRecordings();
   } catch (error) {
     if (error.status === 401) showLogin('انتهت الجلسة، سجّل الدخول مرة أخرى.');
     else toast(error.message, true);
@@ -2031,7 +2182,7 @@ async function loadInvite() {
     const list = $('#invite-people');
     if (data.count && data.invitees.length) {
       toggle.hidden = false;
-      toggle.textContent = `عرض اللي انضموا (${data.count})`;
+      toggle.textContent = `عرض المنضمين (${data.count})`;
       list.replaceChildren(
         ...data.invitees.map((person) =>
           el(
@@ -2061,7 +2212,7 @@ async function loadInvite() {
 function fmtDate(ts) {
   if (!ts) return '';
   try {
-    return new Date(ts).toLocaleDateString('ar-EG', { day: 'numeric', month: 'long', year: 'numeric' });
+    return new Date(ts).toLocaleDateString('ar-EG-u-nu-latn', { day: 'numeric', month: 'long', year: 'numeric' });
   } catch {
     return '';
   }
@@ -2232,7 +2383,7 @@ async function loadPeople(query) {
               if (!confirm(`هل تحجب ${person.name}؟ لن ترى منشوراته.`)) return;
               try {
                 await api(`/api/users/${person.id}/block`, { method: 'POST' });
-                toast('اتحجب');
+                toast('تم الحجب');
                 loadProfilePanels();
                 loadWall(true);
               } catch (error) {
@@ -2253,10 +2404,10 @@ $('#invite-copy').addEventListener('click', async () => {
   if (!link.value) return;
   try {
     await navigator.clipboard.writeText(link.value);
-    toast('رابط الدعوة اتنسخ');
+    toast('تم نسخ رابط الدعوة');
   } catch {
     link.select();
-    toast('انسخ الرابط من الخانة', true);
+    toast('انسخ الرابط من الحقل', true);
   }
 });
 
@@ -2265,7 +2416,7 @@ $('#invite-share').addEventListener('click', async () => {
   if (!link.value) return;
   if (navigator.share) {
     try {
-      await navigator.share({ title: 'لمتنا', text: 'تعالى على لمتنا', url: link.value });
+      await navigator.share({ title: 'لمتنا', text: 'انضم إلى لمتنا', url: link.value });
       return;
     } catch {
       /* المستخدم قفل قائمة المشاركة */
@@ -2313,7 +2464,7 @@ $('#avatar-input').addEventListener('change', async (event) => {
     avatarVersions.set(state.me.id, data.avatar_version);
     state.me.avatar = `/api/avatar/${state.me.id}?v=${data.avatar_version}`;
     fillAvatar($('#avatar-button'), state.me, 'large');
-    toast('الصورة اتغيرت');
+    toast('تم تغيير الصورة');
     loadWall(false);
   } catch (error) {
     toast(error.message, true);
@@ -2352,7 +2503,7 @@ $('#delete-account').addEventListener('click', async () => {
   try {
     await api('/api/me', { method: 'DELETE', body: { code: answer } });
     state.me = null;
-    showLogin('حسابك اتحذف.');
+    showLogin('تم حذف حسابك.');
   } catch (error) {
     toast(error.message, true);
   }
@@ -2376,7 +2527,7 @@ async function loadAdmin() {
     const data = await api('/api/admin/stats');
     const s = data.stats;
     $('#admin-stats').replaceChildren(
-      statBox(s.users, 'مستخدمين'),
+      statBox(s.users, 'المستخدمون'),
       statBox(s.posts, 'منشورات'),
       statBox(s.rooms, 'غرف'),
       statBox(s.reports, 'بلاغات مفتوحة')
@@ -2416,7 +2567,7 @@ async function renderAdminUsers(body) {
   body.replaceChildren();
   if (!data.users.length) return body.append(el('p', { class: 'hint', text: 'لا يوجد مستخدمون' }));
   for (const user of data.users) {
-    const statusLabel = user.status === 'banned' ? 'موقوف نهائي' : user.status === 'suspended' ? 'موقوف مؤقت' : 'نشط';
+    const statusLabel = user.status === 'banned' ? 'موقوف نهائيًا' : user.status === 'suspended' ? 'موقوف مؤقتًا' : 'نشط';
     body.append(
       el(
         'div',
@@ -2504,7 +2655,7 @@ async function renderAdminPosts(body) {
 async function adminPostAct(postId, body) {
   try {
     await api(`/api/admin/posts/${postId}`, { method: 'POST', body });
-    toast('اتنفذ');
+    toast('تم التنفيذ');
     renderAdminTab('posts');
   } catch (error) {
     toast(error.message, true);
@@ -2858,7 +3009,7 @@ async function renderAdminRooms(body) {
           el('div', { class: 'hint', text: `${room.host_name} · ${room.live} موجود · ${timeAgo(room.last_active_at)}` })
         ),
         el('div', { class: 'admin-actions' },
-          el('button', { class: 'btn small danger', type: 'button', text: 'اقفل الغرفة', onclick: () => closeRoom(room.code) })
+          el('button', { class: 'btn small danger', type: 'button', text: 'إغلاق الغرفة', onclick: () => closeRoom(room.code) })
         )
       )
     );
@@ -2866,7 +3017,7 @@ async function renderAdminRooms(body) {
 }
 
 async function closeRoom(code) {
-  if (!confirm(`تقفل الغرفة ${code}؟`)) return;
+  if (!confirm(`هل تريد إغلاق الغرفة ${code}؟`)) return;
   try {
     await api(`/api/admin/rooms/${code}/close`, { method: 'POST' });
     toast('الغرفة مغلقة');
@@ -2916,8 +3067,44 @@ function openRoom(code) {
     if (client.micDenied && !$('#room-notice').textContent) {
       showRoomNotice('الميكروفون مغلق. يمكنك السماع والكتابة، وبعد السماح بالميكروفون من إعدادات الموقع ستتمكن من التحدث.');
     }
+    const recButton = $('#rec-toggle');
+    recButton.hidden = !client.isHost();
+    recButton.setAttribute('aria-pressed', 'false');
+    recButton.querySelector('.ctrl-label').textContent = 'تسجيل';
+    recButton.classList.remove('on');
+    $('#rec-banner').hidden = !(event.detail.recording?.on);
+    if (event.detail.recording?.on) {
+      $('#rec-banner-text').textContent = self.role === 'host'
+        ? 'جارٍ تسجيل الغرفة الآن — الجميع يرى أن التسجيل جارٍ'
+        : 'الغرفة تُسجَّل الآن';
+    }
+    if (self.role === 'host') loadRoomRecordings(code);
   });
   client.addEventListener('presence', (event) => renderMembers(event.detail.members));
+  client.addEventListener('recording', (event) => {
+    const on = !!event.detail.on;
+    $('#rec-banner').hidden = !on;
+    if (on) {
+      $('#rec-banner-text').textContent = client.isHost()
+        ? 'جارٍ تسجيل الغرفة الآن — الجميع يرى أن التسجيل جارٍ'
+        : 'الغرفة تُسجَّل الآن';
+    }
+    const button = $('#rec-toggle');
+    button.classList.toggle('on', on);
+    button.setAttribute('aria-pressed', on ? 'true' : 'false');
+    button.querySelector('.ctrl-label').textContent = on ? 'إيقاف التسجيل' : 'تسجيل';
+    if (!on && event.detail.empty) {
+      toast('لم يُسجَّل أي صوت، فلا يوجد تسجيل محفوظ', true);
+      loadRoomRecordings(code);
+    } else if (!on && event.detail.saved) {
+      toast('تم حفظ التسجيل');
+      loadRoomRecordings(code);
+    }
+  });
+  client.addEventListener('recording-progress', (event) => {
+    if (!client.isHost() || !event.detail.pending) return;
+    $('#rec-banner-text').textContent = `جارٍ الحفظ… المتبقي ${event.detail.pending}`;
+  });
   client.addEventListener('chat', (event) => {
     state.publicLog.push(event.detail.message);
     renderChat();
@@ -3032,9 +3219,9 @@ function renderMembers(members) {
   $('#member-count').textContent = String(members.length);
   for (const member of members) {
     const isMe = member.peerId === client?.self?.peerId;
-    // الدور في مكانه، و حالة الصوت في مكانها: «متحدث» أو «مايك مغلق»، لا «مستمع» بجانب «ميك مفتوح».
+    // الدور في مكانه، و حالة الصوت في مكانها: «متحدث» أو «الميكروفون مغلق»، لا «مستمع» بجانب «ميك مفتوح».
     const roleLabel = member.role === 'host' ? 'مضيف' : member.role === 'cohost' ? 'مساعد' : '';
-    const stateLabel = member.muted ? 'مايك مغلق' : 'متحدث';
+    const stateLabel = member.muted ? 'الميكروفون مغلق' : 'متحدث';
     const flags = `${member.muted ? '🔇' : '🎙️'}${member.hand ? ' ✋' : ''}`;
     const node = el(
       'div',
@@ -3057,7 +3244,7 @@ function updateMicButton() {
   button.classList.toggle('off', muted);
   button.setAttribute('aria-pressed', String(!muted));
   $('.ctrl-icon', button).textContent = muted ? '🔇' : '🎙️';
-  $('.ctrl-label', button).textContent = muted ? 'مايك مغلق' : 'متحدث';
+  $('.ctrl-label', button).textContent = muted ? 'الميكروفون مغلق' : 'متحدث';
   updateRoomMini();
 }
 
@@ -3100,7 +3287,7 @@ function updateRoomMini() {
   button.classList.toggle('off', muted);
   button.setAttribute('aria-pressed', String(!muted));
   $('.ctrl-icon', button).textContent = muted ? '🔇' : '🎙️';
-  $('.ctrl-label', button).textContent = muted ? 'مايك مغلق' : 'متحدث';
+  $('.ctrl-label', button).textContent = muted ? 'الميكروفون مغلق' : 'متحدث';
   if (!bar.hidden) syncMiniHeight();
 }
 
@@ -3173,6 +3360,10 @@ syncNavHeight();
 
 function leaveRoom(silent) {
   if (state.room) {
+    // لو التسجيل شغال، بنقفله و بنحفظ اللي اتسجل قبل المغادرة
+    if (state.room.rec?.on) {
+      state.room.stopRecording().catch(() => {});
+    }
     state.room.closedByMe = true;
     state.room.leave();
     state.room = null;
@@ -3186,7 +3377,7 @@ function setChatMode(mode) {
   state.chatMode = mode;
   for (const tab of $$('.chat-tab')) tab.classList.toggle('active', tab.dataset.chat === mode);
   $('#dm-target').hidden = mode !== 'private';
-  $('#chat-text').placeholder = mode === 'private' ? 'رسالة خاصة...' : 'رسالة عامة...';
+  $('#chat-text').placeholder = mode === 'private' ? 'رسالة خاصة…' : 'رسالة عامة...';
   renderChat();
 }
 
@@ -3232,7 +3423,7 @@ $('#chat-form').addEventListener('submit', (event) => {
   if (!text || !state.room) return;
   if (state.chatMode === 'private') {
     const target = $('#dm-target').value;
-    if (!target) return toast('اختار شخص للخاص.', true);
+    if (!target) return toast('اختر شخصًا للمحادثة الخاصة.', true);
     state.room.sendDm(target, text);
   } else {
     state.room.sendChat(text);
@@ -3473,7 +3664,7 @@ function showStory() {
         await api(`/api/stories/${story.id}`, { method: 'DELETE' });
         closeStoryViewer();
         await loadStories();
-        toast('القصة اتحذف');
+        toast('تم حذف القصة');
       } catch (error) {
         toast(error.message, true);
       }
@@ -3556,7 +3747,7 @@ async function loadDm() {
   }
   list.replaceChildren();
   if (!dmState.threads.length) {
-    list.append(el('p', { class: 'hint', text: 'لا توجد محادثات بعد. اضغط «محادثة جديدة» وأرسل إلى أحد.' }));
+    list.append(el('p', { class: 'hint', text: 'لا توجد محادثات بعد. اضغط «محادثة جديدة» وأرسل إلى أحدهم.' }));
     return;
   }
   for (const thread of dmState.threads) {
@@ -3851,7 +4042,7 @@ async function pushSubscription() {
 }
 
 const PUSH_DENIED_HELP =
-  'الإشعارات مقفولة من المتصفح لهذا الموقع. افتحها من أيقونة القفل جنب العنوان ← الأذونات ← الإشعارات ← سماح، أو من إعدادات كروم ← إعدادات المواقع ← الإشعارات ← لمتنا ← سماح، ثم اضغط «إعادة المحاولة».';
+  'الإشعارات موقوفة من المتصفح لهذا الموقع. افتحها من أيقونة القفل بجانب العنوان ← الأذونات ← الإشعارات ← سماح، أو من إعدادات Chrome ← إعدادات المواقع ← الإشعارات ← لمتنا ← سماح، ثم اضغط «إعادة المحاولة».';
 
 function pushDeniedHelp() {
   const hint = $('#push-hint');
@@ -3862,7 +4053,7 @@ function pushDeniedHelp() {
     toggle.disabled = false;
     toggle.setAttribute('aria-pressed', 'false');
   }
-  toast('الإشعارات مقفولة من المتصفح — افتحها من إعدادات الموقع.', true);
+  toast('الإشعارات موقوفة من المتصفح — افتحها من إعدادات الموقع.', true);
 }
 
 function pushFail(reason) {
@@ -3919,7 +4110,7 @@ async function completePushSubscribe() {
     localStorage.setItem(PUSH_ASKED_KEY, 'yes');
     hidePushAsk();
     refreshPushState();
-    toast('الإشعارات اتشغلت');
+    toast('تم تشغيل الإشعارات');
     return true;
   } catch (error) {
     pushFail(`${error?.name || 'خطأ'}: ${error?.message || ''}`.trim());
@@ -3936,7 +4127,7 @@ async function disablePush() {
     } else {
       await api('/api/push/subscribe', { method: 'DELETE', body: {} }).catch(() => {});
     }
-    toast('الإشعارات اتقفلت');
+    toast('تم إيقاف الإشعارات');
   } catch {
     toast('تعذّر إيقاف الإشعارات.', true);
   }
@@ -3968,7 +4159,7 @@ async function refreshPushState() {
   toggle.classList.toggle('danger', on);
   toggle.setAttribute('aria-pressed', on ? 'true' : 'false');
   hint.textContent = on
-    ? 'الإشعارات شغالة على هذا الجهاز. تصلك الردود و المتابعات و الرسائل و الغرف.'
+    ? 'الإشعارات مفعّلة على هذا الجهاز. تصلك الردود والمتابعات والرسائل والغرف.'
     : 'تصلك تنبيهات الردود و المتابعات و الرسائل حتى لو التطبيق مقفول.';
 }
 

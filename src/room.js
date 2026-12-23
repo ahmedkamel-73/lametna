@@ -3,7 +3,7 @@
 // بيستخدم WebSocket Hibernation API فالتكلفة بتقف لما الغرفة تهدى.
 
 const MAX_TEXT = 800;
-// سقف الغرفة: ٦ أشخاص، منهم ٤ متحدثين بحد أقصى. مفروض هنا على السيرفر، مش في الواجهة.
+// سقف الغرفة: 6 أشخاص، منهم 4 متحدثين بحد أقصى. مفروض هنا على السيرفر، لا في الواجهة.
 const MAX_MEMBERS = 10;
 const MAX_SPEAKERS = 6;
 const MAX_SPEAKERS_CEILING = 10;
@@ -129,11 +129,12 @@ export class RoomDO {
       t: 'welcome',
       peerId: peer.peerId,
       self: peer,
-      room: { code, title: this.roomTitle() },
+      room: { code, title: this.roomTitle(), hostId: roomHostId },
       members: [...existing, peer],
       messages: this.history(),
       speakerCap: this.speakerCap(),
       maxMembers: MAX_MEMBERS,
+      recording: this.recordingState(),
     });
 
     this.broadcast({ t: 'peer-join', member: peer }, peer.peerId);
@@ -213,6 +214,21 @@ export class RoomDO {
         return this.broadcast({ t: 'speaker-cap', value });
       }
 
+      case 'recording': {
+        // التسجيل للمضيف وحده، و الكل لازم يعرف إنه شغال
+        if (peer.role !== ROLE_HOST) {
+          return safeSend(ws, { t: 'error', code: 'host_only', message: 'التسجيل للمضيف وحده.' });
+        }
+        const on = !!msg.on;
+        const state = { on, id: on ? String(msg.id || '').slice(0, 64) : '', startedAt: on ? Date.now() : 0, by: peer.name };
+        this.sql.exec(
+          "INSERT INTO room_meta (key, value) VALUES ('recording', ?) ON CONFLICT(key) DO UPDATE SET value = ?",
+          JSON.stringify(state),
+          JSON.stringify(state)
+        );
+        return this.broadcast({ t: 'recording', ...state });
+      }
+
       case 'chat': {
         const text = cleanMessage(msg.text);
         if (!text) return;
@@ -289,7 +305,19 @@ export class RoomDO {
     if (!peer) return;
     this.broadcast({ t: 'peer-leave', peerId: peer.peerId }, peer.peerId);
     this.broadcast({ t: 'sfu-leave', peerId: peer.peerId }, peer.peerId);
-    if (peer.role === ROLE_HOST) this.transferHost(peer.peerId);
+    if (peer.role === ROLE_HOST) {
+      const rec = this.recordingState();
+      if (rec.on) {
+        const off = { on: false, id: rec.id, startedAt: 0, by: rec.by, endedByLeave: true };
+        this.sql.exec(
+          "INSERT INTO room_meta (key, value) VALUES ('recording', ?) ON CONFLICT(key) DO UPDATE SET value = ?",
+          JSON.stringify(off),
+          JSON.stringify(off)
+        );
+        this.broadcast({ t: 'recording', ...off });
+      }
+      this.transferHost(peer.peerId);
+    }
     this.broadcastPresence();
   }
 
@@ -327,6 +355,17 @@ export class RoomDO {
       if (peer?.peerId === peerId) return ws;
     }
     return null;
+  }
+
+  recordingState() {
+    try {
+      const row = this.sql.exec("SELECT value FROM room_meta WHERE key = 'recording'").toArray()[0];
+      if (!row) return { on: false };
+      const state = JSON.parse(row.value);
+      return { on: !!state.on, id: state.id || '', startedAt: state.startedAt || 0, by: state.by || '' };
+    } catch {
+      return { on: false };
+    }
   }
 
   roomTitle() {

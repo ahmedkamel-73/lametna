@@ -859,3 +859,62 @@ textarea { resize: vertical; }
 .edited-tag { color: var(--muted); }
 .edit-foot { display: flex; justify-content: flex-end; }
 .hint.bad { color: var(--danger); }
+
+/* تسجيل الغرف */
+.rec-banner {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  margin: .4rem auto;
+  padding: .45rem .8rem;
+  max-width: 720px;
+  border-radius: 999px;
+  background: #7f1d1d;
+  color: #fff;
+  font-size: .9rem;
+}
+.rec-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #fff;
+  animation: rec-pulse 1.4s ease-in-out infinite;
+}
+@keyframes rec-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: .25; }
+}
+.ctrl.on { background: #7f1d1d; color: #fff; }
+.room-recs {
+  max-width: 720px;
+  margin: .5rem auto 0;
+  padding: .6rem .8rem;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+}
+.rec-row { display: flex; flex-direction: column; gap: .4rem; padding: .5rem 0; border-bottom: 1px solid var(--line); }
+.rec-row:last-child { border-bottom: 0; }
+.rec-head { display: flex; flex-wrap: wrap; gap: .4rem; align-items: baseline; justify-content: space-between; }
+.rec-actions { display: flex; gap: .4rem; align-items: center; }
+.rec-row audio { width: 100%; }
+
+/* تنبيه الآيفون: إضافة إلى الشاشة الرئيسية */
+.ios-notice {
+  position: fixed;
+  inset-inline: 12px;
+  bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  gap: .5rem;
+  padding: .8rem .9rem;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  box-shadow: var(--shadow);
+  max-width: 520px;
+  margin-inline: auto;
+}
+.ios-notice-text { margin: 0; font-size: .92rem; line-height: 1.6; }
+.ios-notice-actions { display: flex; justify-content: flex-start; }

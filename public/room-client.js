@@ -54,6 +54,9 @@ export class RoomClient extends EventTarget {
     this.lastPong = 0;
     this.reported = false;
     this.sfu = { mode: 'mesh', publishSession: '', pubPc: null, subs: new Map(), speakerCap: 6, maxMembers: 10 };
+    // تسجيل الغرفة: بيشتغل عند المضيف بس، و بيتبعت على أجزاء للسيرفر أول بأول
+    this.rec = { on: false, id: '', recorder: null, ctx: null, dest: null, sources: new Map(), seq: 0, queue: [], busy: false, mime: '', startedAt: 0, sent: 0, failed: 0, roomState: { on: false } };
+    this.onPageHide = () => this.flushRecording(true);
   }
 
   emit(type, detail = {}) {
@@ -62,7 +65,10 @@ export class RoomClient extends EventTarget {
 
   async start() {
     await this.loadIce();
-    await this.initMic();
+    // لا نعلّق الاتصال بالغرفة على إذن الميكروفون: لو نافذة الإذن معلّقة أو ما ردّش عليها،
+    // ندخل الغرفة و نسمع و نكتب، و لو الإذن جه بعدها بيدخل في الأقران الجدد.
+    const mic = this.initMic();
+    await Promise.race([mic, new Promise((resolve) => setTimeout(resolve, 10000))]);
     this.connect();
   }
 
@@ -163,7 +169,7 @@ export class RoomClient extends EventTarget {
     }, delay);
   }
 
-  // نبضة كل ٢٥ ثانية: لو السيرفر ما ردّش، نعتبر الاتصال ميت ونعيد المحاولة.
+  // نبضة كل 25 ثانية: لو السيرفر ما ردّش، نعتبر الاتصال ميت ونعيد المحاولة.
   startPing() {
     this.stopPing();
     this.lastPong = Date.now();
@@ -221,6 +227,8 @@ export class RoomClient extends EventTarget {
         this.room = msg.room || null;
         this.sfu.speakerCap = Number(msg.speakerCap) || 6;
         this.sfu.maxMembers = Number(msg.maxMembers) || 10;
+        this.rec.roomState = msg.recording || { on: false };
+        this.emit('recording', { ...this.rec.roomState, mine: false });
         this.emit('welcome', {
           self: this.self,
           members: this.members,
@@ -273,10 +281,21 @@ export class RoomClient extends EventTarget {
       case 'presence':
         this.members = msg.members || [];
         this.emit('presence', { members: this.members });
+        this.syncRecordingGraph();
         break;
       case 'signal':
         await this.onSignal(msg.from, msg.data);
         break;
+      case 'recording': {
+        this.rec.roomState = { on: !!msg.on, id: msg.id || '', by: msg.by || '', startedAt: msg.startedAt || 0 };
+        this.emit('recording', {
+          ...this.rec.roomState,
+          mine: this.rec.on && this.rec.id === msg.id,
+          endedByLeave: !!msg.endedByLeave,
+        });
+        return;
+      }
+
       case 'chat':
         this.emit('chat', { message: msg.message });
         break;
@@ -459,6 +478,7 @@ export class RoomClient extends EventTarget {
         audio.srcObject = event.streams[0] || new MediaStream([event.track]);
         document.getElementById('audio-sink')?.append(audio);
         audio.play().catch(() => {});
+        this.syncRecordingGraph();
       });
       // وصفة Cloudflare للاستقبال: نطلب المسار من غير عرض محلي، فيرجّع الـSFU عرضه،
       // و نردّ عليه بـanswer و نبعته لـ/renegotiate. قبل كده كنا بنبعت عرض من عندنا
@@ -544,6 +564,7 @@ export class RoomClient extends EventTarget {
     pc.addEventListener('track', (event) => {
       audio.srcObject = event.streams[0];
       audio.play().catch(() => {});
+      this.syncRecordingGraph();
     });
     pc.addEventListener('connectionstatechange', () => {
       const state = pc.connectionState;
@@ -638,6 +659,222 @@ export class RoomClient extends EventTarget {
     } catch {
       this.emit('peer-state', { peerId, state: 'failed' });
     }
+  }
+
+  /* ---------------- تسجيل الغرفة (للمضيف فقط) ---------------- */
+
+  isHost() {
+    if (this.self?.role !== 'host') return false;
+    // لو الغرفة اتعملت من صاحبها، التسجيل لصاحب الغرفة بس
+    if (this.room?.hostId && this.self?.userId) return this.room.hostId === this.self.userId;
+    return true;
+  }
+
+  recMime() {
+    if (typeof MediaRecorder === 'undefined') return '';
+    const list = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus'];
+    for (const type of list) {
+      try {
+        if (MediaRecorder.isTypeSupported(type)) return type;
+      } catch {
+        /* جرّب اللي بعده */
+      }
+    }
+    return '';
+  }
+
+  /** كل مصادر الصوت اللي في الغرفة: ميكروفونك + اللي سامعهم (mesh أو SFU). */
+  recordingStreams() {
+    const out = [];
+    if (this.stream) out.push(this.stream);
+    for (const entry of this.peers.values()) {
+      const stream = entry?.audio?.srcObject;
+      if (stream) out.push(stream);
+    }
+    for (const entry of this.sfu.subs.values()) {
+      const stream = entry?.audio?.srcObject;
+      if (stream) out.push(stream);
+    }
+    return out;
+  }
+
+  /** نربط أي مصدر صوت جديد بالخلّاط من غير ما نفصل اللي متوصل. */
+  syncRecordingGraph() {
+    if (!this.rec.on || !this.rec.ctx || !this.rec.dest) return;
+    for (const stream of this.recordingStreams()) {
+      for (const track of stream.getAudioTracks()) {
+        if (this.rec.sources.has(track.id)) continue;
+        try {
+          const source = this.rec.ctx.createMediaStreamSource(new MediaStream([track]));
+          source.connect(this.rec.dest);
+          this.rec.sources.set(track.id, source);
+        } catch {
+          /* مسار مقفول: نتجاهله */
+        }
+      }
+    }
+  }
+
+  async startRecording() {
+    if (this.rec.on) return this.rec.id;
+    if (!this.isHost()) throw new Error('التسجيل للمضيف وحده.');
+    if (typeof MediaRecorder === 'undefined' || !(window.AudioContext || window.webkitAudioContext)) {
+      throw new Error('هذا المتصفح لا يدعم التسجيل.');
+    }
+    const mime = this.recMime();
+    if (!mime) throw new Error('هذا المتصفح لا يدعم تسجيل الصوت.');
+
+    const res = await fetch(`/api/rooms/${encodeURIComponent(this.code)}/recording/start`, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ mime }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.message || 'تعذّر بدء التسجيل.');
+
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    if (ctx.state === 'suspended') await ctx.resume().catch(() => {});
+    this.rec.ctx = ctx;
+    this.rec.dest = ctx.createMediaStreamDestination();
+    this.rec.sources = new Map();
+    // مصدر صامت: من غيره، لو مفيش ميكروفون و لا مشاركين، المسجل ما بيسجلش أي بايت
+    this.rec.keepAlive = ctx.createConstantSource();
+    const silent = ctx.createGain();
+    silent.gain.value = 0;
+    this.rec.keepAlive.connect(silent).connect(this.rec.dest);
+    this.rec.keepAlive.start();
+    this.rec.id = data.recording.id;
+    this.rec.mime = mime;
+    this.rec.seq = 0;
+    this.rec.queue = [];
+    this.rec.sent = 0;
+    this.rec.failed = 0;
+    this.rec.startedAt = Date.now();
+    this.rec.on = true;
+    this.syncRecordingGraph();
+
+    const recorder = new MediaRecorder(this.rec.dest.stream, { mimeType: mime, audioBitsPerSecond: 32000 });
+    this.rec.recorder = recorder;
+    recorder.addEventListener('dataavailable', (event) => {
+      if (event.data && event.data.size) this.queueRecordingChunk(event.data);
+    });
+    recorder.addEventListener('error', () => this.emit('notice', { text: 'حدثت مشكلة في التسجيل.' }));
+    recorder.start(10000); // جزء كل 10 ثوانٍ: لو النت قطع نخسر ثواني مش التسجيل كله
+
+    window.addEventListener('pagehide', this.onPageHide);
+    document.addEventListener('visibilitychange', this.onPageHide);
+    this.ws?.send(JSON.stringify({ t: 'recording', on: true, id: this.rec.id }));
+    this.emit('recording', { on: true, id: this.rec.id, mine: true, by: this.self?.name || '' });
+    return this.rec.id;
+  }
+
+  queueRecordingChunk(blob) {
+    this.rec.queue.push({ seq: this.rec.seq++, blob });
+    this.pumpRecording();
+  }
+
+  /** رفع الأجزاء بالترتيب، مع إعادة محاولة، عشان ما يضيعش جزء من غير ما نعرف. */
+  async pumpRecording() {
+    if (this.rec.busy) return;
+    this.rec.busy = true;
+    while (this.rec.queue.length) {
+      const item = this.rec.queue[0];
+      let ok = false;
+      for (let attempt = 0; attempt < 3 && !ok; attempt++) {
+        try {
+          const res = await fetch(
+            `/api/rooms/${encodeURIComponent(this.code)}/recording/${this.rec.id}/chunk?seq=${item.seq}`,
+            {
+              method: 'POST',
+              credentials: 'same-origin',
+              headers: { 'content-type': 'application/octet-stream' },
+              body: item.blob,
+            }
+          );
+          ok = res.ok;
+        } catch {
+          ok = false;
+        }
+        if (!ok) await new Promise((resolve) => setTimeout(resolve, 800 * (attempt + 1)));
+      }
+      if (ok) this.rec.sent += 1;
+      else this.rec.failed += 1;
+      this.rec.queue.shift();
+      this.emit('recording-progress', { sent: this.rec.sent, failed: this.rec.failed, pending: this.rec.queue.length });
+    }
+    this.rec.busy = false;
+  }
+
+  /** إرسال آخر جزء قبل ما الصفحة تتقفل (الغرفة بتتقفل أو النت بيقطع). */
+  flushRecording(beacon = false) {
+    if (!this.rec.on || !this.rec.recorder) return;
+    try {
+      if (this.rec.recorder.state !== 'inactive') this.rec.recorder.requestData();
+    } catch {
+      /* ignore */
+    }
+    if (beacon && this.rec.queue.length) {
+      const item = this.rec.queue[this.rec.queue.length - 1];
+      try {
+        navigator.sendBeacon?.(
+          `/api/rooms/${encodeURIComponent(this.code)}/recording/${this.rec.id}/chunk?seq=${item.seq}`,
+          item.blob
+        );
+        this.rec.queue.pop();
+      } catch {
+        /* مش حرج: الأجزاء اللي قبل كده محفوظة */
+      }
+    }
+  }
+
+  async stopRecording() {
+    if (!this.rec.on) return null;
+    this.rec.on = false;
+    window.removeEventListener('pagehide', this.onPageHide);
+    document.removeEventListener('visibilitychange', this.onPageHide);
+    try {
+      if (this.rec.recorder && this.rec.recorder.state !== 'inactive') this.rec.recorder.stop();
+    } catch {
+      /* ignore */
+    }
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    await this.pumpRecording();
+    for (const source of this.rec.sources.values()) {
+      try {
+        source.disconnect();
+      } catch {
+        /* ignore */
+      }
+    }
+    this.rec.sources.clear();
+    try {
+      this.rec.keepAlive?.stop();
+      this.rec.keepAlive?.disconnect();
+    } catch {
+      /* ignore */
+    }
+    this.rec.keepAlive = null;
+    try {
+      await this.rec.ctx?.close();
+    } catch {
+      /* ignore */
+    }
+    this.rec.ctx = null;
+    this.rec.dest = null;
+
+    const res = await fetch(`/api/rooms/${encodeURIComponent(this.code)}/recording/${this.rec.id}/stop`, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'content-type': 'application/json' },
+      body: '{}',
+    });
+    const data = await res.json().catch(() => ({}));
+    this.ws?.send(JSON.stringify({ t: 'recording', on: false, id: this.rec.id }));
+    const recording = data.recording || null;
+    this.rec.id = '';
+    this.emit('recording', { on: false, id: '', mine: true, saved: data.empty ? null : recording, empty: !!data.empty });
+    return recording;
   }
 
   // تغيّر الشبكة (واي فاي ↔ بيانات): نعيد تشغيل ICE لكل الأقران.

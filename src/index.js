@@ -248,7 +248,16 @@ export default {
     const out = withHeaders(asset);
     // قشرة التطبيق ما تتخزنش في كاش المتصفح، عشان التحديثات توصل فوراً
     // (الكاش القديم كان بيخلي الواجهة القديمة تفضل ظاهرة بعد النشر).
-    if (SHELL_PATHS.has(path)) out.headers.set('cache-control', 'no-cache, must-revalidate');
+    if (SHELL_PATHS.has(path)) {
+      if (path === '/' || path === '/index.html') {
+        // قشرة HTML ما تتخزنش على حافة كلاودفلير ولا في المتصفح، فالنشر يظهر فورًا
+        out.headers.set('cache-control', 'no-store');
+        out.headers.set('cdn-cache-control', 'no-store');
+      } else {
+        out.headers.set('cache-control', 'no-cache, must-revalidate');
+        out.headers.set('cdn-cache-control', 'no-cache');
+      }
+    }
     return out;
   },
 };
