@@ -650,9 +650,16 @@ class RoomClient extends EventTarget {
       })
       .sort((a, b) => b.level - a.level);
 
+    // المنظّم (المضيف) مسموع دايمًا و ما بيتحسبش في التوب 3
+    const hostId = this.room && this.room.hostId ? this.room.hostId : null;
+    const hostPeer = hostId ? (this.members || []).find((m) => m.userId === hostId) : null;
     const top = new Set();
+    if (hostPeer && this.sfu.subs.has(hostPeer.peerId)) {
+      top.add(hostPeer.peerId);
+      this.setAudible(hostPeer.peerId, true);
+    }
     for (const item of audible) {
-      if (top.size >= SPEAK_TOP) break;
+      if (top.size >= SPEAK_TOP + (hostPeer && top.has(hostPeer.peerId) ? 1 : 0)) break;
       if (item.audible) top.add(item.peerId);
     }
     // عيّنة من متكلم مفتوح و مش مشترك، عشان نعرف إذا دخل التوب من غير ما نفضل مشتركين في الكل
