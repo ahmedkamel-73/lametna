@@ -7,6 +7,26 @@ import { maybeShowIosNotice } from './ios-notice.js';
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 
+/* نافذة تأكيد بتصميم التطبيق بدل نافذة المتصفح */
+let confirmResolve = null;
+function askConfirm(message, { okText = 'تأكيد', danger = true } = {}) {
+  return new Promise((resolve) => {
+    const sheet = $('#confirm-sheet');
+    const ok = $('#confirm-ok');
+    if (!sheet || !ok) { resolve(window.confirm(message)); return; }
+    $('#confirm-text').textContent = message;
+    ok.textContent = okText;
+    ok.classList.toggle('danger', danger);
+    ok.classList.toggle('primary', !danger);
+    sheet.hidden = false;
+    confirmResolve = (value) => {
+      sheet.hidden = true;
+      confirmResolve = null;
+      resolve(value);
+    };
+  });
+}
+
 function el(tag, props = {}, ...kids) {
   const node = document.createElement(tag);
   for (const [key, value] of Object.entries(props)) {
@@ -39,6 +59,7 @@ const ICONS = {
   official: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 2.4 2.1 3.1-.3 1 3 2.8 1.5-1 3 1 3-2.8 1.5-1 3-3.1-.3L12 22l-2.4-2.1-3.1.3-1-3L2.7 13l1-3-1-3L5.5 5.5l1-3 3.1.3z"/><path d="m12 7 1.4 3 3.3.4-2.4 2.3.6 3.3-2.9-1.6-2.9 1.6.6-3.3-2.4-2.3 3.3-.4z" fill="#fff"/></svg>',
   admin: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 4 5v7c0 5 3.4 8.6 8 10 4.6-1.4 8-5 8-10V5z"/><path d="m10.7 15.2-3-3 1.4-1.4 1.6 1.6 3.9-3.9 1.4 1.4z" fill="#fff"/></svg>',
   founder: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8l4 3 5-6 5 6 4-3-2 11H5z"/><path d="M6 20h12v2H6z" fill="#fff"/></svg>',
+  link: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7 0l2-2a5 5 0 0 0-7-7l-1 1"/><path d="M14 11a5 5 0 0 0-7 0l-2 2a5 5 0 0 0 7 7l1-1" fill="none" stroke="currentColor" stroke-width="2"/></svg>',
   share: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 16a3 3 0 0 0-2.2 1l-6.4-3.7a3.4 3.4 0 0 0 0-2.6L15.8 7A3 3 0 1 0 15 5.2L8.6 8.9a3 3 0 1 0 0 6.2L15 18.8A3 3 0 1 0 18 16z"/></svg>',
 };
 
@@ -73,17 +94,39 @@ function toast(message, bad = false) {
   toastTimer = setTimeout(() => (node.hidden = true), 3200);
 }
 
+// صيغة الجمع العربية: 1 مفرد، 2 مثنى، 3-10 جمع، 11+ مفرد منصوب
+function arabicCount(n, one, two, few, many) {
+  if (n === 1) return one;
+  if (n === 2) return two;
+  if (n >= 3 && n <= 10) return `${n} ${few}`;
+  return `${n} ${many}`;
+}
+
 function timeAgo(ts) {
   const diff = Math.max(0, Date.now() - ts);
   const minutes = Math.floor(diff / 60000);
   if (minutes < 1) return 'الآن';
-  if (minutes < 60) return `قبل ${minutes} دقيقة`;
+  if (minutes < 60) return `قبل ${arabicCount(minutes, 'دقيقة', 'دقيقتين', 'دقائق', 'دقيقة')}`;
   const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `قبل ${hours} ساعة`;
+  if (hours < 24) return `قبل ${arabicCount(hours, 'ساعة', 'ساعتين', 'ساعات', 'ساعة')}`;
   const days = Math.floor(hours / 24);
   if (days === 1) return 'أمس';
-  if (days < 30) return `قبل ${days} يوم`;
+  if (days === 2) return 'قبل يومين';
+  if (days < 30) return `قبل ${arabicCount(days, 'يوم', 'يومين', 'أيام', 'يومًا')}`;
   return new Date(ts).toLocaleDateString('ar-EG-u-nu-latn', { day: 'numeric', month: 'short' });
+}
+
+// عدّ المتابعين بصيغة صحيحة: «لا متابعون بعد» بدل «0 متابعون»
+function followersLabel(count) {
+  if (!count) return 'لا متابعون';
+  return arabicCount(count, 'متابع', 'متابعان', 'متابعون', 'متابعًا');
+}
+
+// أجزاء زرار المتابعين: صفر = «لا متابعون»، غير كده = رقم + الكلمة الصح
+function followerParts(count) {
+  if (!count) return [document.createTextNode('لا متابعون')];
+  const word = count === 1 ? 'متابع' : count === 2 ? 'متابعان' : count <= 10 ? 'متابعون' : 'متابعًا';
+  return [el('strong', { text: String(count) }), document.createTextNode(' ' + word)];
 }
 
 async function api(path, { method = 'GET', body } = {}) {
@@ -726,7 +769,17 @@ $('#post-submit').addEventListener('click', async () => {
         setVideoProgress(null);
       }
     }
+    const hadImage = Boolean(state.pendingImage);
     resetComposer();
+    // المنشور يظهر في الخط الزمني فورًا، من غير ما نستنى الجلب
+    const fresh = last || created;
+    if (fresh && fresh.id) {
+      const card = { ...fresh };
+      if (hadImage && !card.image) card.image = `/api/post-image/${card.id}`;
+      state.posts = [card, ...state.posts.filter((p) => p.id !== card.id)];
+      renderWall();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
     await loadWall(true);
     toast(lines.length > 1 ? 'تم نشر السلسلة' : 'تم النشر');
   } catch (error) {
@@ -827,13 +880,22 @@ async function loadWall(reset) {
   try {
     const tab = wallTab();
     const params = new URLSearchParams({ tab });
-    if (state.nextBefore && tab === 'following') params.set('before', state.nextBefore);
+    if (reset) params.set('_', String(Date.now()));
+    if (state.nextBefore) params.set('before', state.nextBefore);
     const data = await api(`/api/wall?${params.toString()}`);
-    state.posts = reset ? data.posts : [...state.posts, ...data.posts];
+    // دمج بلا تكرار، و ترتيب زمني حقيقي بعد كل تحديث
+    const seen = new Set();
+    const merged = (reset ? data.posts : [...state.posts, ...data.posts]).filter((post) => {
+      if (!post || seen.has(post.id)) return false;
+      seen.add(post.id);
+      return true;
+    });
+    merged.sort((a, b) => (b.created_at || 0) - (a.created_at || 0));
+    state.posts = merged;
     state.nextBefore = data.next_before;
     renderWall();
     writeWallCache();
-    $('#load-more').hidden = !state.nextBefore || tab !== 'following';
+    $('#load-more').hidden = !state.nextBefore;
   } catch (error) {
     if (error.status === 401) return showLogin('انتهت الجلسة، سجّل الدخول مرة أخرى.');
     toast(error.message, true);
@@ -865,7 +927,7 @@ function renderProfileStats(box, { userId, following, followers, posts, isMe }) 
   followingBtn.addEventListener('click', () => showFollowList(userId, 'following'));
 
   const followersBtn = el('button', { class: 'pf-stat', type: 'button' });
-  followersBtn.append(el('strong', { text: String(followers) }), document.createTextNode(' متابعون'));
+  followersBtn.append(...followerParts(followers));
   followersBtn.addEventListener('click', () => showFollowList(userId, 'followers'));
 
   const postsBox = el('span', { class: 'pf-stat' });
@@ -1015,7 +1077,7 @@ function renderUserCard(data) {
   });
 
   const followersBtn = el('button', { class: 'uc-count', type: 'button' });
-  followersBtn.append(el('strong', { text: String(data.followers) }), document.createTextNode(' متابعون'));
+  followersBtn.append(...followerParts(data.followers));
   followersBtn.addEventListener('click', () => showFollowList(user.id, 'followers'));
 
   const followingBtn = el('button', { class: 'uc-count', type: 'button' });
@@ -1849,6 +1911,62 @@ function postLink(post) {
 async function sharePost(post) {
   const link = postLink(post);
   const text = (post.text || '').trim();
+  openShareSheet(post, link, text);
+}
+
+function openShareSheet(post, link, text) {
+  const body = text ? `${text}\n${link}` : link;
+  const sheet = $('#share-sheet');
+  const box = $('#share-sheet-actions');
+  if (!sheet || !box) return;
+  const items = [
+    el('a', {
+      class: 'btn ghost wide share-item',
+      href: `https://wa.me/?text=${encodeURIComponent(body)}`,
+      target: '_blank',
+      rel: 'noopener',
+    }, iconEl('share'), el('span', { text: 'واتساب' })),
+    el('a', {
+      class: 'btn ghost wide share-item',
+      href: `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(link)}`,
+      target: '_blank',
+      rel: 'noopener',
+    }, iconEl('share'), el('span', { text: 'فيسبوك' })),
+    el('button', {
+      class: 'btn ghost wide share-item',
+      type: 'button',
+      onclick: async () => {
+        // النسخ ممكن يتعلّق لو المتصفح رفض صلاحية الحافظة؛ منستناش أكتر من 1.5 ثانية
+        const copied = await Promise.race([
+          navigator.clipboard.writeText(link).then(() => true).catch(() => false),
+          new Promise((resolve) => setTimeout(() => resolve(false), 1500)),
+        ]);
+        toast(copied ? 'تم نسخ الرابط' : 'انسخ الرابط من الأعلى', !copied);
+        if (copied) closeShareSheet();
+      },
+    }, iconEl('link'), el('span', { text: 'نسخ الرابط' })),
+    navigator.share
+      ? el('button', {
+          class: 'btn ghost wide share-item',
+          type: 'button',
+          onclick: () => shareViaDevice(post, link, text),
+        }, iconEl('share'), el('span', { text: 'تطبيقات أخرى' }))
+      : null,
+  ];
+  box.replaceChildren(...items.filter(Boolean));
+  $('#share-sheet-link').textContent = link;
+  sheet.hidden = false;
+  document.body.classList.add('sheet-open');
+}
+
+function closeShareSheet() {
+  const sheet = $('#share-sheet');
+  if (!sheet) return;
+  sheet.hidden = true;
+  document.body.classList.remove('sheet-open');
+}
+
+async function shareViaDevice(post, link, text) {
   const files = [];
   if (post.image && navigator.canShare) {
     try {
@@ -1865,21 +1983,19 @@ async function sharePost(post) {
       /* نكمل من غير الصورة */
     }
   }
-  if (navigator.share) {
+  try {
     const payload = { title: 'لمتنا', text: text || undefined, url: link };
     if (files.length) payload.files = files;
+    await navigator.share(payload);
+    closeShareSheet();
+  } catch (error) {
+    if (error && error.name === 'AbortError') return;
     try {
-      await navigator.share(payload);
-      return;
-    } catch (error) {
-      if (error && error.name === 'AbortError') return;
+      await navigator.clipboard.writeText(text ? `${text}\n${link}` : link);
+      toast('تم نسخ الرابط');
+    } catch {
+      toast(link);
     }
-  }
-  try {
-    await navigator.clipboard.writeText(text ? `${text}\n${link}` : link);
-    toast(text ? 'تم نسخ نص المنشور ورابطه' : 'تم نسخ الرابط');
-  } catch {
-    toast(link);
   }
 }
 
@@ -2573,6 +2689,15 @@ function replacePostNode(post) {
 
 $('#edit-text').addEventListener('input', updateEditCount);
 $('#edit-cancel').addEventListener('click', closeEditSheet);
+$('#confirm-ok').addEventListener('click', () => confirmResolve && confirmResolve(true));
+$('#confirm-cancel').addEventListener('click', () => confirmResolve && confirmResolve(false));
+$('#confirm-sheet').addEventListener('click', (event) => {
+  if (event.target.id === 'confirm-sheet' && confirmResolve) confirmResolve(false);
+});
+$('#share-sheet-close').addEventListener('click', closeShareSheet);
+$('#share-sheet').addEventListener('click', (event) => {
+  if (event.target.id === 'share-sheet') closeShareSheet();
+});
 $('#edit-sheet').addEventListener('click', (event) => {
   if (event.target.id === 'edit-sheet') closeEditSheet();
 });
@@ -2672,7 +2797,7 @@ $('#post-sheet').addEventListener('click', async (event) => {
     }
   }
   if (act === 'delete') {
-    if (!confirm('هل تريد حذف المنشور؟')) return;
+    if (!(await askConfirm('هل تريد حذف المنشور؟', { okText: 'حذف' }))) return;
     try {
       await api(`/api/posts/${post.id}`, { method: 'DELETE' });
       state.posts = state.posts.filter((p) => p.id !== post.id);
@@ -2885,7 +3010,7 @@ async function loadRoomRecordings(code) {
 }
 
 async function deleteRecording(id, after) {
-  if (!confirm('هل تريد حذف التسجيل نهائيًا؟')) return;
+  if (!(await askConfirm('هل تريد حذف التسجيل نهائيًا؟', { okText: 'حذف' }))) return;
   try {
     await api(`/api/recordings/${id}`, { method: 'DELETE' });
     toast('تم حذف التسجيل');
@@ -2940,7 +3065,7 @@ $('#rec-toggle').addEventListener('click', async () => {
   } catch {
     ctx = null;
   }
-  const ok = confirm('سيبدأ التسجيل، وسيرى كل من في الغرفة أن التسجيل جارٍ. هل نبدأ؟');
+  const ok = await askConfirm('سيبدأ التسجيل، وسيرى كل من في الغرفة أن التسجيل جارٍ. هل نبدأ؟', { okText: 'ابدأ', danger: false });
   if (!ok) {
     try {
       ctx?.close?.();
@@ -3664,7 +3789,7 @@ async function loadPeople(query) {
             type: 'button',
             text: 'حجب',
             onclick: async () => {
-              if (!confirm(`هل تحجب ${person.name}؟ لن ترى منشوراته.`)) return;
+              if (!(await askConfirm(`هل تحجب ${person.name}؟ لن ترى منشوراته.`, { okText: 'حجب' }))) return;
               try {
                 await api(`/api/users/${person.id}/block`, { method: 'POST' });
                 toast('تم الحجب');
@@ -3783,7 +3908,7 @@ function shrinkImage(file, size) {
 $('#delete-account').addEventListener('click', async () => {
   const answer = prompt('اكتب رمزك للتأكيد. سيُحذف الحساب نهائيًا.');
   if (!answer) return;
-  if (!confirm('هل أنت متأكد؟ لا رجعة في ذلك.')) return;
+  if (!(await askConfirm('هل أنت متأكد؟ لا رجعة في ذلك.', { okText: 'حذف' }))) return;
   try {
     await api('/api/me', { method: 'DELETE', body: { code: answer } });
     state.me = null;
@@ -4415,7 +4540,7 @@ async function renderAdminRooms(body) {
 }
 
 async function closeRoom(code) {
-  if (!confirm(`هل تريد إغلاق الغرفة ${code}؟`)) return;
+  if (!(await askConfirm(`هل تريد إغلاق الغرفة ${code}؟`, { okText: 'إغلاق' }))) return;
   try {
     await api(`/api/admin/rooms/${code}/close`, { method: 'POST' });
     toast('الغرفة مغلقة');
@@ -4875,10 +5000,10 @@ $('#unmute-all')?.addEventListener('click', () => {
   client.unmuteAll();
 });
 
-$('#mute-all')?.addEventListener('click', () => {
+$('#mute-all')?.addEventListener('click', async () => {
   const client = state.room;
   if (!client) return;
-  if (!confirm('سيُكتم ميكروفون كل المتحدثين في الغرفة. هل نكمل؟')) return;
+  if (!(await askConfirm('سيُكتم ميكروفون كل المتحدثين في الغرفة. هل نكمل؟', { okText: 'كتم' }))) return;
   client.muteAll();
 });
 
@@ -4901,7 +5026,7 @@ function syncNavHeight() {
 }
 
 // صيغة العدد بالعربي: واحد، مثنى، جمع (3-10)، و تمييز مفرد منصوب (11+).
-function arabicCount(count, forms) {
+function countText(count, forms) {
   if (count === 0) return forms.zero;
   if (count === 1) return forms.one;
   if (count === 2) return forms.two;
@@ -4910,11 +5035,11 @@ function arabicCount(count, forms) {
 }
 
 function speakerCountText(count) {
-  return arabicCount(count, { zero: 'لا أحد يتحدث', one: 'متحدث واحد', two: 'متحدثان', few: 'متحدثين', many: 'متحدثًا' });
+  return countText(count, { zero: 'لا أحد يتحدث', one: 'متحدث واحد', two: 'متحدثان', few: 'متحدثين', many: 'متحدثًا' });
 }
 
 function presentCountText(count) {
-  return arabicCount(count, { zero: 'لا أحد', one: 'حاضر واحد', two: 'حاضران', few: 'حاضرين', many: 'حاضرًا' });
+  return countText(count, { zero: 'لا أحد', one: 'حاضر واحد', two: 'حاضران', few: 'حاضرين', many: 'حاضرًا' });
 }
 
 function updateRoomMini() {
@@ -4999,7 +5124,7 @@ $('#room-code').addEventListener('click', async () => {
 $('#room-leave').addEventListener('click', () => leaveRoom(false));
 $('#room-end')?.addEventListener('click', async () => {
   if (!state.room) return;
-  if (!confirm('إنهاء الغرفة؟ لن يستطيع أحد الدخول بعدها.')) return;
+  if (!(await askConfirm('إنهاء الغرفة؟ لن يستطيع أحد الدخول بعدها.', { okText: 'إنهاء' }))) return;
   const code = state.room.code || ($('#room-code')?.textContent || '').toUpperCase();
   try {
     await api(`/api/rooms/${encodeURIComponent(code)}/close`, { method: 'POST' });
@@ -5123,7 +5248,7 @@ function openMemberSheet(member, isMe) {
   };
 
   sheet.querySelectorAll('[data-act]').forEach((button) => {
-    button.onclick = () => {
+    button.onclick = async () => {
       const act = button.dataset.act;
       sheet.hidden = true;
       if (act === 'cancel') return;
@@ -5133,7 +5258,7 @@ function openMemberSheet(member, isMe) {
         if (member.muted) client.unmutePeer(member.peerId);
         else client.mutePeer(member.peerId);
       }
-      if (act === 'kick' && confirm(`${member.name} سيخرج من الغرفة`)) client.kick(member.peerId);
+      if (act === 'kick' && (await askConfirm(`${member.name} سيخرج من الغرفة`, { okText: 'إخراج' }))) client.kick(member.peerId);
     };
   });
 }
@@ -5549,7 +5674,7 @@ function dmBubble(message) {
     });
     remove.addEventListener('click', async (event) => {
       event.stopPropagation();
-      if (!confirm('حذف الرسالة؟')) return;
+      if (!(await askConfirm('حذف الرسالة؟', { okText: 'حذف' }))) return;
       try {
         await api(`/api/dm/messages/${message.id}`, { method: 'DELETE' });
         // الرسالة بتفضل مكانها كأثر «حُذفت الرسالة» عند الطرفين

@@ -670,39 +670,16 @@ async function getWall(request, env, url) {
      WHERE p.deleted_at IS NULL AND p.hidden = 0 AND p.parent_id IS NULL
        AND p.created_at < ?2${blockFilter}
        AND p.user_id IN (SELECT followee_id FROM follows WHERE follower_id = ?1)
-     ORDER BY p.pinned DESC, p.created_at DESC LIMIT ?${limitIdx}`
+     ORDER BY p.created_at DESC LIMIT ?${limitIdx}`
     : `SELECT ${POST_COLUMNS} FROM posts p JOIN users u ON u.id = p.user_id
      WHERE p.deleted_at IS NULL AND p.hidden = 0 AND p.parent_id IS NULL
        AND p.created_at < ?2${blockFilter}
-     ORDER BY p.created_at DESC LIMIT 60`;
+     ORDER BY p.created_at DESC LIMIT ?${limitIdx}`;
   const { results } = await env.DB.prepare(sql)
-    .bind(...binds, ...(tab === 'following' ? [limit] : []))
+    .bind(...binds, limit)
     .all();
 
   let rows = results || [];
-  if (tab === 'you') {
-    // ترتيب «لك»: معادلة واضحة و ثابتة، تُحسب في السيرفر بلا تعلّم آلي:
-    // 0.5 × الحداثة (تتناقص للنصف كل 12 ساعة) + 0.3 × التفاعل + 0.2 × القرب.
-    const followRows = await env.DB.prepare('SELECT followee_id FROM follows WHERE follower_id = ?').bind(user.id).all();
-    const followees = new Set((followRows.results || []).map((r) => r.followee_id));
-    const interRows = await env.DB.prepare(
-      `SELECT DISTINCT p.user_id AS uid FROM likes l JOIN posts p ON p.id = l.post_id WHERE l.user_id = ?1
-       UNION SELECT DISTINCT p.user_id FROM replies r JOIN posts p ON p.id = r.post_id WHERE r.user_id = ?1`
-    ).bind(user.id).all();
-    const interacted = new Set((interRows.results || []).map((r) => r.uid));
-    const nowMs = Date.now();
-    const score = (row) => {
-      const recency = 1 / (1 + ((nowMs - row.created_at) / 3600000) / 12);
-      const engagement = Math.min(1, ((row.likes || 0) + 2 * (row.replies || 0) + 3 * (row.reposts || 0)) / 10);
-      const affinity = followees.has(row.user_id) ? 1 : interacted.has(row.user_id) ? 0.5 : 0;
-      return 0.5 * recency + 0.3 * engagement + 0.2 * affinity;
-    };
-    rows = rows
-      .map((row) => ({ row, s: score(row) }))
-      .sort((a, b) => (b.s - a.s) || (b.row.created_at - a.row.created_at))
-      .map((x) => x.row);
-  }
-
   const posts = [];
   for (const row of rows) {
     const post = await enrichPost(env, row, user.id);
@@ -724,10 +701,12 @@ async function getWall(request, env, url) {
     }
     posts.push(post);
   }
+  // ترتيب زمني نهائي بعد الإثراء: منشورات إعادة النشر بتاخد وقت الأصل، فلازم نرتّب على الوقت المعروض.
+  posts.sort((a, b) => (b.created_at || 0) - (a.created_at || 0));
   return json({
     posts,
     tab,
-    next_before: tab === 'following' && posts.length === limit ? posts[posts.length - 1].created_at : null,
+    next_before: posts.length === limit ? posts[posts.length - 1].created_at : null,
   });
 }
 
@@ -1739,10 +1718,12 @@ async function deleteAccount(request, env) {
   const ts = now();
   await env.DB.prepare(
     `UPDATE users SET deleted_at = ?, handle = ?, display_name = ?, bio = '',
-       code_hash = 'deleted', role = 'user', status = 'deleted'
+       code_hash = 'deleted', role = 'user', status = 'deleted',
+       released_username = COALESCE(released_username, username),
+       username = ?
      WHERE id = ?`
   )
-    .bind(ts, `deleted-${user.id}`, 'حساب محذوف', user.id)
+    .bind(ts, `deleted-${user.id}`, 'حساب محذوف', `deleted-${user.id}`, user.id)
     .run();
   await env.DB.prepare('UPDATE posts SET deleted_at = ? WHERE user_id = ? AND deleted_at IS NULL')
     .bind(ts, user.id)

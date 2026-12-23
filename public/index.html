@@ -27,7 +27,7 @@
   <link rel="apple-touch-icon" href="/icons/icon-192.png">
   <style>html{background:#fef7ec}html[data-theme="dark"]{background:#141210}</style>
   <script src="/theme.js?v=3.28"></script>
-  <link rel="stylesheet" href="/styles.css?v=3.79">
+  <link rel="stylesheet" href="/styles.css?v=3.81">
 </head>
 <body>
   <div id="push-ask" class="push-ask" hidden>
@@ -70,6 +70,7 @@
                  placeholder="6 حروف أو أرقام على الأقل" autocomplete="current-password">
         </label>
         <p class="hint">أول مرة تدخل؟ اختر اسم مستخدم فريدًا واسمك الظاهر ورمزًا. اسم المستخدم والرمز هما حسابك، فاحفظهما.</p>
+        <p class="hint code-warn">احفظ رمزك في مكان آمن. لا يمكن استرجاعه إذا نسيته.</p>
         <button id="login-submit" class="btn primary wide" type="submit">دخول</button>
         <p id="login-error" class="error" hidden></p>
       </form>
@@ -301,6 +302,12 @@
           </div>
         </div>
 
+        <div class="card" id="account-card">
+          <h2 class="card-title">الحساب</h2>
+          <p class="hint" id="code-warning">احفظ رمزك في مكان آمن. لا يمكن استرجاعه إذا نسيته.</p>
+          <button id="logout" class="btn ghost wide" type="button">تسجيل الخروج</button>
+        </div>
+
         <details class="card pf-settings" id="pf-settings">
           <summary class="pf-settings-summary">الإعدادات</summary>
         <div class="card" id="theme-card">
@@ -398,8 +405,8 @@
           <button id="delete-account" class="btn danger" type="button">حذف حسابي</button>
         </div>
 
-        <button id="logout" class="btn ghost wide" type="button">خروج</button>
         </details>
+
       </section>
 
       <!-- بروفايل أي مستخدم -->
@@ -661,6 +668,25 @@
     </div>
   </div>
 
+  <div id="confirm-sheet" class="sheet" hidden>
+    <div class="sheet-card confirm-card">
+      <p id="confirm-text" class="confirm-text"></p>
+      <div class="confirm-actions">
+        <button id="confirm-cancel" class="btn ghost" type="button">إلغاء</button>
+        <button id="confirm-ok" class="btn danger" type="button">تأكيد</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="share-sheet" class="sheet" hidden>
+    <div class="sheet-card">
+      <h3>مشاركة المنشور</h3>
+      <p id="share-sheet-link" class="hint share-link" dir="ltr"></p>
+      <div id="share-sheet-actions" class="share-actions"></div>
+      <button id="share-sheet-close" class="btn ghost wide" type="button">إغلاق</button>
+    </div>
+  </div>
+
   <div id="edit-sheet" class="sheet" hidden>
     <div class="sheet-card">
       <h3>تعديل المنشور</h3>
@@ -720,6 +746,6 @@
       <button id="user-card-close" class="btn ghost" type="button">إغلاق</button>
     </div>
   </div>
-  <script type="module" src="/app.js?v=7.7"></script>
+  <script type="module" src="/app.js?v=7.14"></script>
 </body>
 </html>
