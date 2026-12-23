@@ -1,5 +1,5 @@
 // Service Worker: الشبكة أولًا للواجهة (لتصل التحديثات فورًا)، و كاش احتياطي عند انقطاع الشبكة.
-const CACHE = 'lametna-v2-108';
+const CACHE = 'lametna-v3-001';
 const SHARE_CACHE = 'lametna-share';
 const SHELL = ['/', '/index.html', '/styles.css', '/app.js', '/room-client.js', '/manifest.json'];
 
@@ -11,7 +11,14 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((key) => key !== CACHE).map((key) => caches.delete(key))))
+      .then((keys) =>
+        Promise.all(
+          keys
+            // نمسح كل كاش قديم، ونسيب كاش المشاركة المعلّقة بس
+            .filter((key) => key !== CACHE && key !== SHARE_CACHE)
+            .map((key) => caches.delete(key))
+        )
+      )
       .then(() => self.clients.claim())
   );
 });
@@ -49,8 +56,11 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== location.origin) return;
   if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/ws/')) return;
 
+  // التنقل بين الصفحات: نجيب HTML من الشبكة دايمًا و نتخطى كاش المتصفح،
+  // عشان أي نسخة قديمة محفوظة في التطبيق المثبّت ما تفضلش ظاهرة.
+  const isNavigation = event.request.mode === 'navigate';
   event.respondWith(
-    fetch(event.request)
+    fetch(event.request, isNavigation ? { cache: 'no-store' } : undefined)
       .then((response) => {
         if (response.ok) {
           const copy = response.clone();

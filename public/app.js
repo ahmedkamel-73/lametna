@@ -6325,7 +6325,27 @@ async function boot() {
     showLogin();
   }
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).catch(() => {});
+    navigator.serviceWorker
+      .register('/sw.js', { updateViaCache: 'none' })
+      .then((reg) => {
+        // نسأل عن نسخة جديدة في كل فتح، عشان التطبيق المثبّت ياخد التحديث بسرعة
+        reg.update?.().catch(() => {});
+      })
+      .catch(() => {});
+    // أول مرة نسخة جديدة تاخد السيطرة: نعيد التحميل مرة واحدة بس (بحماية من التكرار)
+    if (!window.__swReloaded) {
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (window.__swReloaded) return;
+        window.__swReloaded = true;
+        try {
+          if (sessionStorage.getItem('sw-reloaded') === '1') return;
+          sessionStorage.setItem('sw-reloaded', '1');
+        } catch {
+          return;
+        }
+        location.reload();
+      });
+    }
   }
 }
 
