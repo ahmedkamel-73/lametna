@@ -70,7 +70,7 @@ async function currentUser(request, env) {
   const session = await readSession(token, env.SESSION_SECRET);
   if (!session) return null;
   return env.DB.prepare(
-    `SELECT id, handle, username, display_name, bio, created_at, role, status, hidden_from_stats, is_owner, ((users.is_owner = 1 OR users.verified = 1 OR EXISTS(SELECT 1 FROM verifications v WHERE v.user_id = users.id AND v.status = 'active' AND v.period_end > (strftime('%s','now') * 1000)))) AS verified, deleted_at
+    `SELECT id, handle, username, display_name, bio, created_at, role, status, hidden_from_stats, is_owner, ((users.is_owner = 1 OR users.verified = 1 OR EXISTS(SELECT 1 FROM verifications v WHERE v.user_id = users.id AND v.status = 'active' AND v.period_end > (strftime('%s','now') * 1000)))) AS verified, ${BADGE_SQL('users')} AS badge, deleted_at
      FROM users WHERE id = ?`
   )
     .bind(session.uid)
@@ -180,6 +180,7 @@ async function myInvite(request, env) {
     invitees: (results || []).map((row) => ({
       id: row.id,
       name: row.display_name,
+      badge: row.badge || null,
       username: row.username,
       joined_at: row.created_at,
       avatar: row.avatar_url || null,
@@ -245,11 +246,12 @@ async function login(request, env) {
     const ts = now();
     const codeHash = await hashCode(code);
     const isFirst = !(await env.DB.prepare('SELECT id FROM users LIMIT 1').first());
-    await env.DB.prepare(
-      `INSERT INTO users (id, handle, username, display_name, bio, code_hash, created_at, last_seen_at, role, referred_by, referred_at)
-       VALUES (?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?)`
-    )
-      .bind(
+    // الحساب الجديد يُنشأ و يتابع الحساب الرسمي في معاملة واحدة.
+    await env.DB.batch([
+      env.DB.prepare(
+        `INSERT INTO users (id, handle, username, display_name, bio, code_hash, created_at, last_seen_at, role, referred_by, referred_at)
+         VALUES (?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?)`
+      ).bind(
         id,
         normalizeHandle(displayName),
         username,
@@ -260,8 +262,12 @@ async function login(request, env) {
         isFirst ? 'admin' : 'user',
         invitedBy && invitedBy !== id ? invitedBy : null,
         invitedBy && invitedBy !== id ? ts : null
-      )
-      .run();
+      ),
+      env.DB.prepare(
+        `INSERT OR IGNORE INTO follows (follower_id, followee_id, created_at)
+         SELECT ?, id, ? FROM users WHERE badge = 'official' AND deleted_at IS NULL`
+      ).bind(id, ts),
+    ]);
     user = {
       id,
       handle: normalizeHandle(displayName),
@@ -295,6 +301,7 @@ function publicUser(user, extra = {}) {
     role: user.role || 'user',
     status: user.status || 'active',
     verified: !!user.verified,
+    badge: user.badge || null,
     avatar: user.avatar_url || (user.has_avatar ? `/api/avatar/${user.id}` : null),
     cover_url: user.cover_url || null,
     ...extra,
@@ -374,7 +381,7 @@ async function patchMe(request, env) {
     .run();
 
   const fresh = await env.DB.prepare(
-    `SELECT id, handle, username, display_name, bio, role, status, ((users.is_owner = 1 OR users.verified = 1 OR EXISTS(SELECT 1 FROM verifications v WHERE v.user_id = users.id AND v.status = 'active' AND v.period_end > (strftime('%s','now') * 1000)))) AS verified FROM users WHERE id = ?`
+    `SELECT id, handle, username, display_name, bio, role, status, ((users.is_owner = 1 OR users.verified = 1 OR EXISTS(SELECT 1 FROM verifications v WHERE v.user_id = users.id AND v.status = 'active' AND v.period_end > (strftime('%s','now') * 1000)))) AS verified, ${BADGE_SQL('users')} AS badge FROM users WHERE id = ?`
   )
     .bind(user.id)
     .first();
@@ -450,11 +457,15 @@ async function getAvatar(env, userId, request) {
 /* الخط الزمني                                                          */
 /* ------------------------------------------------------------------ */
 
+/** تعبير SQL موحّد للشارة: القيمة المخزّنة، أو الإدارة، أو التوثيق القديم. */
+const BADGE_SQL = (a) => `COALESCE(NULLIF(${a}.badge, ''), CASE WHEN ${a}.role = 'admin' THEN 'admin' WHEN (${a}.is_owner = 1 OR ${a}.verified = 1 OR EXISTS(SELECT 1 FROM verifications v WHERE v.user_id = ${a}.id AND v.status = 'active' AND v.period_end > (strftime('%s','now') * 1000))) THEN 'verified' END)`;
+
 const POST_COLUMNS = `
   p.id, p.text, p.created_at, p.edited_at, p.user_id, p.parent_id, p.quoted_id, p.repost_of,
   p.pinned, p.hidden, p.short_code,
   u.display_name AS author_name, u.handle AS author_handle, u.username AS author_username, u.is_owner AS author_owner,
   ((u.is_owner = 1 OR u.verified = 1 OR EXISTS(SELECT 1 FROM verifications v WHERE v.user_id = u.id AND v.status = 'active' AND v.period_end > (strftime('%s','now') * 1000)))) AS author_verified,
+  ${BADGE_SQL('u')} AS author_badge,
   (SELECT count(*) FROM likes l JOIN users lu ON lu.id = l.user_id
      WHERE l.post_id = p.id AND lu.is_owner = 0) AS likes,
   (SELECT count(*) FROM replies r JOIN users ru ON ru.id = r.user_id
@@ -583,6 +594,7 @@ function shapePost(row, viewerId, extra = {}) {
       handle: row.author_handle,
       username: row.author_username || null,
       verified: !!row.author_verified,
+      badge: row.author_badge || null,
       owner: !!row.author_owner,
       avatar: row.avatar_url || null,
     },
@@ -1410,6 +1422,7 @@ async function getReplies(request, env, postId) {
   const { results } = await env.DB.prepare(
     `SELECT r.id, r.text, r.created_at, r.user_id, u.display_name AS author_name, u.username AS author_username,
             ((u.is_owner = 1 OR u.verified = 1 OR EXISTS(SELECT 1 FROM verifications v WHERE v.user_id = u.id AND v.status = 'active' AND v.period_end > (strftime('%s','now') * 1000)))) AS author_verified,
+            ${BADGE_SQL('u')} AS author_badge,
             (SELECT count(*) FROM avatars a WHERE a.user_id = r.user_id) AS has_avatar,
             (SELECT '/api/avatar/' || r.user_id || '?v=' || a.updated_at FROM avatars a WHERE a.user_id = r.user_id) AS avatar_url,
             (SELECT '/api/reply-audio/' || r.id || '?v=' || ra.created_at FROM reply_audio ra WHERE ra.reply_id = r.id) AS audio_url,
@@ -1434,6 +1447,7 @@ async function getReplies(request, env, postId) {
         name: r.author_name,
         username: r.author_username || null,
         verified: !!r.author_verified,
+        badge: r.author_badge || null,
         avatar: r.avatar_url || null,
       },
     })),
@@ -1630,6 +1644,9 @@ async function deleteAccount(request, env) {
   const user = await requireUser(request, env);
   if (user.is_owner) {
     throw new HttpError(403, 'owner_protected', 'لا يمكن حذف حساب صاحب الموقع من التطبيق.');
+  }
+  if (user.badge === 'official') {
+    throw new HttpError(403, 'official_protected', 'هذا حساب رسمي، لا يمكن حذفه.');
   }
   const body = await readJson(request);
   const code = validCode(body.code);
@@ -2171,6 +2188,7 @@ async function getUserCard(request, env, targetId) {
   const row = await env.DB.prepare(
     `SELECT u.id, u.display_name, u.handle, u.username, u.bio, u.created_at, u.is_owner,
             ((u.is_owner = 1 OR u.verified = 1 OR EXISTS(SELECT 1 FROM verifications v WHERE v.user_id = u.id AND v.status = 'active' AND v.period_end > (strftime('%s','now') * 1000)))) AS verified,
+            ${BADGE_SQL('u')} AS badge,
             (SELECT count(*) FROM posts p WHERE p.user_id = u.id AND p.deleted_at IS NULL AND p.hidden = 0) AS posts,
             (SELECT '/api/avatar/' || u.id || '?v=' || a.updated_at FROM avatars a WHERE a.user_id = u.id) AS avatar_url,
             (SELECT '/api/cover/' || u.id || '?v=' || c.updated_at FROM covers c WHERE c.user_id = u.id) AS cover_url
@@ -2188,6 +2206,7 @@ async function getUserCard(request, env, targetId) {
       handle: row.handle,
       bio: row.bio || '',
       verified: !!row.verified,
+      badge: row.badge || null,
       owner: !!row.is_owner,
       avatar_url: row.avatar_url || null,
       cover_url: row.cover_url || null,
@@ -2205,6 +2224,7 @@ async function getUserFollows(request, env, targetId, url) {
   const sql = type === 'followers'
     ? `SELECT u.id, u.display_name, u.username, u.handle,
               ((u.is_owner = 1 OR u.verified = 1 OR EXISTS(SELECT 1 FROM verifications v WHERE v.user_id = u.id AND v.status = 'active' AND v.period_end > (strftime('%s','now') * 1000)))) AS verified,
+              ${BADGE_SQL('u')} AS badge,
               (SELECT '/api/avatar/' || u.id || '?v=' || a.updated_at FROM avatars a WHERE a.user_id = u.id) AS avatar_url,
               (SELECT COUNT(*) FROM follows f2 WHERE f2.follower_id = ?1 AND f2.followee_id = u.id) AS is_following
        FROM follows f JOIN users u ON u.id = f.follower_id
@@ -2212,6 +2232,7 @@ async function getUserFollows(request, env, targetId, url) {
        ORDER BY f.created_at DESC LIMIT 200`
     : `SELECT u.id, u.display_name, u.username, u.handle,
               ((u.is_owner = 1 OR u.verified = 1 OR EXISTS(SELECT 1 FROM verifications v WHERE v.user_id = u.id AND v.status = 'active' AND v.period_end > (strftime('%s','now') * 1000)))) AS verified,
+              ${BADGE_SQL('u')} AS badge,
               (SELECT '/api/avatar/' || u.id || '?v=' || a.updated_at FROM avatars a WHERE a.user_id = u.id) AS avatar_url,
               (SELECT COUNT(*) FROM follows f2 WHERE f2.follower_id = ?1 AND f2.followee_id = u.id) AS is_following
        FROM follows f JOIN users u ON u.id = f.followee_id
@@ -2226,6 +2247,7 @@ async function getUserFollows(request, env, targetId, url) {
       username: r.username,
       handle: r.handle,
       verified: !!r.verified,
+      badge: r.badge || null,
       avatar_url: r.avatar_url || null,
       is_following: !!r.is_following,
     })),
@@ -3264,10 +3286,13 @@ async function adminSetUser(request, env, userId) {
   }
   if (!fields.length) throw new HttpError(400, 'nothing_to_update', 'لا يوجد ما يمكن تعديله.');
 
-  const exists = await env.DB.prepare('SELECT id FROM users WHERE id = ? AND deleted_at IS NULL')
+  const exists = await env.DB.prepare('SELECT id, badge FROM users WHERE id = ? AND deleted_at IS NULL')
     .bind(userId)
     .first();
   if (!exists) throw new HttpError(404, 'not_found', 'المستخدم غير موجود.');
+  if (exists.badge === 'official' && (body.status !== undefined || body.role !== undefined)) {
+    throw new HttpError(400, 'official_protected', 'هذا حساب رسمي، لا يمكن إيقافه أو تغيير دوره.');
+  }
 
   await env.DB.prepare(`UPDATE users SET ${fields.join(', ')} WHERE id = ?`)
     .bind(...values, userId)
@@ -3468,6 +3493,7 @@ async function listDmThreads(request, env) {
     `SELECT t.id, t.last_message_at,
             CASE WHEN t.user_a = ?1 THEN t.user_b ELSE t.user_a END AS other_id,
             u.display_name AS other_name, u.handle AS other_handle, ((u.is_owner = 1 OR u.verified = 1 OR EXISTS(SELECT 1 FROM verifications v WHERE v.user_id = u.id AND v.status = 'active' AND v.period_end > (strftime('%s','now') * 1000)))) AS other_verified,
+            ${BADGE_SQL('u')} AS other_badge,
             (SELECT count(*) FROM avatars a WHERE a.user_id = u.id) AS other_avatar,
             (SELECT '/api/avatar/' || u.id || '?v=' || a.updated_at FROM avatars a WHERE a.user_id = u.id) AS other_avatar_url,
             (SELECT m.body FROM dm_messages m WHERE m.thread_id = t.id AND m.deleted_at IS NULL
@@ -3501,6 +3527,7 @@ async function listDmThreads(request, env) {
         name: row.other_name,
         handle: row.other_handle,
         verified: !!row.other_verified,
+        badge: row.other_badge || null,
         avatar: row.other_avatar_url || null,
       },
     })),
@@ -4004,6 +4031,7 @@ async function listStories(request, env) {
   const ts = now();
   const { results } = await env.DB.prepare(
     `SELECT s.*, u.display_name AS author_name, u.handle AS author_handle, ((u.is_owner = 1 OR u.verified = 1 OR EXISTS(SELECT 1 FROM verifications v WHERE v.user_id = u.id AND v.status = 'active' AND v.period_end > (strftime('%s','now') * 1000)))) AS author_verified,
+            ${BADGE_SQL('u')} AS author_badge,
             (SELECT count(*) FROM avatars a WHERE a.user_id = s.user_id) AS has_avatar,
             (SELECT '/api/avatar/' || s.user_id || '?v=' || a.updated_at FROM avatars a WHERE a.user_id = s.user_id) AS avatar_url,
             (SELECT p.text FROM posts p WHERE p.id = s.post_id AND p.deleted_at IS NULL) AS shared_text,
@@ -4034,6 +4062,7 @@ async function listStories(request, env) {
           name: row.author_name,
           handle: row.author_handle,
           verified: !!row.author_verified,
+          badge: row.author_badge || null,
           avatar: row.avatar_url || null,
         },
         mine: row.user_id === user.id,

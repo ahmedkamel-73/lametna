@@ -36,12 +36,30 @@ const ICONS = {
   photo: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zm1 2v9l4-4 3 3 3-4 4 5V7z"/><circle cx="8.5" cy="9.5" r="1.5"/></svg>',
   chart: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h16v2H4zM6 10h3v8H6zm5-5h3v13h-3zm5 8h3v5h-3z"/></svg>',
   pin: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2l8 8-3 1-4 4-1 5-2-2-5 5-1-1 5-5-2-2 5-1 4-4z"/></svg>',
+  official: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 2.4 2.1 3.1-.3 1 3 2.8 1.5-1 3 1 3-2.8 1.5-1 3-3.1-.3L12 22l-2.4-2.1-3.1.3-1-3L2.7 13l1-3-1-3L5.5 5.5l1-3 3.1.3z"/><path d="m12 7 1.4 3 3.3.4-2.4 2.3.6 3.3-2.9-1.6-2.9 1.6.6-3.3-2.4-2.3 3.3-.4z" fill="#fff"/></svg>',
+  admin: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 4 5v7c0 5 3.4 8.6 8 10 4.6-1.4 8-5 8-10V5z"/><path d="m10.7 15.2-3-3 1.4-1.4 1.6 1.6 3.9-3.9 1.4 1.4z" fill="#fff"/></svg>',
+  founder: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8l4 3 5-6 5 6 4-3-2 11H5z"/><path d="M6 20h12v2H6z" fill="#fff"/></svg>',
   share: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 16a3 3 0 0 0-2.2 1l-6.4-3.7a3.4 3.4 0 0 0 0-2.6L15.8 7A3 3 0 1 0 15 5.2L8.6 8.9a3 3 0 1 0 0 6.2L15 18.8A3 3 0 1 0 18 16z"/></svg>',
 };
 
 function iconEl(name, extraClass = '') {
   const span = el('span', { class: `ic ${extraClass}`.trim() });
   span.innerHTML = ICONS[name] || '';
+  return span;
+}
+
+// شارات التوثيق: النوع في القيمة و اللون في متغير CSS واحد لكل نوع.
+const BADGE_TITLES = { verified: 'موثّق', official: 'حساب رسمي', admin: 'إدارة', founder: 'مؤسس' };
+
+function badgeEl(user, extraClass = '') {
+  const kind = user && (user.badge || (user.verified ? 'verified' : ''));
+  if (!kind || !BADGE_TITLES[kind]) return null;
+  const span = el('span', {
+    class: `ub ub-${kind} ${extraClass}`.trim(),
+    title: BADGE_TITLES[kind],
+    'aria-label': BADGE_TITLES[kind],
+  });
+  span.innerHTML = ICONS[kind] || ICONS.verified;
   return span;
 }
 
@@ -1019,7 +1037,7 @@ async function showFollowList(userId, type) {
       const row = el(
         'div',
         { class: 'uc-row' },
-        el('span', { text: person.name }),
+        el('span', { class: 'uc-name' }, el('span', { text: person.name }), badgeEl(person, 'verified')),
         el('button', { class: 'btn ghost small', type: 'button', text: 'عرض', onclick: () => openUserCard(person.id) })
       );
       list.append(row);
@@ -1100,7 +1118,7 @@ function renderNotification(item) {
         'div',
         { class: 'notif-line' },
         authorLink(item.actor, el('span', { class: 'post-author', text: item.actor.name })),
-        item.actor.verified ? iconEl('verified') : null,
+        badgeEl(item.actor),
         el('span', { class: 'notif-kind', text: NOTIF_TEXT[item.kind] || '' })
       ),
       item.preview ? el('div', { class: 'notif-preview', text: item.preview }) : null,
@@ -1151,7 +1169,7 @@ function renderPersonRow(person) {
         'div',
         { class: 'notif-line' },
         el('span', { class: 'post-author', text: person.name }),
-        person.verified ? iconEl('verified') : null
+        badgeEl(person)
       ),
       person.username ? el('div', { class: 'post-time', text: `@${person.username}` }) : null
     )
@@ -1364,7 +1382,7 @@ function renderPost(post, { compact = false, chain = null } = {}) {
         'div',
         { class: 'post-author-line' },
         authorLink(post.author, el('span', { class: 'post-author', text: post.author.name })),
-        post.author.verified ? iconEl('verified', 'verified') : null
+        badgeEl(post.author, 'verified')
       ),
       el(
         'div',
@@ -1909,7 +1927,7 @@ function renderReply(reply) {
         'div',
         { class: 'reply-name' },
         el('span', { text: reply.author.name }),
-        reply.author.verified ? iconEl('verified', 'verified') : null,
+        badgeEl(reply.author, 'verified'),
         el('span', { class: 'post-time', text: ` · ${timeAgo(reply.created_at)}` })
       ),
       reply.text ? el('div', { class: 'reply-text', text: reply.text }) : null,
@@ -2997,6 +3015,8 @@ async function loadUserPage(userId) {
     const data = await api(`/api/users/${userId}`);
     const { user } = data;
     $('#uf-name').textContent = user.name || '';
+    const nameBadge = badgeEl(user, 'verified');
+    if (nameBadge) $('#uf-name').append(nameBadge);
     $('#uf-handle').textContent = user.username ? `@${user.username}` : '';
     $('#uf-bio').textContent = user.bio || 'لا توجد نبذة.';
     const avatarBox = $('#uf-avatar');
@@ -4878,7 +4898,7 @@ async function loadDm() {
     const main = el('div', { class: 'dm-row-main' });
     const nameRow = el('div', { class: 'dm-row-name' });
     nameRow.append(el('span', { text: thread.other.name }));
-    if (thread.other.verified) nameRow.append(iconEl('verified', 'tiny'));
+    const threadBadge = badgeEl(thread.other, 'tiny'); if (threadBadge) nameRow.append(threadBadge);
     const preview = thread.last_body || (thread.last_has_audio ? '🎙️ رسالة صوتية' : '—');
     main.append(nameRow, el('span', { class: 'dm-row-preview', text: preview }));
     row.append(main);
@@ -4898,7 +4918,7 @@ async function openDm(thread) {
   $('#dm-conversation').hidden = false;
   const title = $('#dm-title');
   title.replaceChildren(el('span', { text: thread.other.name }));
-  if (thread.other.verified) title.append(iconEl('verified', 'tiny'));
+  const titleBadge = badgeEl(thread.other, 'tiny'); if (titleBadge) title.append(titleBadge);
   $('#dm-messages').replaceChildren(el('p', { class: 'hint', text: 'جارٍ التحميل…' }));
   await loadDmMessages();
   renderDmVoiceDraft();
