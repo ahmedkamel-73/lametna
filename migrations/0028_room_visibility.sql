@@ -1,0 +1,1 @@
+ALTER TABLE rooms ADD COLUMN visibility TEXT NOT NULL DEFAULT 'private';

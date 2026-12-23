@@ -13,7 +13,7 @@
   <link rel="apple-touch-icon" href="/icons/icon-192.png">
   <style>html{background:#fef7ec}html[data-theme="dark"]{background:#141210}</style>
   <script src="/theme.js?v=3.28"></script>
-  <link rel="stylesheet" href="/styles.css?v=3.62">
+  <link rel="stylesheet" href="/styles.css?v=3.64">
 </head>
 <body>
   <div id="push-ask" class="push-ask" hidden>
@@ -120,6 +120,7 @@
           </div>
         </div>
         <div class="stories" id="stories-bar" aria-label="القصة"></div>
+        <div id="live-rooms" class="live-rooms" hidden aria-label="غرف مباشرة"></div>
         <div class="composer card">
           <div class="composer-head">
             <span id="composer-avatar" class="avatar small"></span>
@@ -167,17 +168,23 @@
         <div class="card">
           <h2 class="card-title">الغرف الصوتية</h2>
           <p class="hint">أنشئ غرفة، وأرسل رمزها إلى من تريد، ثم تحدثوا.</p>
-          <form id="create-room-form" class="row">
+          <form id="create-room-form" class="row room-create-row">
             <input id="room-title" type="text" maxlength="60" placeholder="اسم الغرفة (اختياري)" dir="auto">
+            <div class="room-visibility" role="radiogroup" aria-label="نوع الغرفة">
+              <label class="vis-opt"><input type="radio" name="room-visibility" value="private" checked> خاصة</label>
+              <label class="vis-opt"><input type="radio" name="room-visibility" value="public"> عامة</label>
+            </div>
             <button class="btn primary" type="submit">+ إنشاء غرفة</button>
           </form>
+          <p class="hint">الخاصة: يدخلها من معه الرمز فقط. العامة: تظهر لكل المستخدمين في قائمة الغرف العامة.</p>
           <form id="join-room-form" class="row">
             <input id="join-code" type="text" maxlength="12" placeholder="رمز الغرفة" dir="ltr" autocapitalize="characters">
             <button class="btn" type="submit">انضمام</button>
           </form>
         </div>
         <div class="card">
-          <h2 class="card-title">الغرف الحديثة</h2>
+          <h2 class="card-title">غرفي</h2>
+          <p class="hint">الغرف اللي أنشأتها أو دخلتها و لسه شغالة. مفيش قايمة عامة — الدخول بالرمز بس.</p>
           <div id="rooms-list" class="rooms-list"></div>
         </div>
       </section>
@@ -473,6 +480,7 @@
   <div id="room" class="room-screen" hidden>
     <header class="room-head">
       <button id="room-leave" class="btn ghost small" type="button">مغادرة</button>
+      <button id="room-end" class="btn danger small" type="button" hidden>إنهاء الغرفة</button>
       <button id="room-min" class="btn ghost small room-min-btn" type="button" aria-label="تصغير الغرفة إلى شريط" title="تصغير الغرفة">
         <svg viewBox="0 0 24 24" aria-hidden="true" width="18" height="18"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
       </button>
@@ -678,6 +686,6 @@
       <button id="user-card-close" class="btn ghost" type="button">إغلاق</button>
     </div>
   </div>
-  <script type="module" src="/app.js?v=4.4"></script>
+  <script type="module" src="/app.js?v=4.8"></script>
 </body>
 </html>

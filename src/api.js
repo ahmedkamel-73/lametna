@@ -2324,6 +2324,7 @@ async function createRoom(request, env) {
   await rate(user, env, `room-create:${user.id}`, 10, 60 * 60 * 1000, 'غرف كثيرة في وقت قصير.');
   const body = await readJson(request);
   const title = cleanText(body.title || 'غرفة بدون اسم', 60);
+  const visibility = body.visibility === ROOM_VISIBILITY.PUBLIC ? ROOM_VISIBILITY.PUBLIC : ROOM_VISIBILITY.PRIVATE;
   let code = body.code ? validRoomCode(body.code) : randomRoomCode();
 
   if (body.code) {
@@ -2339,9 +2340,9 @@ async function createRoom(request, env) {
 
   const ts = now();
   await env.DB.prepare(
-    'INSERT INTO rooms (code, title, host_id, created_at, last_active_at) VALUES (?, ?, ?, ?, ?)'
+    'INSERT INTO rooms (code, title, host_id, created_at, last_active_at, visibility) VALUES (?, ?, ?, ?, ?, ?)'
   )
-    .bind(code, title, user.id, ts, ts)
+    .bind(code, title, user.id, ts, ts, visibility)
     .run();
   try {
     const { results } = await env.DB.prepare('SELECT follower_id FROM follows WHERE followee_id = ?1').bind(user.id).all();
@@ -2354,15 +2355,79 @@ async function createRoom(request, env) {
   return json({ room: { code, title, host_id: user.id, host_name: user.display_name, created_at: ts } }, 201);
 }
 
+/**
+ * غرفي فقط: الغرف اللي أنشأتها أو دخلتها و لسه شغالة.
+ * مفيش قايمة عامة — الكود هو المفتاح الوحيد للدخول.
+ */
 async function listRooms(request, env) {
-  await requireUser(request, env);
+  const user = await requireUser(request, env);
   const { results } = await env.DB.prepare(
-    `SELECT r.code, r.title, r.host_id, r.created_at, r.last_active_at, u.display_name AS host_name
+    `SELECT r.code, r.title, r.host_id, r.created_at, r.last_active_at, u.display_name AS host_name,
+            CASE WHEN r.host_id = ?1 THEN 1 ELSE 0 END AS mine
      FROM rooms r JOIN users u ON u.id = r.host_id
      WHERE r.closed_at IS NULL
+       AND (r.host_id = ?1 OR EXISTS (SELECT 1 FROM room_visits v WHERE v.code = r.code AND v.user_id = ?1))
      ORDER BY r.last_active_at DESC LIMIT 20`
-  ).all();
+  )
+    .bind(user.id)
+    .all();
   return json({ rooms: results || [] });
+}
+
+const ROOM_ENDED = 'انتهت هذه الغرفة.';
+
+/**
+ * الغرف العامة الشغالة لمتابعي المضيف أو متابعي أي عضو دخل الغرفة (زي الستوري).
+ * غرفة خاصة ما تظهرش هنا أبدًا، و غير المتابع ما يشوفش حاجة.
+ */
+async function listPublicRooms(request, env) {
+  const user = await requireUser(request, env);
+  const { results } = await env.DB.prepare(
+    `SELECT r.code, r.title, r.host_id, r.created_at, r.last_active_at, u.display_name AS host_name,
+            (SELECT count(DISTINCT v.user_id) FROM room_visits v
+              WHERE v.code = r.code AND v.last_seen_at > ?2) AS members
+     FROM rooms r JOIN users u ON u.id = r.host_id
+     WHERE r.closed_at IS NULL AND r.visibility = 'public'
+       AND (
+         EXISTS (SELECT 1 FROM follows f WHERE f.follower_id = ?1 AND f.followee_id = r.host_id)
+         OR EXISTS (
+           SELECT 1 FROM room_visits v JOIN follows f ON f.followee_id = v.user_id
+           WHERE v.code = r.code AND f.follower_id = ?1 AND v.last_seen_at > ?2
+         )
+       )
+     ORDER BY r.last_active_at DESC LIMIT 20`
+  )
+    .bind(user.id, now() - 20 * 60 * 1000)
+    .all();
+  return json({ rooms: results || [] });
+}
+
+/**
+ * الغرف نوعان: private (الافتراضي، دخول بالكود فقط) و public (مؤجل).
+ * كل المسارات الحالية بتتعامل مع private بس؛ مفيش أي endpoint بيرجّع قايمة عامة.
+ * لما نفعّل العام، الفلترة هتكون هنا و في listRooms بس.
+ */
+const ROOM_VISIBILITY = { PRIVATE: 'private', PUBLIC: 'public' };
+
+/** المضيف (أو الإدارة) ينهي الغرفة نهائيًا. */
+async function closeRoom(request, env, code) {
+  const user = await requireUser(request, env);
+  const room = await env.DB.prepare('SELECT code, host_id, closed_at FROM rooms WHERE code = ?').bind(code).first();
+  if (!room) throw new HttpError(404, 'not_found', 'الغرفة غير موجودة.');
+  const admin = await env.DB.prepare('SELECT role FROM users WHERE id = ?').bind(user.id).first();
+  if (room.host_id !== user.id && admin?.role !== 'admin') {
+    throw new HttpError(403, 'host_only', 'المضيف وحده يستطيع إنهاء الغرفة.');
+  }
+  if (!room.closed_at) {
+    await env.DB.prepare('UPDATE rooms SET closed_at = ? WHERE code = ?').bind(now(), room.code).run();
+  }
+  try {
+    const stub = env.ROOMS.get(env.ROOMS.idFromName(room.code));
+    await stub.fetch(new Request('https://room.internal/end', { method: 'POST' }));
+  } catch {
+    /* الغرفة ممكن تكون فاضية بالفعل */
+  }
+  return json({ ok: true, ended: true });
 }
 
 /* ------------------------------------------------------------------ */
@@ -2679,7 +2744,7 @@ async function deleteRecording(request, env, id) {
 }
 
 async function getRoom(request, env, code) {
-  await requireUser(request, env);
+  const user = await requireUser(request, env);
   const room = await env.DB.prepare(
     `SELECT r.code, r.title, r.host_id, r.created_at, r.last_active_at, r.closed_at,
             u.display_name AS host_name
@@ -2688,6 +2753,14 @@ async function getRoom(request, env, code) {
     .bind(code)
     .first();
   if (!room) throw new HttpError(404, 'not_found', 'الغرفة غير موجودة.');
+  if (room.closed_at) throw new HttpError(410, 'room_ended', ROOM_ENDED);
+  await env.DB.prepare(
+    `INSERT INTO room_visits (code, user_id, joined_at, last_seen_at) VALUES (?1, ?2, ?3, ?3)
+     ON CONFLICT(code, user_id) DO UPDATE SET last_seen_at = ?3`
+  )
+    .bind(room.code, user.id, now())
+    .run()
+    .catch(() => {});
   return json({ room });
 }
 
@@ -4243,6 +4316,11 @@ export async function handleApi(request, env, ctx, url) {
     // الغرف
     if (path === '/api/rooms' && method === 'GET') return await listRooms(request, env);
     if (path === '/api/rooms' && method === 'POST') return await createRoom(request, env);
+    if ((path === '/api/rooms/public' || path === '/api/rooms/feed') && method === 'GET') {
+      return await listPublicRooms(request, env);
+    }
+    const roomCloseMatch = /^\/api\/rooms\/([A-Za-z0-9-]{4,12})\/close$/.exec(path);
+    if (roomCloseMatch && method === 'POST') return await closeRoom(request, env, roomCloseMatch[1].toUpperCase());
     const roomMatch = /^\/api\/rooms\/([A-Za-z0-9-]{4,12})$/.exec(path);
     if (roomMatch && method === 'GET') return await getRoom(request, env, roomMatch[1].toUpperCase());
 

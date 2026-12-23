@@ -65,7 +65,14 @@ async function handleRoomSocket(request, env, ctx, url) {
 
   const room = await env.DB.prepare('SELECT code, title, closed_at, host_id FROM rooms WHERE code = ?').bind(code).first();
   if (!room) return fail(404, 'not_found', 'الغرفة غير موجودة.');
-  if (room.closed_at) return fail(410, 'room_closed', 'الغرفة مغلقة.');
+  if (room.closed_at) return fail(410, 'room_ended', 'انتهت هذه الغرفة.');
+  await env.DB.prepare(
+    `INSERT INTO room_visits (code, user_id, joined_at, last_seen_at) VALUES (?1, ?2, ?3, ?3)
+     ON CONFLICT(code, user_id) DO UPDATE SET last_seen_at = ?3`
+  )
+    .bind(room.code, user.id, Date.now())
+    .run()
+    .catch(() => {});
 
   ctx.waitUntil(
     env.DB.prepare('UPDATE rooms SET last_active_at = ? WHERE code = ?').bind(Date.now(), code).run().catch(() => {})

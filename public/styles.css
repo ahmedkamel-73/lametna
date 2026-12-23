@@ -1310,3 +1310,36 @@ body:not(.view-timeline) #app { padding-bottom: calc(64px + env(safe-area-inset-
   .bottom-nav .tab-ic svg { width: 20px; height: 20px; }
   .tab-home-word { font-size: .72rem; }
 }
+
+/* نوع الغرفة عند الإنشاء */
+.room-visibility { display: inline-flex; gap: .4rem; align-items: center; }
+.vis-opt {
+  display: inline-flex;
+  align-items: center;
+  gap: .3rem;
+  font-size: .85rem;
+  padding: .35rem .6rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  cursor: pointer;
+  min-height: 38px;
+}
+.vis-opt input { accent-color: var(--brand); }
+.room-create-row { flex-wrap: wrap; }
+
+/* شريط الغرف المباشرة في التايملاين */
+.live-rooms { display: flex; gap: .5rem; overflow-x: auto; padding: .1rem 0 .35rem; }
+.live-room-card {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  flex: 0 0 auto;
+  min-width: 15rem;
+  padding: .5rem .6rem;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--card);
+}
+.live-dot { width: 9px; height: 9px; border-radius: 50%; background: #d64545; animation: recPulse 1.2s ease-in-out infinite; flex: 0 0 auto; }
+.live-room-main { flex: 1 1 auto; min-width: 0; }
+.live-room-title { font-weight: 600; font-size: .9rem; }

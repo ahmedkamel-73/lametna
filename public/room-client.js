@@ -139,7 +139,7 @@ export class RoomClient extends EventTarget {
     });
     ws.addEventListener('close', (event) => {
       this.stopPing();
-      if (this.intentional || event.code === 4001 || event.code === 4003) {
+      if (this.intentional || event.code === 4001 || event.code === 4003 || event.code === 4004 || this.ended) {
         this.closed = true;
         this.teardown();
         this.emit('closed', { code: event.code, reason: event.reason });
@@ -351,6 +351,10 @@ export class RoomClient extends EventTarget {
         break;
       case 'notice':
         this.emit('notice', { text: msg.text });
+        break;
+      case 'room-ended':
+        this.ended = true;
+        this.emit('room-ended', { reason: msg.reason || 'انتهت هذه الغرفة.' });
         break;
       case 'kicked':
         this.emit('kicked', { reason: msg.reason });

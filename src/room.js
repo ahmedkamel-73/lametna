@@ -8,6 +8,7 @@ const MAX_MEMBERS = 10;
 const MAX_SPEAKERS = 6;
 const MAX_SPEAKERS_CEILING = 10;
 const HISTORY = 100;
+const EMPTY_ROOM_TTL_MS = 12 * 60 * 1000; // 12 دقيقة: مهلة كافية لانقطاع شبكة قصير، و قصيرة عشان الغرف الميتة ما تتراكمش
 const ROLE_HOST = 'host';
 const ROLE_COHOST = 'cohost';
 const ROLE_LISTENER = 'listener';
@@ -66,8 +67,14 @@ export class RoomDO {
   /* ---------------- اتصال ---------------- */
 
   async fetch(request) {
+    const path = new URL(request.url).pathname;
+    // إنهاء الغرفة: المضيف قرر يقفلها، أو انتهت مهلتها
+    if (path === '/end') {
+      await this.endRoom('المضيف أنهى الغرفة');
+      return new Response(JSON.stringify({ ok: true }), { headers: { 'content-type': 'application/json' } });
+    }
     // إحصائية الحضور للإدارة (مش WebSocket)
-    if (new URL(request.url).pathname === '/stats') {
+    if (path === '/stats') {
       const members = this.members();
       return new Response(
         JSON.stringify({
@@ -94,6 +101,19 @@ export class RoomDO {
 
     if (title) {
       this.sql.exec('INSERT OR IGNORE INTO room_meta (key, value) VALUES (?, ?)', 'title', title);
+    }
+    if (code) {
+      this.sql.exec(
+        "INSERT INTO room_meta (key, value) VALUES ('code', ?) ON CONFLICT(key) DO UPDATE SET value = ?",
+        code,
+        code
+      );
+    }
+    // فيه حد دخل: نلغي مهلة الإنهاء
+    try {
+      await this.ctx.storage.deleteAlarm();
+    } catch {
+      /* ignore */
     }
 
     const pair = new WebSocketPair();
@@ -459,6 +479,50 @@ export class RoomDO {
     }
   }
 
+  /** إنهاء الغرفة: نبلّغ الكل، نقفل الاتصالات، و نسجّل الإغلاق في قاعدة البيانات. */
+  async endRoom(reason = 'انتهت هذه الغرفة') {
+    const code = this.roomCode();
+    this.broadcast({ t: 'room-ended', reason });
+    for (const ws of this.ctx.getWebSockets()) {
+      try {
+        ws.close(4004, 'room_ended');
+      } catch {
+        /* ignore */
+      }
+    }
+    if (code && this.env?.DB) {
+      await this.env.DB.prepare('UPDATE rooms SET closed_at = COALESCE(closed_at, ?) WHERE code = ?')
+        .bind(Date.now(), code)
+        .run()
+        .catch(() => {});
+    }
+    try {
+      await this.ctx.storage.deleteAll();
+    } catch {
+      /* ignore */
+    }
+  }
+
+  roomCode() {
+    const rows = this.sql.exec("SELECT value FROM room_meta WHERE key = 'code'").toArray();
+    return rows.length ? String(rows[0].value) : '';
+  }
+
+  /** غرفة فاضية: لو ما رجعش حد خلال المهلة، تنتهي. */
+  async scheduleEmptyTimeout() {
+    if (this.members().length > 0) return;
+    try {
+      await this.ctx.storage.setAlarm(Date.now() + EMPTY_ROOM_TTL_MS);
+    } catch {
+      /* ignore */
+    }
+  }
+
+  async alarm() {
+    if (this.members().length > 0) return;
+    await this.endRoom('انتهت الغرفة لعدم وجود أحد فيها');
+  }
+
   async webSocketClose(ws) {
     const peer = ws.deserializeAttachment();
     if (!peer) return;
@@ -478,6 +542,8 @@ export class RoomDO {
       this.transferHost(peer.peerId);
     }
     this.broadcastPresence();
+    // مفيش حد جوه؟ تبدأ مهلة الإنهاء
+    this.scheduleEmptyTimeout();
   }
 
   async webSocketError(ws) {

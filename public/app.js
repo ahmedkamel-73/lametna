@@ -262,7 +262,7 @@ function switchView(view) {
   for (const tab of $$('.tab')) tab.classList.toggle('active', tab.dataset.view === view);
   for (const section of $$('.view')) section.hidden = section.id !== `view-${view}`;
   document.body.classList.toggle('view-timeline', view === 'timeline');
-  if (view === 'timeline') { loadWall(true); loadStories(); }
+  if (view === 'timeline') { loadWall(true); loadStories(); loadLiveRooms(); }
   if (view === 'rooms') loadRooms();
   if (view === 'messages') loadDm();
   if (view === 'profile') loadProfile();
@@ -2620,14 +2620,46 @@ $('#thread-back').addEventListener('click', () => switchView('timeline'));
 
 /* ---------------- الغرف ---------------- */
 
+/**
+ * الغرف العامة تظهر في التايملاين لمتابعي المضيف أو أي عضو جوه الغرفة.
+ * مفيش قايمة مفتوحة، و الغرف الخاصة ما تظهرش لأي حد.
+ */
+async function loadLiveRooms() {
+  const bar = $('#live-rooms');
+  if (!bar) return;
+  try {
+    const data = await api('/api/rooms/feed');
+    const rooms = data.rooms || [];
+    bar.hidden = rooms.length === 0;
+    bar.replaceChildren();
+    for (const room of rooms) {
+      const card = el('div', { class: 'live-room-card' });
+      card.append(
+        el('span', { class: 'live-dot', 'aria-hidden': 'true' }),
+        el(
+          'div',
+          { class: 'live-room-main' },
+          el('div', { class: 'live-room-title', text: room.title || 'غرفة' }),
+          el('div', { class: 'hint', text: `${room.host_name} · ${room.members || 1} داخل` })
+        ),
+        el('button', { class: 'btn primary small', type: 'button', text: 'دخول', onclick: () => openRoom(room.code) })
+      );
+      bar.append(card);
+    }
+  } catch {
+    bar.hidden = true;
+  }
+}
+
 async function loadRooms() {
+  loadLiveRooms();
   try {
     const data = await api('/api/rooms');
     state.rooms = data.rooms;
     const list = $('#rooms-list');
     list.replaceChildren();
     if (!data.rooms.length) {
-      list.append(el('p', { class: 'hint', text: 'لا توجد غرف حديثة' }));
+      list.append(el('p', { class: 'hint', text: 'لا توجد غرف لك الآن. أنشئ غرفة أو ادخل برمز.' }));
       return;
     }
     for (const room of data.rooms) {
@@ -2639,7 +2671,7 @@ async function loadRooms() {
             'div',
             {},
             el('div', { text: room.title }),
-            el('div', { class: 'hint', text: `${room.host_name} · ${timeAgo(room.last_active_at)}` })
+            el('div', { class: 'hint', text: `${room.mine ? 'أنشأتها' : 'دخلتها'} · ${timeAgo(room.last_active_at)}` })
           ),
           el(
             'div',
@@ -2660,7 +2692,11 @@ $('#create-room-form').addEventListener('submit', async (event) => {
   event.preventDefault();
   const title = $('#room-title').value.trim();
   try {
-    const data = await api('/api/rooms', { method: 'POST', body: { title: title || 'غرفة بدون اسم' } });
+    const visibility = document.querySelector('input[name="room-visibility"]:checked')?.value || 'private';
+    const data = await api('/api/rooms', {
+      method: 'POST',
+      body: { title: title || 'غرفة بدون اسم', visibility },
+    });
     $('#room-title').value = '';
     toast(`رمز الغرفة: ${data.room.code}`);
     openRoom(data.room.code);
@@ -3940,6 +3976,8 @@ function openRoom(code) {
     }
     const recButton = $('#rec-toggle');
     recButton.hidden = !client.isHost();
+    const endButton = $('#room-end');
+    if (endButton) endButton.hidden = !client.isHost();
     recButton.setAttribute('aria-pressed', 'false');
     recButton.querySelector('.ctrl-label').textContent = 'تسجيل';
     recButton.classList.remove('on');
@@ -4018,6 +4056,10 @@ function openRoom(code) {
     updateMicButton();
   });
   client.addEventListener('notice', (event) => showRoomNotice(event.detail.text));
+  client.addEventListener('room-ended', (event) => {
+    showRoomNotice(event.detail.reason || 'انتهت هذه الغرفة.');
+    setTimeout(() => leaveRoom(true), 1500);
+  });
   client.addEventListener('kicked', (event) => {
     showRoomNotice(event.detail.reason || 'تم طردك من الغرفة.');
     setTimeout(() => leaveRoom(true), 1500);
@@ -4031,7 +4073,7 @@ function openRoom(code) {
     updateMicButton();
   });
   client.addEventListener('closed', (event) => {
-    if (event.detail.code === 4001) return;
+    if (event.detail.code === 4001 || event.detail.code === 4004) return;
     if (event.detail.code === 4003) {
       $('#room-status').textContent = 'غير متصل';
       showRoomNotice(client.lastError?.message || 'الغرفة ممتلئة. الحد 6 أشخاص.');
@@ -4042,6 +4084,7 @@ function openRoom(code) {
     showRoomNotice('انقطع الاتصال بالغرفة. جارٍ إعادة المحاولة…');
   });
   client.addEventListener('reconnecting', (event) => {
+    if (client.ended) return;
     $('#room-status').textContent = 'جارٍ إعادة الاتصال…';
     showRoomNotice(`انقطع الاتصال بالغرفة. جارٍ إعادة المحاولة (${event.detail.attempt})…`);
   });
@@ -4406,6 +4449,18 @@ $('#room-code').addEventListener('click', async () => {
 });
 
 $('#room-leave').addEventListener('click', () => leaveRoom(false));
+$('#room-end')?.addEventListener('click', async () => {
+  if (!state.room) return;
+  if (!confirm('إنهاء الغرفة؟ لن يستطيع أحد الدخول بعدها.')) return;
+  const code = state.room.code || ($('#room-code')?.textContent || '').toUpperCase();
+  try {
+    await api(`/api/rooms/${encodeURIComponent(code)}/close`, { method: 'POST' });
+    showRoomNotice('انتهت هذه الغرفة.');
+    setTimeout(() => leaveRoom(true), 1200);
+  } catch (error) {
+    toast(error.message, true);
+  }
+});
 $('#room-min').addEventListener('click', () => minimizeRoom('timeline'));
 $('#room-mini-open').addEventListener('click', restoreRoom);
 $('#room-mini-mic').addEventListener('click', () => state.room?.toggleMic());
