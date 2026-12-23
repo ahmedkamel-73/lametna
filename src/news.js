@@ -169,14 +169,17 @@ export async function getNewsSettings(env) {
   return { enabled: !row || !!row.enabled, politics_enabled: !row || !!row.politics_enabled };
 }
 
-export async function newsFor(env, category) {
+export async function newsFor(env, category, background = null) {
   const cat = NEWS_CATEGORIES.find((c) => c.id === category) || NEWS_CATEGORIES[0];
   const settings = await getNewsSettings(env);
   if (!settings.enabled) return { category: cat.id, items: [], disabled: true };
   if (cat.politics && !settings.politics_enabled) return { category: cat.id, items: [], politics_off: true };
   let row = await env.DB.prepare('SELECT payload, fetched_at FROM news_cache WHERE id = ?').bind(cat.id).first();
-  if (!row || Date.now() - row.fetched_at > TTL_MS) {
-    await refreshNews(env).catch(() => {});
+  const stale = !row || Date.now() - row.fetched_at > TTL_MS;
+  if (stale) {
+    // التحديث في الخلفية عشان الصفحة تفتح بسرعة و ما تعلقش على المصادر.
+    if (background) background(refreshNews(env).catch(() => {}));
+    else await refreshNews(env).catch(() => {});
     row = await env.DB.prepare('SELECT payload, fetched_at FROM news_cache WHERE id = ?').bind(cat.id).first();
   }
   let items = [];

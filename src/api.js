@@ -4349,7 +4349,7 @@ export async function handleApi(request, env, ctx, url) {
 
     if (path === '/api/news' && method === 'GET') {
       const user = await requireUser(request, env);
-      const data = await newsFor(env, url.searchParams.get('category') || 'top');
+      const data = await newsFor(env, url.searchParams.get('category') || 'top', (p) => ctx.waitUntil(p));
       return json({ ...data, categories: NEWS_CATEGORIES.map((c) => ({ id: c.id, label: c.label })), viewer: user.id });
     }
     if (path === '/api/admin/news' && method === 'GET') {

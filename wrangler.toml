@@ -37,7 +37,3 @@ new_sqlite_classes = ["RoomDO"]
 
 [observability]
 enabled = true
-
-# تحديث الأخبار كل 15 دقيقة
-[triggers]
-crons = ["*/10 * * * *"]

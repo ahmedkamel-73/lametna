@@ -3070,7 +3070,10 @@ async function loadNews(force = false) {
       return;
     }
     if (!data.items.length) {
-      list.replaceChildren(el('p', { class: 'hint', text: 'لا توجد أخبار الآن. جرّب التحديث بعد قليل.' }));
+      // أول تحميل بعد النشر: التحديث بيشتغل في الخلفية، فنجرب تاني بعد لحظات.
+      list.replaceChildren(el('p', { class: 'hint', text: 'جارٍ تجهيز الأخبار…' }));
+      if (!force) setTimeout(() => loadNews(true), 5000);
+      else list.replaceChildren(el('p', { class: 'hint', text: 'لا توجد أخبار الآن. جرّب التحديث بعد قليل.' }));
       return;
     }
     const frag = document.createDocumentFragment();
