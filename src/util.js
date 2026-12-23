@@ -6,7 +6,12 @@ const JSON_HEADERS = {
 };
 
 export function json(data, status = 200, extra = {}) {
-  return new Response(JSON.stringify(data), {
+  // نضيف ساعة السيرفر لكل رد، فيقدر العميل يحسب «قبل كذا» من غير ما يعتمد على ساعة جهازه
+  let body = data;
+  if (body && typeof body === 'object' && !Array.isArray(body) && body.now === undefined) {
+    body = { ...body, now: Date.now() };
+  }
+  return new Response(JSON.stringify(body), {
     status,
     headers: { ...JSON_HEADERS, ...extra },
   });

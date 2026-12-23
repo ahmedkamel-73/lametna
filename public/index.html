@@ -27,7 +27,7 @@
   <link rel="apple-touch-icon" href="/icons/icon-192.png">
   <style>html{background:#fef7ec}html[data-theme="dark"]{background:#141210}</style>
   <script src="/theme.js?v=3.28"></script>
-  <link rel="stylesheet" href="/styles.css?v=3.102">
+  <link rel="stylesheet" href="/styles.css?v=3.104">
 </head>
 <body>
   <div id="push-ask" class="push-ask" hidden>
@@ -151,8 +151,16 @@
           <div class="composer-head">
             <span id="composer-avatar" class="avatar small"></span>
             <div class="composer-fields" id="composer-fields">
-              <textarea class="composer-input" maxlength="1000" rows="2" placeholder="ما الذي يحدث؟" dir="auto"></textarea>
+              <textarea class="composer-input" maxlength="20000" rows="2" placeholder="ما الذي يحدث؟" dir="auto"></textarea>
             </div>
+          </div>
+          <div class="composer-series" id="composer-series">
+            <select id="composer-series-select" aria-label="السلسلة">
+              <option value="">بدون سلسلة</option>
+              <option value="new">سلسلة جديدة</option>
+            </select>
+            <input id="composer-series-title" type="text" maxlength="80" placeholder="اسم السلسلة" aria-label="اسم السلسلة" hidden>
+            <input id="composer-chapter-title" type="text" maxlength="80" placeholder="عنوان الفصل (اختياري)" aria-label="عنوان الفصل" hidden>
           </div>
           <div class="composer-foot">
             <div class="composer-tools">
@@ -726,7 +734,7 @@
   <div id="edit-sheet" class="sheet" hidden>
     <div class="sheet-card">
       <h3>تعديل المنشور</h3>
-      <textarea id="edit-text" class="composer-input" maxlength="1000" rows="4" dir="auto" placeholder="نص المنشور"></textarea>
+      <textarea id="edit-text" class="composer-input" maxlength="20000" rows="6" dir="auto" placeholder="نص المنشور"></textarea>
       <div class="edit-foot">
         <span id="edit-count" class="counter" dir="ltr" hidden></span>
       </div>
@@ -735,6 +743,8 @@
         <option value="">منشور مستقل</option>
       </select>
       <p id="edit-thread-hint" class="hint">اختر منشورًا من منشوراتك لتصبح هذه تكملة له في سلسلة.</p>
+      <label class="edit-thread-label" for="edit-chapter-title">عنوان الفصل</label>
+      <input id="edit-chapter-title" class="composer-input" type="text" maxlength="80" placeholder="عنوان الفصل (اختياري)" dir="auto">
       <p id="edit-error" class="hint bad" hidden></p>
       <button id="edit-save" class="btn primary wide" type="button">حفظ التعديل</button>
       <button id="edit-cancel" class="btn ghost wide" type="button">إلغاء</button>
@@ -787,6 +797,6 @@
       <button id="user-card-close" class="btn ghost" type="button">إغلاق</button>
     </div>
   </div>
-  <script type="module" src="/app.js?v=7.31"></script>
+  <script type="module" src="/app.js?v=7.34"></script>
 </body>
 </html>

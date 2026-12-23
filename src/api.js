@@ -473,7 +473,7 @@ const BADGE_SQL = (a) => `CASE WHEN ${a}.badge IS NOT NULL THEN NULLIF(${a}.badg
 
 const POST_COLUMNS = `
   p.id, p.text, p.created_at, p.edited_at, p.user_id, p.parent_id, p.quoted_id, p.repost_of,
-  p.pinned, p.hidden, p.short_code,
+  p.pinned, p.hidden, p.short_code, p.series_title, p.chapter_title,
   u.display_name AS author_name, u.handle AS author_handle, u.username AS author_username, u.is_owner AS author_owner,
   ((u.is_owner = 1 OR u.verified = 1 OR EXISTS(SELECT 1 FROM verifications v WHERE v.user_id = u.id AND v.status = 'active' AND v.period_end > (strftime('%s','now') * 1000)))) AS author_verified,
   ${BADGE_SQL('u')} AS author_badge,
@@ -599,6 +599,8 @@ function shapePost(row, viewerId, extra = {}) {
     parent_id: row.parent_id || null,
     kind: row.repost_of ? 'repost' : row.quoted_id ? 'quote' : 'post',
     short_code: row.short_code || null,
+    series_title: row.series_title || null,
+    chapter_title: row.chapter_title || null,
     author: {
       id: row.user_id,
       name: row.author_name,
@@ -840,12 +842,19 @@ async function trendingHashtags(request, env) {
   return json(payload);
 }
 
+function cleanOptionalSeries(value) {
+  if (value == null) return '';
+  const text = String(value).replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim();
+  return text.slice(0, 80);
+}
+
 async function createPost(request, env) {
   const user = await requireActiveUser(request, env);
   await rate(user, env, `post:${user.id}`, 12, 10 * 60 * 1000, 'نشر كثير في وقت قصير.');
   const body = await readJson(request);
-  // المنشور ممكن يكون صورة أو فيديو بدون نص، فالنص هنا اختياري
+  // المنشور ممكن يكون صورة أو فيديو بدون نص، فالنص هنا اختياري — بس بشرط وجود ميديا
   const text = cleanTextOptional(body.text, POST_MAX);
+  if (!text && body.media !== true) throw new HttpError(400, 'text_required', 'لا يمكن نشر منشور فارغ.');
 
   let parentId = null;
   if (body.parent_id) {
@@ -880,10 +889,21 @@ async function createPost(request, env) {
   const id = newId();
   const ts = now();
   const code = await uniqueShortCode(env);
+  // السلسلة: عنوان الفصل على المنشور، و اسم السلسلة على أول فصل بس
+  const chapterTitle = cleanOptionalSeries(body.chapter_title);
+  let seriesTitle = cleanOptionalSeries(body.series_title);
+  if (parentId && !seriesTitle) {
+    const parentRow = await env.DB.prepare(
+      'SELECT series_title FROM posts WHERE id = ? AND deleted_at IS NULL'
+    )
+      .bind(parentId)
+      .first();
+    seriesTitle = parentRow?.series_title || '';
+  }
   await env.DB.prepare(
-    'INSERT INTO posts (id, user_id, text, created_at, parent_id, quoted_id, short_code) VALUES (?, ?, ?, ?, ?, ?, ?)'
+    'INSERT INTO posts (id, user_id, text, created_at, parent_id, quoted_id, short_code, series_title, chapter_title) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
   )
-    .bind(id, user.id, text, ts, parentId, quotedId, code)
+    .bind(id, user.id, text, ts, parentId, quotedId, code, seriesTitle || null, chapterTitle || null)
     .run();
   await saveTags(env, id, text, ts);
   if (quotedId) {
@@ -1475,12 +1495,24 @@ async function editPost(request, env, postId) {
   const text = hasMedia ? cleanTextOptional(body.text, POST_MAX) : cleanText(body.text, POST_MAX);
   if (post.user_id !== user.id) throw new HttpError(403, 'forbidden', 'لا يمكنك تعديل منشور ليس لك.');
   if (post.repost_of) throw new HttpError(400, 'cannot_edit', 'إعادة النشر لا تُعدَّل. احذفها و أعد النشر.');
-  if (post.text === text) return json({ post: await fetchPost(env, postId, user.id), unchanged: true });
+  const chapterTitle = body.chapter_title === undefined ? null : cleanOptionalSeries(body.chapter_title);
+  const textChanged = post.text !== text;
+  const titleChanged = chapterTitle !== null;
+  if (!textChanged && !titleChanged) {
+    return json({ post: await fetchPost(env, postId, user.id), unchanged: true });
+  }
 
   const ts = now();
-  await env.DB.prepare('UPDATE posts SET text = ?, edited_at = ? WHERE id = ? AND deleted_at IS NULL')
-    .bind(text, ts, postId)
-    .run();
+  if (textChanged) {
+    await env.DB.prepare('UPDATE posts SET text = ?, edited_at = ? WHERE id = ? AND deleted_at IS NULL')
+      .bind(text, ts, postId)
+      .run();
+  }
+  if (titleChanged) {
+    await env.DB.prepare('UPDATE posts SET chapter_title = ? WHERE id = ? AND deleted_at IS NULL')
+      .bind(chapterTitle || null, postId)
+      .run();
+  }
   // الوسوم القديمة تتشال و تتكتب من جديد، عشان المنشور ما يفضلش في وسم مش موجود في نصه
   await env.DB.prepare('DELETE FROM post_tags WHERE post_id = ?').bind(postId).run();
   await saveTags(env, postId, text, ts);
@@ -4820,6 +4852,28 @@ export async function handleApi(request, env, ctx, url) {
           'content-type': 'image/png',
           'cache-control': 'public, max-age=300, s-maxage=3600',
         },
+      });
+    }
+
+    if (path === '/api/me/series' && method === 'GET') {
+      const user = await requireUser(request, env);
+      const { results } = await env.DB.prepare(
+        `SELECT p.id, p.short_code, p.series_title, p.text,
+                (SELECT count(*) FROM posts c WHERE c.parent_id = p.id AND c.deleted_at IS NULL) AS chapters
+         FROM posts p
+         WHERE p.user_id = ? AND p.deleted_at IS NULL AND p.hidden = 0 AND p.parent_id IS NULL
+           AND (p.series_title IS NOT NULL OR EXISTS (SELECT 1 FROM posts c2 WHERE c2.parent_id = p.id AND c2.deleted_at IS NULL))
+         ORDER BY p.created_at DESC LIMIT 50`
+      )
+        .bind(user.id)
+        .all();
+      return json({
+        series: (results || []).map((row) => ({
+          id: row.id,
+          code: row.short_code || '',
+          title: row.series_title || (row.text || '').split('\n')[0].slice(0, 80),
+          chapters: Number(row.chapters || 0) + 1,
+        })),
       });
     }
 

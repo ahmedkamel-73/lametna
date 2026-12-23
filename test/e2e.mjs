@@ -400,8 +400,8 @@ async function main() {
   console.log('\n١١) حد الحروف ٢٨٠');
   const long280 = await a.req('/api/posts', { method: 'POST', body: { text: 'ا'.repeat(280) } });
   check('٢٨٠ حرف مسموح', long280.status === 201, `status ${long280.status}`);
-  const long281 = await a.req('/api/posts', { method: 'POST', body: { text: 'ا'.repeat(281) } });
-  check('٢٨١ حرف مرفوض', long281.status === 400 && long281.data?.error === 'text_too_long', `status ${long281.status}`);
+  const longOver = await a.req('/api/posts', { method: 'POST', body: { text: 'ا'.repeat(20001) } });
+  check('٢٠٠٠١ حرف مرفوض', longOver.status === 400 && longOver.data?.error === 'text_too_long', `status ${longOver.status}`);
   const longPostId = long280.data?.post?.id;
 
   console.log('\n١٢) الثريد');

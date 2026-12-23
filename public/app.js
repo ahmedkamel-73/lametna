@@ -105,8 +105,17 @@ function arabicCount(n, one, two, few, many) {
   return `${n} ${many}`;
 }
 
+// فرق ساعة الجهاز عن ساعة السيرفر، بييجي مع كل رد من الـ API
+let clockSkew = 0;
+function noteServerNow(now) {
+  if (typeof now === 'number' && Number.isFinite(now)) clockSkew = now - Date.now();
+}
+function nowMs() {
+  return Date.now() + clockSkew;
+}
+
 function timeAgo(ts) {
-  const diff = Math.max(0, Date.now() - ts);
+  const diff = Math.max(0, nowMs() - ts);
   const minutes = Math.floor(diff / 60000);
   if (minutes < 1) return 'الآن';
   if (minutes < 60) return `قبل ${arabicCount(minutes, 'دقيقة', 'دقيقتين', 'دقائق', 'دقيقة')}`;
@@ -145,6 +154,7 @@ async function api(path, { method = 'GET', body } = {}) {
   } catch {
     data = {};
   }
+  noteServerNow(data.now);
   if (!response.ok) {
     const error = new Error(data.message || 'حدث خطأ');
     error.code = data.error;
@@ -284,6 +294,7 @@ $('#login-form').addEventListener('submit', async (event) => {
     }
     state.me = data.user;
     showApp();
+    loadSeries();
     applySharedPayload();
     loadStories();
     refreshUnread();
@@ -717,6 +728,51 @@ function renderQuotePreview() {
   );
 }
 
+/* ---------------- السلاسل: اختيار سلسلة موجودة أو إنشاء سلسلة جديدة ---------------- */
+let userSeries = [];
+
+function arChapters(n) {
+  if (n === 1) return 'فصل واحد';
+  if (n === 2) return 'فصلين';
+  if (n >= 3 && n <= 10) return `${n} فصول`;
+  return `${n} فصلًا`;
+}
+
+async function loadSeries() {
+  try {
+    const data = await api('/api/me/series');
+    userSeries = data.series || [];
+  } catch {
+    userSeries = [];
+  }
+  const select = $('#composer-series-select');
+  if (select) {
+    const current = select.value;
+    select.replaceChildren(
+      el('option', { value: '', text: 'بدون سلسلة' }),
+      el('option', { value: 'new', text: 'سلسلة جديدة' }),
+      ...userSeries.map((item) => el('option', { value: item.id, text: `${item.title} (${arChapters(item.chapters)})` }))
+    );
+    select.value = [...select.options].some((o) => o.value === current) ? current : '';
+  }
+  syncSeriesFields();
+}
+
+function syncSeriesFields() {
+  const select = $('#composer-series-select');
+  const titleInput = $('#composer-series-title');
+  const chapterInput = $('#composer-chapter-title');
+  if (!select || !titleInput || !chapterInput) return;
+  const value = select.value;
+  titleInput.hidden = value !== 'new';
+  chapterInput.hidden = value === '';
+  if (value === '') chapterInput.value = '';
+  if (value !== 'new') titleInput.value = '';
+}
+
+$('#composer-series-select')?.addEventListener('change', syncSeriesFields);
+$('#composer-series-select')?.addEventListener('focus', () => { if (!userSeries.length) loadSeries(); });
+
 $('#post-submit').addEventListener('click', async () => {
   const button = $('#post-submit');
   const texts = composerBoxes()
@@ -736,8 +792,22 @@ $('#post-submit').addEventListener('click', async () => {
     let last = null;
     for (const text of lines) {
       const body = { text };
+      const seriesSelect = $('#composer-series-select');
+      const seriesValue = seriesSelect ? seriesSelect.value : '';
+      const chapterTitle = ($('#composer-chapter-title')?.value || '').trim();
+      if (seriesValue === 'new') {
+        const seriesName = ($('#composer-series-title')?.value || '').trim();
+        if (seriesName) body.series_title = seriesName;
+        if (chapterTitle) body.chapter_title = chapterTitle;
+      } else if (seriesValue) {
+        // إضافة فصل لسلسلة موجودة: الأب هو أول فصل فيها
+        parentId = seriesValue;
+        if (chapterTitle) body.chapter_title = chapterTitle;
+      }
       if (parentId) body.parent_id = parentId;
       if (state.quoteOf && !parentId) body.quoted_id = state.quoteOf.id;
+      // المنشور ممكن يكون بلا نص لو معاه صورة أو فيديو أو صوت
+      if (state.pendingImage || state.pendingVideo || state.pendingAudio) body.media = true;
       const data = await api('/api/posts', { method: 'POST', body });
       last = data.post;
       created = created || data.post;
@@ -2869,6 +2939,8 @@ async function fillEditThreadOptions(post) {
 function openEditSheet(post) {
   editingPost = post;
   fillEditThreadOptions(post);
+  const chapterBox = $('#edit-chapter-title');
+  if (chapterBox) chapterBox.value = post.chapter_title || '';
   const box = $('#edit-text');
   box.value = post.text || '';
   updateEditCount();
@@ -2941,7 +3013,10 @@ $('#edit-save').addEventListener('click', async () => {
       await api(`/api/posts/${post.id}/thread`, { method: 'PUT', body: { parent_id: wantedParent || null } });
       threadChanged = true;
     }
-    const data = await api(`/api/posts/${post.id}`, { method: 'PUT', body: { text } });
+    const chapterBox = $('#edit-chapter-title');
+    const editBody = { text };
+    if (chapterBox) editBody.chapter_title = chapterBox.value.trim();
+    const data = await api(`/api/posts/${post.id}`, { method: 'PUT', body: editBody });
     const updated = data.post;
     for (const p of state.posts) if (p.id === updated.id) Object.assign(p, updated);
     Object.assign(post, updated);
@@ -6787,6 +6862,7 @@ async function boot() {
     state.me = data.user;
     suppressHash = true;
     showApp();
+    loadSeries();
     applySharedPayload();
     restorePendingReply();
     const threadId = routeFromPath();
