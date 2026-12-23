@@ -1071,3 +1071,16 @@ textarea { resize: vertical; }
 .pf-settings-summary::after { content: '⌄'; color: var(--muted); }
 .pf-settings[open] .pf-settings-summary::after { content: '⌃'; }
 .pf-settings > .card { margin: .6rem 0; }
+
+/* اسم صاحب المنشور و صورته: هدف لمس 44 بكسل و ما بيفتحوش المنشور */
+.author-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  min-width: 44px;
+  cursor: pointer;
+  border-radius: 10px;
+}
+.post-head .author-link:first-child { min-width: 48px; justify-content: center; }
+.notif .author-link { min-width: 44px; justify-content: center; }
+.author-link:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }

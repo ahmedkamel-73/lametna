@@ -1046,14 +1046,14 @@ function renderNotification(item) {
   const row = el(
     'article',
     { class: `notif${item.read ? '' : ' unread'}` },
-    avatarNode(item.actor, 'small'),
+    authorLink(item.actor, avatarNode(item.actor, 'small')),
     el(
       'div',
       { class: 'notif-body' },
       el(
         'div',
         { class: 'notif-line' },
-        el('span', { class: 'post-author', text: item.actor.name }),
+        authorLink(item.actor, el('span', { class: 'post-author', text: item.actor.name })),
         item.actor.verified ? iconEl('verified') : null,
         el('span', { class: 'notif-kind', text: NOTIF_TEXT[item.kind] || '' })
       ),
@@ -1061,7 +1061,8 @@ function renderNotification(item) {
       el('div', { class: 'post-time', text: notifStamp(item.created_at) })
     )
   );
-  row.addEventListener('click', () => {
+  row.addEventListener('click', (event) => {
+    if (event.target.closest('.author-link')) return;
     if (item.kind === 'dm') return switchView('messages');
     if (item.post_id) openThread(item.post_id);
   });
@@ -1263,6 +1264,29 @@ function renderWall() {
   trackPostEvents('impression', state.posts.filter((p) => !p.mine).map((p) => p.id));
 }
 
+/** اسم صاحب المنشور و صورته: بيفتحوا البروفايل، و ما بيفتحوش المنشور. */
+function authorLink(user, node) {
+  const open = (event) => {
+    event.stopPropagation();
+    event.preventDefault();
+    openUserCard(user.id);
+  };
+  return el(
+    'span',
+    {
+      class: 'author-link',
+      role: 'button',
+      tabindex: '0',
+      'aria-label': `بروفايل ${user.name || ''}`,
+      onclick: open,
+      onkeydown: (event) => {
+        if (event.key === 'Enter' || event.key === ' ') open(event);
+      },
+    },
+    node
+  );
+}
+
 /** بطاقة منشور كاملة (أو مدمجة جوه اقتباس/إعادة نشر). */
 function renderPost(post, { compact = false, chain = null } = {}) {
   const article = el('article', { class: `post${compact ? ' compact' : ''}` });
@@ -1286,20 +1310,14 @@ function renderPost(post, { compact = false, chain = null } = {}) {
   const head = el(
     'div',
     { class: 'post-head' },
-    avatarNode(post.author, compact ? 'tiny' : 'small'),
+    authorLink(post.author, avatarNode(post.author, compact ? 'tiny' : 'small')),
     el(
       'div',
       { class: 'post-meta' },
       el(
         'div',
         { class: 'post-author-line' },
-        el('span', {
-          class: 'post-author',
-          text: post.author.name,
-          role: 'button',
-          tabindex: '0',
-          onclick: () => openUserCard(post.author.id),
-        }),
+        authorLink(post.author, el('span', { class: 'post-author', text: post.author.name })),
         post.author.verified ? iconEl('verified', 'verified') : null
       ),
       el(
@@ -1362,8 +1380,8 @@ function renderPost(post, { compact = false, chain = null } = {}) {
       el(
         'div',
         { class: 'quoted-head' },
-        avatarNode(post.quoted.author, 'tiny'),
-        el('span', { class: 'post-author', text: post.quoted.author.name }),
+        authorLink(post.quoted.author, avatarNode(post.quoted.author, 'tiny')),
+        authorLink(post.quoted.author, el('span', { class: 'post-author', text: post.quoted.author.name })),
         el('span', { class: 'post-time', text: `· ${timeAgo(post.quoted.created_at)}` })
       ),
       el('div', { class: 'quoted-text', text: post.quoted.text })
@@ -1391,7 +1409,8 @@ function renderPost(post, { compact = false, chain = null } = {}) {
   }
 
   article.addEventListener('click', (event) => {
-    if (event.target.closest('button')) return;
+    // أي عنصر تفاعلي جوه المنشور (زرار، رابط، فيديو، اسم صاحبه) ما بيفتحش المنشور
+    if (event.target.closest('button, a, video, input, .author-link, [data-noclick]')) return;
     if (compact) return;
     openThread(post.id);
   });
