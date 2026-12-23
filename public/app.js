@@ -2128,12 +2128,12 @@ function postLink(post) {
 // و لو قائمة المشاركة مش متاحة ننسخ النص و الرابط.
 async function sharePost(post) {
   const link = postLink(post);
-  const text = (post.text || '').trim();
-  openShareSheet(post, link, text);
+  openShareSheet(post, link);
 }
 
-function openShareSheet(post, link, text) {
-  const body = text ? `${text}\n${link}` : link;
+function openShareSheet(post, link) {
+  // المشاركة بالرابط فقط — نص المنشور ما يتبعتش أبداً (ده قرار صريح)
+  const body = link;
   const sheet = $('#share-sheet');
   const box = $('#share-sheet-actions');
   if (!sheet || !box) return;
@@ -2167,7 +2167,7 @@ function openShareSheet(post, link, text) {
       ? el('button', {
           class: 'btn ghost wide share-item',
           type: 'button',
-          onclick: () => shareViaDevice(post, link, text),
+          onclick: () => shareViaDevice(post, link),
         }, iconEl('share'), el('span', { text: 'تطبيقات أخرى' }))
       : null,
   ];
@@ -2184,32 +2184,15 @@ function closeShareSheet() {
   document.body.classList.remove('sheet-open');
 }
 
-async function shareViaDevice(post, link, text) {
-  const files = [];
-  if (post.image && navigator.canShare) {
-    try {
-      const response = await fetch(post.image);
-      const blob = await response.blob();
-      if (blob.size) {
-        const ext = blob.type === 'image/png' ? 'png' : blob.type === 'image/webp' ? 'webp' : 'jpg';
-        const file = new File([blob], `lametna-${post.short_code || post.id}.${ext}`, {
-          type: blob.type || 'image/jpeg',
-        });
-        if (navigator.canShare({ files: [file] })) files.push(file);
-      }
-    } catch {
-      /* نكمل من غير الصورة */
-    }
-  }
+async function shareViaDevice(post, link) {
   try {
-    const payload = { title: 'لمتنا', text: text || undefined, url: link };
-    if (files.length) payload.files = files;
-    await navigator.share(payload);
+    // الرابط فقط: النظام هو اللي يبني الكارت من OG tags
+    await navigator.share({ url: link });
     closeShareSheet();
   } catch (error) {
     if (error && error.name === 'AbortError') return;
     try {
-      await navigator.clipboard.writeText(text ? `${text}\n${link}` : link);
+      await navigator.clipboard.writeText(link);
       toast('تم نسخ الرابط');
     } catch {
       toast(link);

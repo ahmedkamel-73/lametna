@@ -178,7 +178,7 @@ function repliesHtml(post) {
       </section>`;
 }
 
-function readerShell({ origin, url, title, ogTitle, description, image, heading, sub, author, posts, cta }) {
+function readerShell({ origin, url, title, ogTitle, imageAlt, description, image, heading, sub, author, posts, cta }) {
   const body = posts
     .map((post, index) => {
       const nav =
@@ -212,8 +212,10 @@ function readerShell({ origin, url, title, ogTitle, description, image, heading,
   <meta property="og:title" content="${escapeHtml(ogTitle || title)}">
   <meta property="og:description" content="${escapeHtml(description)}">
   <meta property="og:image" content="${escapeHtml(image)}">
+  <meta property="og:image:type" content="image/png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="${escapeHtml(imageAlt || title)}">
   <meta property="og:locale" content="ar_EG">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="${escapeHtml(title)}">
@@ -379,6 +381,7 @@ async function renderReaderPage(request, env, code) {
     ? `${origin}/api/post-image/${withImage.id}?v=${withImage.image_at}`
     : `${origin}/api/series/card?c=${rootCode}`;
   const totalReplies = posts.reduce((sum, item) => sum + (item.reply_count || 0), 0);
+  const imageAlt = seriesTitle ? `${seriesTitle} — ${firstChapter || 'فصل'}` : heading;
   const sub = seriesTitle
     ? `${first.display_name} · الفصل 1 من «${seriesTitle}»${totalReplies ? ` · ${repliesText(totalReplies)}` : ''}`
     : `${first.display_name} · ${posts.length > 1 ? chaptersText(posts.length) : 'منشور على لمتنا'}${totalReplies ? ` · ${repliesText(totalReplies)}` : ''}${posts.length > 1 ? ' · تنقّل بين الفصول من أسفل كل فصل' : ''}`;
@@ -391,8 +394,8 @@ async function renderReaderPage(request, env, code) {
   });
 
   return new Response(
-    readerShell({ origin, url, title: heading, ogTitle, description, image, heading, sub, posts, cta }),
-    { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'public, max-age=60' } }
+    readerShell({ origin, url, title: heading, ogTitle, imageAlt, description, image, heading, sub, posts, cta }),
+    { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'public, max-age=300, s-maxage=300' } }
   );
 }
 
