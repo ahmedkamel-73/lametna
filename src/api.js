@@ -3167,7 +3167,7 @@ async function roomIce(request, env) {
       {
         method: 'POST',
         headers: { authorization: `Bearer ${keySecret}`, 'content-type': 'application/json' },
-        body: JSON.stringify({ ttl: 86400 }),
+        body: JSON.stringify({ ttl: 3600 }),
       }
     );
     if (!res.ok) {
@@ -3184,7 +3184,7 @@ async function roomIce(request, env) {
     return json({ iceServers: STUN_SERVERS, turn: false });
   }
   if (!servers.length) return json({ iceServers: STUN_SERVERS, turn: false });
-  iceCache.set('creds', { servers, exp: Date.now() + 6 * 3600000 });
+  iceCache.set('creds', { servers, exp: Date.now() + 50 * 60000 });
   return json({ iceServers: [...STUN_SERVERS, ...servers], turn: true });
 }
 
@@ -3193,15 +3193,16 @@ async function roomStat(request, env) {
   const user = await requireUser(request, env);
   await requireRate(env, `roomstat:${user.id}`, 40, 3600000, 'طلبات كثيرة.');
   const body = await readJson(request);
-  const outcome = ['direct', 'relay', 'failed'].includes(body.outcome) ? body.outcome : 'failed';
+  const outcome = ['direct', 'relay', 'failed', 'no_peers'].includes(body.outcome) ? body.outcome : 'failed';
+  const reason = ['mic_denied', 'socket', 'room_missing', 'room_ended', 'auth'].includes(body.reason) ? body.reason : '';
   const platform = ['ios', 'android', 'desktop'].includes(body.platform) ? body.platform : 'other';
   const peers = Math.max(0, Math.min(50, Number(body.peers) || 0));
   const reconnects = Math.max(0, Math.min(50, Number(body.reconnects) || 0));
   const mode = body.mode === 'sfu' ? 'sfu' : body.mode === 'mesh' ? 'mesh' : '';
   await env.DB.prepare(
-    'INSERT INTO room_conn_stats (id, outcome, peers, platform, reconnects, mode, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
+    'INSERT INTO room_conn_stats (id, outcome, peers, platform, reconnects, mode, created_at, reason) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
   )
-    .bind(newId(), outcome, peers, platform, reconnects, mode, now())
+    .bind(newId(), outcome, peers, platform, reconnects, mode, now(), reason)
     .run();
   return json({ ok: true });
 }
@@ -3210,7 +3211,7 @@ async function adminRoomQuality(request, env) {
   await requireAdmin(request, env);
   const since = now() - 30 * 86400000;
   const totals = await env.DB.prepare(
-    'SELECT outcome, COUNT(*) AS n FROM room_conn_stats WHERE created_at >= ? GROUP BY outcome'
+    'SELECT outcome, COALESCE(reason, \'\') AS reason, COUNT(*) AS n FROM room_conn_stats WHERE created_at >= ? GROUP BY outcome, reason'
   )
     .bind(since)
     .all();
@@ -3220,7 +3221,7 @@ async function adminRoomQuality(request, env) {
     .bind(since)
     .all();
   const recent = await env.DB.prepare(
-    'SELECT outcome, peers, platform, reconnects, created_at FROM room_conn_stats ORDER BY created_at DESC LIMIT 50'
+    'SELECT outcome, COALESCE(reason, \'\') AS reason, peers, platform, reconnects, created_at FROM room_conn_stats ORDER BY created_at DESC LIMIT 50'
   ).all();
   return json({
     since,

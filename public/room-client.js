@@ -107,6 +107,10 @@ export class RoomClient extends EventTarget {
   }
 
   async start() {
+    // فلاجين للاختبار على ستيجنج: ?relay=1 يجبر المسار على TURN، ?direct=1 يمنعه خالص
+    const params = new URLSearchParams(location.search);
+    this.forceRelay = params.get('relay') === '1';
+    this.blockRelay = params.get('direct') === '1';
     await this.loadIce();
     // لا نعلّق الاتصال بالغرفة على إذن الميكروفون: لو نافذة الإذن معلّقة أو ما ردّش عليها،
     // ندخل الغرفة و نسمع و نكتب، و لو الإذن جه بعدها بيدخل في الأقران الجدد.
@@ -123,7 +127,11 @@ export class RoomClient extends EventTarget {
       if (res.ok) {
         const data = await res.json();
         if (Array.isArray(data.iceServers) && data.iceServers.length) {
-          this.ice = { iceServers: data.iceServers, iceTransportPolicy: 'all', bundlePolicy: 'max-bundle' };
+          const policy = this.forceRelay && data.turn ? 'relay' : 'all';
+          const servers = this.blockRelay
+            ? data.iceServers.filter((entry) => !String(entry.urls).startsWith('turn'))
+            : data.iceServers;
+          this.ice = { iceServers: servers, iceTransportPolicy: policy, bundlePolicy: 'max-bundle' };
           this.hasTurn = !!data.turn;
           this.emit('ice', { turn: this.hasTurn });
           return;
@@ -169,13 +177,26 @@ export class RoomClient extends EventTarget {
       this.startPing();
       this.emit('status', { state: 'open', reconnected: wasReconnect });
     });
-    ws.addEventListener('close', (event) => {
+    ws.addEventListener('close', async (event) => {
       this.stopPing();
       if (this.intentional || event.code === 4001 || event.code === 4003 || event.code === 4004 || this.ended) {
         this.closed = true;
         this.teardown();
         this.emit('closed', { code: event.code, reason: event.reason });
         return;
+      }
+      // السوكيت قفل قبل الـupgrade (1006): نسأل السيرفر عن سبب حقيقي بدل ما نعيد المحاولة عبثًا
+      if (event.code === 1006) {
+        const terminal = await this.probeRoom();
+        if (terminal) {
+          this.closed = true;
+          this.teardown();
+          this.failReason = terminal;
+          this.reportStats('failed');
+          this.emit('closed', { code: event.code, reason: terminal });
+          this.emit('gave-up', { reason: terminal });
+          return;
+        }
       }
       this.emit('closed', { code: event.code, reason: event.reason });
       this.scheduleReconnect();
@@ -192,12 +213,33 @@ export class RoomClient extends EventTarget {
     });
   }
 
+  // لو الغرفة مش موجودة أو خلصت أو الجلسة انتهت، إعادة المحاولة مش هتنجح
+  async probeRoom() {
+    try {
+      const res = await fetch(`/api/rooms/${encodeURIComponent(this.code)}`, {
+        credentials: 'same-origin',
+        headers: { accept: 'application/json' },
+      });
+      if (res.status === 401 || res.status === 403) return 'auth';
+      if (res.status === 404) return 'room_missing';
+      if (res.status === 410) return 'room_ended';
+      if (res.ok) {
+        const data = await res.json().catch(() => null);
+        if (data?.room?.closed_at) return 'room_ended';
+      }
+      return '';
+    } catch {
+      return '';
+    }
+  }
+
   // إعادة اتصال تلقائي بتباعد متزايد بدل ما المستخدم يعمل كود جديد.
   scheduleReconnect() {
     if (this.intentional) return;
     this.reconnectAttempts += 1;
     if (this.reconnectAttempts > 6) {
       this.closed = true;
+      this.gaveUp = true;
       this.teardown();
       this.reportStats('failed');
       this.emit('gave-up', {});
@@ -244,7 +286,11 @@ export class RoomClient extends EventTarget {
   reportStats(outcome) {
     if (this.reported) return;
     this.reported = true;
-    const value = outcome || (this.relayUsed ? 'relay' : this.directUsed ? 'direct' : 'failed');
+    // مفيش أي peer اتصل: دي مش فشل اتصال، دي جلسة ما وصلتش لمرحلة الاتصال (سوكيت أو ميكروفون)
+    const noPeers = this.peers.size === 0;
+    const value = outcome === 'failed' && noPeers
+      ? 'no_peers'
+      : outcome || (this.relayUsed ? 'relay' : this.directUsed ? 'direct' : noPeers ? 'no_peers' : 'failed');
     try {
       fetch('/api/rooms/stat', {
         method: 'POST',
@@ -257,6 +303,7 @@ export class RoomClient extends EventTarget {
           platform: platformName(),
           reconnects: this.reconnects,
           mode: (this.sfu && this.sfu.mode) || 'mesh',
+          reason: this.micDenied ? 'mic_denied' : this.failReason || (this.gaveUp ? 'socket' : ''),
         }),
       }).catch(() => {});
     } catch {
@@ -794,7 +841,22 @@ export class RoomClient extends EventTarget {
     const entry = this.peers.get(peerId);
     if (!entry) return;
     entry.restarts = (entry.restarts || 0) + 1;
-    if (entry.restarts > 3) {
+    // بعد محاولتين عاديتين، محاولة أخيرة تجبر المسار على TURN (بتنجح في الشبكات المقفولة)
+    if (entry.restarts === 3 && this.hasTurn && entry.pc && !entry.relayTried) {
+      entry.relayTried = true;
+      this.emit('peer-restarting', { peerId, attempt: 3, relay: true });
+      try {
+        const turnServers = this.ice.iceServers.filter((s) => String(s.urls).startsWith('turn'));
+        entry.pc.setConfiguration({ ...this.ice, iceServers: turnServers, iceTransportPolicy: 'relay' });
+        const offer = await entry.pc.createOffer({ iceRestart: true, offerToReceiveAudio: true });
+        await entry.pc.setLocalDescription(offer);
+        this.send({ t: 'signal', to: peerId, data: { sdp: entry.pc.localDescription, restart: true } });
+        return;
+      } catch {
+        /* نكمل للفشل العادي */
+      }
+    }
+    if (entry.restarts > 4) {
       this.emit('peer-failed', { peerId });
       return;
     }

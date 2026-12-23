@@ -1,5 +1,5 @@
 // لمتنا — واجهة التطبيق
-import { RoomClient } from './room-client.js';
+import { RoomClient } from './room-client.js?v=3';
 import { maybeShowIosNotice } from './ios-notice.js';
 
 /* ---------------- أدوات ---------------- */
