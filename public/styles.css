@@ -910,8 +910,13 @@ textarea { resize: vertical; min-height: 72px; }
   width: 100%;
   line-height: 1.2;
 }
-.site-footer-links { display: flex; flex-wrap: nowrap; gap: 0 .4rem; justify-content: center; align-items: center; }
-@media (max-width: 420px) { .site-footer a, .site-footer-link { font-size: .8125rem; } .site-footer-links { gap: 0 .3rem; } }
+.site-footer-links { display: flex; flex-wrap: wrap; row-gap: .1rem; column-gap: .5rem; justify-content: center; align-items: center; max-width: 100%; }
+@media (max-width: 420px) {
+  .site-footer { padding-inline: .35rem; }
+  .site-footer-links { row-gap: .15rem; column-gap: .3rem; }
+  /* الفوتر تحت الأزرار العائمة، مش تحت إيدها */
+  .app { padding-bottom: calc(136px + var(--mini-h, 0px) + env(safe-area-inset-bottom, 0px)); }
+}
 .site-footer a, .site-footer-link {
   color: var(--muted);
   text-decoration: none;
@@ -1550,5 +1555,5 @@ body:not(.view-timeline) #app { padding-bottom: calc(64px + env(safe-area-inset-
 .mute-row { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
 
 /* الفوتر سطر واحد: يستخدم عرض الشاشة كامل، و زر التحديث العائم في مكانه */
-.site-footer { margin-inline: 0; padding-inline: .4rem 3rem; max-width: none; }
+.site-footer { margin-inline: 0; max-width: none; flex-wrap: wrap; }
 .site-footer-top { display: none; }

@@ -1516,7 +1516,9 @@ function syncFab() {
   if (!bar) return;
   const onTimeline = state.view === 'timeline' && !$('#app').hidden;
   bar.hidden = !onTimeline;
-  $('#fab-top').hidden = !onTimeline || window.scrollY < FAB_TOP_AFTER;
+  // عند آخر الصفحة مش محتاجين زر «إلى الأعلى»، و كمان ما يغطّيش الفوتر
+  const atBottom = window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 96;
+  $('#fab-top').hidden = !onTimeline || window.scrollY < FAB_TOP_AFTER || atBottom;
 }
 
 window.addEventListener('scroll', () => window.requestAnimationFrame(syncFab), { passive: true });
@@ -2931,8 +2933,10 @@ $('#edit-save').addEventListener('click', async () => {
   button.textContent = 'جارٍ الحفظ…';
   try {
     const wantedParent = $('#edit-thread') ? $('#edit-thread').value : (post.parent_id || '');
+    let threadChanged = false;
     if (String(wantedParent || '') !== String(post.parent_id || '')) {
       await api(`/api/posts/${post.id}/thread`, { method: 'PUT', body: { parent_id: wantedParent || null } });
+      threadChanged = true;
     }
     const data = await api(`/api/posts/${post.id}`, { method: 'PUT', body: { text } });
     const updated = data.post;
@@ -2941,7 +2945,7 @@ $('#edit-save').addEventListener('click', async () => {
     if (post.quoted && updated.quoted) Object.assign(post.quoted, updated.quoted);
     closeEditSheet();
     replacePostNode(post);
-    toast(data.unchanged ? 'لا يوجد تغيير' : 'تم تعديل المنشور');
+    toast(data.unchanged && !threadChanged ? 'لا يوجد تغيير' : 'تم تعديل المنشور');
   } catch (error) {
     $('#edit-error').textContent = error.message;
     $('#edit-error').hidden = false;
