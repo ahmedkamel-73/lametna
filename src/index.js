@@ -162,7 +162,7 @@ function repliesHtml(post) {
   const total = post.reply_count || replies.length;
   const shown = replies.slice(0, REPLY_PREVIEW);
   const rest = replies.slice(REPLY_PREVIEW);
-  const counter = total > 0 ? `<span class="replies-count">${total} رد</span>` : '';
+  const counter = total > 0 ? `<span class="replies-count">${repliesText(total)}</span>` : '';
   const list = shown.length ? `<ul class="reply-list">${shown.map(replyItemHtml).join('')}</ul>` : '';
   const more = rest.length
     ? `<details class="replies-more"><summary>عرض كل الردود (${total})</summary><ul class="reply-list">${rest.map(replyItemHtml).join('')}</ul></details>`
@@ -238,7 +238,7 @@ function readerShell({ origin, url, title, ogTitle, description, image, heading,
     @media (min-width:760px) { .wrap { width:min(560px,100%); } }
     .top { display:flex; align-items:center; justify-content:space-between; gap:.6rem; margin-bottom:1rem; }
     .brand { font-weight:700; color:var(--brand-dark); text-decoration:none; font-size:1.05rem; }
-    .join { display:inline-flex; align-items:center; min-height:44px; font-size:.9375rem; color:var(--brand-dark); text-decoration:none;
+    .join { display:inline-flex; align-items:center; gap:.45rem; min-height:44px; font-size:.9375rem; color:var(--brand-dark); text-decoration:none;
       border:1px solid var(--line-strong,#e6d5bb); border-radius:999px; padding:.5rem 1rem; background:var(--card); }
     h1 { font-size:1.5rem; line-height:1.5; margin:.4rem 0 .2rem; }
     .sub { color:var(--muted); font-size:.9375rem; margin:0 0 1.2rem; }
@@ -253,6 +253,9 @@ function readerShell({ origin, url, title, ogTitle, description, image, heading,
     .chain-nav a.next { margin-inline-start:auto; }
     .chain-nav a.prev { margin-inline-end:auto; }
     .chain-nav a { color:var(--brand-dark); text-decoration:none; border:1px solid var(--line); border-radius:999px; padding:.35rem .95rem; background:var(--bg); }
+    .join-avatar { width:28px; height:28px; border-radius:50%; background:var(--brand-soft,#fde9c8); color:#7a4b0a;
+      display:inline-flex; align-items:center; justify-content:center; font-weight:700; font-size:.9375rem; overflow:hidden; flex:0 0 auto; }
+    .join-avatar img { width:100%; height:100%; object-fit:cover; }
     .cta { margin-top:1.4rem; text-align:center; color:var(--muted); font-size:.9375rem; }
     .cta a { display:inline-block; margin-top:.6rem; background:var(--brand); color:#241c12; font-weight:700;
       text-decoration:none; border-radius:999px; padding:.6rem 1.3rem; }
@@ -286,7 +289,7 @@ function readerShell({ origin, url, title, ogTitle, description, image, heading,
     <div class="cta" id="reader-cta">${escapeHtml(cta)}<br><a href="${origin}/">إنشاء حساب</a></div>
     <footer>لمتنا - مساحتك الحرة · <a href="${origin}/about.html">من نحن</a> · <a href="${origin}/rules.html">القواعد</a> · <a href="${origin}/privacy.html">الخصوصية</a></footer>
   </div>
-  <script src="/reader.js?v=1" defer></script>
+  <script src="/reader.js?v=3" defer></script>
 </body>
 </html>`;
 }

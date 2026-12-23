@@ -55,6 +55,11 @@
           var name = data && data.reply && data.reply.author ? data.reply.author.name : '';
           list.appendChild(replyItem(name, text));
           box.value = '';
+          var counter = form.parentNode.querySelector('.replies-count');
+          if (counter) {
+            var current = parseInt((counter.textContent.match(/\d+/) || ['0'])[0], 10) + 1;
+            counter.textContent = current === 1 ? 'رد واحد' : current === 2 ? 'ردين' : current <= 10 ? current + ' ردود' : current + ' ردًا';
+          }
         })
         .catch(function () {
           box.setAttribute('aria-invalid', 'true');
@@ -75,8 +80,26 @@
       signedIn = true;
       var join = document.getElementById('reader-join');
       if (join) {
-        join.textContent = data.user.name || data.user.username || 'ملفي';
+        var name = data.user.name || data.user.username || 'ملفي';
         join.href = '/#profile';
+        join.textContent = '';
+        var circle = document.createElement('span');
+        circle.className = 'join-avatar';
+        circle.textContent = name.trim().charAt(0);
+        var photo = data.user.avatar_url || data.user.avatar || '';
+        if (photo) {
+          var img = document.createElement('img');
+          img.alt = '';
+          img.src = photo;
+          img.addEventListener('load', function () {
+            circle.textContent = '';
+            circle.appendChild(img);
+          });
+        }
+        var label = document.createElement('span');
+        label.textContent = name;
+        join.appendChild(circle);
+        join.appendChild(label);
       }
       var cta = document.getElementById('reader-cta');
       if (cta) cta.style.display = 'none';
