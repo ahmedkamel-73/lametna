@@ -136,12 +136,11 @@ function readerShell({ origin, url, title, description, image, heading, sub, aut
       const nav =
         posts.length > 1
           ? `<nav class="chain-nav">
-        ${index > 0 ? `<a href="#c${index - 1}">السابق</a>` : '<span></span>'}
-        ${index < posts.length - 1 ? `<a href="#c${index + 1}">التالي</a>` : '<span></span>'}
+        ${index > 0 ? `<a class="prev" href="#c${index - 1}">→ السابق</a>` : '<span></span>'}
+        ${index < posts.length - 1 ? `<a class="next" href="#c${index + 1}">التالي ←</a>` : '<span></span>'}
       </nav>`
           : '';
       return `<article class="chapter" id="c${index}">
-      ${posts.length > 1 ? `<div class="chapter-no">الفصل ${index + 1} من ${posts.length}</div>` : ''}
       ${paragraphsHtml(post.text)}
       ${post.image_at ? `<img class="chapter-img" src="${origin}/api/post-image/${post.id}?v=${post.image_at}" alt="">` : ''}
       ${nav}
@@ -189,7 +188,10 @@ function readerShell({ origin, url, title, description, image, heading, sub, aut
     .chapter p { margin:0 0 1rem; }
     .chapter p:last-child { margin-bottom:0; }
     .chapter-img { width:100%; border-radius:14px; display:block; margin:.6rem 0; }
-    .chain-nav { display:flex; justify-content:space-between; gap:.6rem; margin-top:1.1rem; padding-top:.8rem; border-top:1px dashed var(--line); }
+    .chapters-hint { color:var(--muted); font-size:.875rem; margin:-.6rem 0 1.2rem; }
+    .chain-nav { display:flex; justify-content:space-between; gap:.6rem; margin-top:1.2rem; padding-top:.9rem; border-top:1px dashed var(--line); align-items:center; }
+    .chain-nav a.next { margin-inline-start:auto; }
+    .chain-nav a.prev { margin-inline-end:auto; }
     .chain-nav a { color:var(--brand-dark); text-decoration:none; border:1px solid var(--line); border-radius:999px; padding:.35rem .95rem; background:var(--bg); }
     .cta { margin-top:1.4rem; text-align:center; color:var(--muted); font-size:.9375rem; }
     .cta a { display:inline-block; margin-top:.6rem; background:var(--brand); color:#241c12; font-weight:700;
@@ -206,6 +208,7 @@ function readerShell({ origin, url, title, description, image, heading, sub, aut
     </div>
     <h1>${escapeHtml(heading)}</h1>
     ${sub ? `<p class="sub">${escapeHtml(sub)}</p>` : ''}
+    ${posts.length > 1 ? `<p class="chapters-hint">${posts.length} فصلًا · تنقّل بين الفصول من أسفل كل فصل</p>` : ''}
     ${body}
     <div class="cta">${escapeHtml(cta)}<br><a href="${origin}/">اعمل حساب</a></div>
     <footer>لمتنا - مساحتك الحرة · <a href="${origin}/about.html">من نحن</a> · <a href="${origin}/rules.html">القواعد</a> · <a href="${origin}/privacy.html">الخصوصية</a></footer>
