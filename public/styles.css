@@ -709,9 +709,9 @@ input[type=checkbox], input[type=radio] { accent-color: #c8791f; }
 .dm-head { display: flex; align-items: center; gap: .5rem; padding-bottom: .5rem; border-bottom: 1px solid var(--line); }
 .dm-title { display: flex; align-items: center; gap: .3rem; font-weight: 700; }
 .dm-messages { flex: 1; display: flex; flex-direction: column; gap: .4rem; padding: .75rem 0; max-height: 58dvh; overflow-y: auto; }
-.dm-bubble { max-width: 82%; padding: .5rem .7rem; border-radius: 14px; background: var(--card-soft); border: 1px solid var(--line); align-self: flex-start; display: flex; flex-direction: column; gap: .15rem; }
+.dm-bubble { max-width: 82%; min-width: 0; padding: .5rem .7rem; border-radius: 14px; background: var(--card-soft); border: 1px solid var(--line); align-self: flex-start; display: flex; flex-direction: column; gap: .15rem; }
 .dm-bubble.mine { align-self: flex-end; background: var(--brand-soft); border-color: #f6d9a8; }
-.dm-text { white-space: pre-wrap; overflow-wrap: anywhere; word-break: normal; }
+.dm-text { display: block; min-width: 0; max-width: 100%; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; word-break: normal; }
 .dm-link { direction: ltr; unicode-bidi: isolate; text-align: left; display: inline-block; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; color: var(--brand-dark); text-decoration: underline; }
 .dm-image-ph { max-width: 220px; min-height: 120px; background: var(--card-soft); border-radius: 12px; display: flex; align-items: center; justify-content: center; font-size: .875rem; color: var(--muted); border: 1px dashed var(--line); }
 .dm-time { font-size: .875rem; color: var(--muted); }
