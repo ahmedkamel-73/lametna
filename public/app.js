@@ -3578,6 +3578,7 @@ async function renderAdminUsers(body) {
     const statusLabel = user.status === 'banned' ? 'موقوف نهائيًا' : user.status === 'suspended' ? 'موقوف مؤقتًا' : 'نشط';
     const currentBadge = user.badge || '';
     const isOfficial = currentBadge === 'official';
+    const isSelf = state.me && state.me.id === user.id;
 
     const badgeSelect = el('select', {
       class: `badge-select b-${currentBadge || 'none'}`,
@@ -3620,24 +3621,30 @@ async function renderAdminUsers(body) {
         el(
           'div',
           { class: 'admin-actions' },
-          el('button', {
-            class: 'btn small',
-            type: 'button',
-            text: user.status === 'suspended' ? 'إلغاء الإيقاف' : 'إيقاف مؤقت',
-            onclick: () => adminUserSet(user.id, { status: user.status === 'suspended' ? 'active' : 'suspended' }),
-          }),
-          el('button', {
-            class: 'btn small danger',
-            type: 'button',
-            text: user.status === 'banned' ? 'فك الحظر' : 'حظر',
-            onclick: () => adminUserSet(user.id, { status: user.status === 'banned' ? 'active' : 'banned' }),
-          }),
-          el('button', {
-            class: 'btn small',
-            type: 'button',
-            text: user.role === 'admin' ? 'إزالة الإدارة' : 'اجعله مشرفًا',
-            onclick: () => adminUserSet(user.id, { role: user.role === 'admin' ? 'user' : 'admin' }),
-          })
+          isSelf
+            ? el('span', { class: 'hint', text: 'هذا حسابك: لا يمكن إيقافه أو حظره من هنا.' })
+            : el('button', {
+                class: 'btn small',
+                type: 'button',
+                text: user.status === 'suspended' ? 'إلغاء الإيقاف' : 'إيقاف مؤقت',
+                onclick: () => adminUserSet(user.id, { status: user.status === 'suspended' ? 'active' : 'suspended' }),
+              }),
+          isSelf
+            ? null
+            : el('button', {
+                class: 'btn small danger',
+                type: 'button',
+                text: user.status === 'banned' ? 'فك الحظر' : 'حظر',
+                onclick: () => adminUserSet(user.id, { status: user.status === 'banned' ? 'active' : 'banned' }),
+              }),
+          isSelf
+            ? null
+            : el('button', {
+                class: 'btn small',
+                type: 'button',
+                text: user.role === 'admin' ? 'إزالة الإدارة' : 'اجعله مشرفًا',
+                onclick: () => adminUserSet(user.id, { role: user.role === 'admin' ? 'user' : 'admin' }),
+              })
         )
       )
     );

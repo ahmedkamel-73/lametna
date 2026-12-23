@@ -3217,7 +3217,8 @@ async function adminUsers(request, env, url) {
   filters.push('u.deleted_at IS NULL');
 
   const { results } = await env.DB.prepare(
-    `SELECT u.id, u.display_name, u.handle, u.username, u.role, u.status, u.verified, u.badge, u.created_at, u.last_seen_at,
+    `SELECT u.id, u.display_name, u.handle, u.username, u.role, u.status, u.verified, u.is_owner,
+            ${BADGE_SQL('u')} AS badge, u.badge AS badge_raw, u.created_at, u.last_seen_at,
             (SELECT count(*) FROM posts p WHERE p.user_id = u.id AND p.deleted_at IS NULL) AS posts,
             (SELECT count(*) FROM avatars a WHERE a.user_id = u.id) AS has_avatar,
             (SELECT '/api/avatar/' || u.id || '?v=' || a.updated_at FROM avatars a WHERE a.user_id = u.id) AS avatar_url
@@ -3274,10 +3275,13 @@ async function adminSetUser(request, env, userId) {
   const target = await env.DB.prepare('SELECT id, is_owner, badge, username FROM users WHERE id = ?')
     .bind(userId)
     .first();
-  if (target?.is_owner) {
-    throw new HttpError(403, 'owner_protected', 'لا يمكن تغيير حساب صاحب الموقع من هنا.');
-  }
   const body = await readJson(request);
+  if (target?.is_owner) {
+    // حساب صاحب الموقع: الشارة وحدها قابلة للتغيير، و الحالة و الدور محميان.
+    if (body.status !== undefined || body.role !== undefined || body.verified !== undefined) {
+      throw new HttpError(403, 'owner_protected', 'حساب صاحب الموقع: يمكن تغيير الشارة فقط، أما الحالة و الدور فمحميان.');
+    }
+  }
   const fields = [];
   const values = [];
 
@@ -3333,6 +3337,11 @@ async function adminSetUser(request, env, userId) {
     badgeChanged = (exists.badge || null) !== nextBadge;
     fields.push('badge = ?');
     values.push(nextBadge);
+    if (!nextBadge) {
+      // «بدون شارة» تعني إزالة التوثيق القديم أيضًا، و إلا الاستنتاج يرجّعها.
+      fields.push('verified = ?');
+      values.push(0);
+    }
   }
 
   if (!fields.length) throw new HttpError(400, 'nothing_to_update', 'لا يوجد ما يمكن تعديله.');
