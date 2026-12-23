@@ -60,6 +60,12 @@ export class RoomDO {
       text        TEXT NOT NULL,
       created_at  INTEGER NOT NULL
     )`);
+    // ترحيل آمن: صورة المرسل مع الرسالة، عشان الرسايل القديمة تطلع بصورها زي الجديدة
+    try {
+      this.sql.exec(`ALTER TABLE messages ADD COLUMN from_avatar TEXT NOT NULL DEFAULT ''`);
+    } catch {
+      /* العمود موجود */
+    }
     this.sql.exec(`CREATE INDEX IF NOT EXISTS idx_messages_time ON messages(created_at DESC)`);
     this.sql.exec(`CREATE TABLE IF NOT EXISTS room_meta (key TEXT PRIMARY KEY, value TEXT)`);
   }
@@ -679,11 +685,12 @@ export class RoomDO {
       created_at: Date.now(),
     };
     this.sql.exec(
-      'INSERT INTO messages (id, kind, from_id, from_name, to_id, text, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      'INSERT INTO messages (id, kind, from_id, from_name, from_avatar, to_id, text, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
       record.id,
       kind,
       from.userId,
       from.name,
+      from.avatar || '',
       toId,
       text,
       record.created_at
@@ -695,7 +702,7 @@ export class RoomDO {
     try {
       return this.sql
         .exec(
-          `SELECT id, kind, from_id, from_name, to_id, text, created_at
+          `SELECT id, kind, from_id, from_name, from_avatar, to_id, text, created_at
            FROM messages WHERE kind = 'public' ORDER BY created_at DESC LIMIT ?`,
           HISTORY
         )
@@ -704,7 +711,7 @@ export class RoomDO {
         .map((row) => ({
           id: row.id,
           kind: row.kind,
-          from: { id: row.from_id, name: row.from_name },
+          from: { id: row.from_id, name: row.from_name, avatar: row.from_avatar || '' },
           to: row.to_id,
           text: row.text,
           created_at: row.created_at,

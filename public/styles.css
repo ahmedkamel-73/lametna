@@ -422,8 +422,9 @@ input[type=checkbox], input[type=radio] { accent-color: #c8791f; }
 .member-avatar { width: 34px; height: 34px; border-radius: 50%; object-fit: cover; flex: none; background: var(--soft); }
 .member-avatar-initial { display: inline-flex; align-items: center; justify-content: center; font-weight: 700; color: var(--brand-dark); }
 .member.me { border-color: var(--brand); background: var(--soft); }
-.member-name { font-size: .85rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.member-role { font-size: .875rem; color: var(--muted); }
+.member-text { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.member-name { font-size: .875rem; font-weight: 600; overflow-wrap: anywhere; line-height: 1.35; }
+.member-role { font-size: .875rem; color: var(--muted); line-height: 1.35; overflow-wrap: anywhere; }
 .member-flags { font-size: .875rem; height: 1.2em; }
 .member.speaking { box-shadow: 0 0 0 2px var(--ok) inset; }
 .member.speaking .member-flags { animation: memberPulse 1.1s ease-in-out infinite; }

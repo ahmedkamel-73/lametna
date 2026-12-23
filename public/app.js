@@ -5488,8 +5488,12 @@ function renderMembers(members) {
       'div',
       { class: `member${isMe ? ' me' : ''}${state.speaking?.[member.peerId] ? ' speaking' : ''}` },
       avatarNode,
-      el('div', { class: 'member-name', text: member.name || 'ضيف' }),
-      el('div', { class: 'member-role', text: roleLabel ? `${roleLabel} · ${stateLabel}` : stateLabel }),
+      el(
+        'div',
+        { class: 'member-text' },
+        el('div', { class: 'member-name', text: member.name || 'ضيف' }),
+        el('div', { class: 'member-role', text: roleLabel ? `${roleLabel} · ${stateLabel}` : stateLabel })
+      ),
       el('div', { class: 'member-flags', text: flags })
     );
     node.dataset.peer = member.peerId;
