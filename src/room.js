@@ -123,6 +123,8 @@ export class RoomDO {
       muted: true,
       hand: false,
       micRequest: false,
+      // '' مفتوح، 'self' كتم نفسه، 'host' كتمه المضيف أو المضيف الشريك
+      mutedBy: '',
       sfuSession: '',
       sfuTrackName: '',
       joinedAt: Date.now(),
@@ -172,6 +174,13 @@ export class RoomDO {
 
       case 'mic': {
         const wantsUnmuted = !msg.muted;
+        if (wantsUnmuted && peer.mutedBy === 'host') {
+          return safeSend(ws, {
+            t: 'error',
+            code: 'muted_by_host',
+            message: 'كتمك المضيف. اطلب منه فك الكتم.',
+          });
+        }
         if (wantsUnmuted && peer.muted) {
           const speakers = this.members().filter((m) => m.peerId !== peer.peerId && !m.muted).length;
           if (speakers >= this.speakerCap()) {
@@ -184,6 +193,7 @@ export class RoomDO {
           }
         }
         peer.muted = !!msg.muted;
+        peer.mutedBy = peer.muted ? 'self' : '';
         if (!peer.muted) peer.micRequest = false;
         ws.serializeAttachment(peer);
         return this.broadcastPresence();
@@ -246,6 +256,7 @@ export class RoomDO {
           if (targetPeer.role === ROLE_COHOST && peer.role !== ROLE_HOST) continue;
           if (targetPeer.muted) continue;
           targetPeer.muted = true;
+          targetPeer.mutedBy = 'host';
           targetPeer.micRequest = false;
           target.serializeAttachment(targetPeer);
           safeSend(target, { t: 'force-mute', muted: true, by: peer.name });
@@ -291,6 +302,7 @@ export class RoomDO {
             });
           }
           targetPeer.muted = false;
+          targetPeer.mutedBy = '';
           target.serializeAttachment(targetPeer);
           safeSend(target, { t: 'force-unmute', by: peer.name });
         } else {
@@ -352,8 +364,71 @@ export class RoomDO {
           return safeSend(ws, { t: 'error', code: 'forbidden', message: 'المضيف وحده يكتم المضيف الشريك.' });
         }
         targetPeer.muted = true;
+        targetPeer.mutedBy = 'host';
+        targetPeer.micRequest = false;
         target.serializeAttachment(targetPeer);
         safeSend(target, { t: 'force-mute', muted: true, by: peer.name });
+        return this.broadcastPresence();
+      }
+
+      case 'unmute': {
+        if (peer.role !== ROLE_HOST && peer.role !== ROLE_COHOST) {
+          return safeSend(ws, { t: 'error', code: 'forbidden', message: 'فك الكتم للمضيف والمضيف الشريك فقط.' });
+        }
+        const target = this.findSocket(msg.target);
+        if (!target) return;
+        const targetPeer = target.deserializeAttachment();
+        if (!targetPeer || targetPeer.role === ROLE_HOST) return;
+        if (targetPeer.role === ROLE_COHOST && peer.role !== ROLE_HOST) {
+          return safeSend(ws, { t: 'error', code: 'forbidden', message: 'المضيف وحده يفك كتم المضيف الشريك.' });
+        }
+        if (!targetPeer.muted) {
+          return safeSend(ws, { t: 'notice', text: 'ميكروفون هذا العضو مفتوح بالفعل.' });
+        }
+        const speakers = this.members().filter((m) => m.peerId !== targetPeer.peerId && !m.muted).length;
+        if (speakers >= this.speakerCap()) {
+          return safeSend(ws, {
+            t: 'error',
+            code: 'mic_limit',
+            message: 'الحد الأقصى للمتحدثين مكتمل. اكتم أحد المتحدثين أولًا.',
+          });
+        }
+        targetPeer.muted = false;
+        targetPeer.mutedBy = '';
+        targetPeer.micRequest = false;
+        target.serializeAttachment(targetPeer);
+        safeSend(target, { t: 'force-unmute', by: peer.name });
+        return this.broadcastPresence();
+      }
+
+      case 'unmute-all': {
+        if (peer.role !== ROLE_HOST && peer.role !== ROLE_COHOST) {
+          return safeSend(ws, { t: 'error', code: 'forbidden', message: 'فك الكتم للمضيف والمضيف الشريك فقط.' });
+        }
+        let opened = 0;
+        let skipped = 0;
+        for (const target of this.ctx.getWebSockets()) {
+          const targetPeer = target.deserializeAttachment();
+          if (!targetPeer || targetPeer.peerId === peer.peerId) continue;
+          if (targetPeer.role === ROLE_HOST) continue;
+          if (targetPeer.role === ROLE_COHOST && peer.role !== ROLE_HOST) continue;
+          if (!targetPeer.muted) continue;
+          const speakers = this.members().filter((m) => m.peerId !== targetPeer.peerId && !m.muted).length;
+          if (speakers >= this.speakerCap()) {
+            skipped += 1;
+            continue;
+          }
+          targetPeer.muted = false;
+          targetPeer.mutedBy = '';
+          targetPeer.micRequest = false;
+          target.serializeAttachment(targetPeer);
+          safeSend(target, { t: 'force-unmute', by: peer.name });
+          opened += 1;
+        }
+        let text = 'لا يوجد مكتومون الآن.';
+        if (opened) text = `تم فك الكتم عن ${opened} ${opened === 1 ? 'عضو' : 'أعضاء'}.`;
+        if (skipped) text += ` و ${skipped} لسه مكتومين لأن الحد الأقصى للمتحدثين مكتمل.`;
+        safeSend(ws, { t: 'notice', text });
         return this.broadcastPresence();
       }
 

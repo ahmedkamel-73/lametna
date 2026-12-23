@@ -56,6 +56,7 @@ export class RoomClient extends EventTarget {
     this.sfu = { mode: 'mesh', publishSession: '', pubPc: null, subs: new Map(), speakerCap: 6, maxMembers: 10 };
     // تسجيل الغرفة: بيشتغل عند المضيف بس، و بيتبعت على أجزاء للسيرفر أول بأول
     this.micRequest = false;      // طلب ميكروفون معلق عند المضيف
+    this.mutedBy = '';            // '' مفتوح، 'self' كتم نفسه، 'host' كتمه المضيف
     this.levels = new Map();      // trackId -> محلل مستوى الصوت
     this.meterCtx = null;
     this.meterTimer = null;
@@ -289,11 +290,18 @@ export class RoomClient extends EventTarget {
         this.sfu.speakerCap = Number(msg.value) || this.sfu.speakerCap;
         this.emit('speaker-cap', { value: this.sfu.speakerCap });
         break;
-      case 'presence':
+      case 'presence': {
         this.members = msg.members || [];
+        const me = this.members.find((m) => m.peerId === this.self?.peerId);
+        if (me) {
+          this.muted = !!me.muted;
+          this.mutedBy = me.mutedBy || '';
+          if (me.role) this.self.role = me.role;
+        }
         this.emit('presence', { members: this.members });
         this.syncRecordingGraph();
         break;
+      }
       case 'signal':
         await this.onSignal(msg.from, msg.data);
         break;
@@ -318,12 +326,14 @@ export class RoomClient extends EventTarget {
         this.emit('role', { role: msg.role, reason: msg.reason });
         break;
       case 'force-mute':
-        this.applyMute(true);
+        this.mutedBy = 'host';
+        this.applyMute(true, true);
         this.emit('force-mute', { by: msg.by });
         break;
       case 'force-unmute':
         this.micRequest = false;
-        this.applyMute(false);
+        this.mutedBy = '';
+        this.applyMute(false, true);
         this.emit('force-unmute', { by: msg.by });
         break;
       case 'mic-request':
@@ -347,6 +357,12 @@ export class RoomClient extends EventTarget {
         break;
       case 'error':
         this.lastError = { code: msg.code, message: msg.message };
+        if (msg.code === 'muted_by_host') {
+          this.muted = true;
+          this.mutedBy = 'host';
+          if (this.stream) for (const track of this.stream.getAudioTracks()) track.enabled = false;
+          this.emit('mic', { muted: true });
+        }
         if (msg.code === 'mic_limit') {
           this.muted = true;
           if (this.stream) for (const track of this.stream.getAudioTracks()) track.enabled = false;
@@ -1314,10 +1330,11 @@ export class RoomClient extends EventTarget {
     this.send({ t: 'mic-decision', target: peerId, allow: !!allow });
   }
 
-  applyMute(muted) {
+  /** silent: الكتم جاي من السيرفر، فما بنبعتش تأكيد تاني يغيّر مصدر الكتم. */
+  applyMute(muted, silent = false) {
     this.muted = muted;
     if (this.stream) for (const track of this.stream.getAudioTracks()) track.enabled = !muted;
-    this.send({ t: 'mic', muted });
+    if (!silent) this.send({ t: 'mic', muted });
     this.emit('mic', { muted });
   }
 
@@ -1326,7 +1343,20 @@ export class RoomClient extends EventTarget {
       this.emit('server-error', { code: 'no_mic', message: 'المتصفح غير مسموح له باستخدام الميكروفون.' });
       return;
     }
+    // المكتوم بواسطة المضيف ما يقدرش يفتح ميكروفونه لوحده: يطلب من المضيف
+    if (this.muted && this.mutedBy === 'host') {
+      this.emit('server-error', { code: 'muted_by_host', message: 'كتمك المضيف. اطلب منه فك الكتم.' });
+      return;
+    }
     this.applyMute(!this.muted);
+  }
+
+  unmutePeer(peerId) {
+    this.send({ t: 'unmute', target: peerId });
+  }
+
+  unmuteAll() {
+    this.send({ t: 'unmute-all' });
   }
 
   toggleHand() {

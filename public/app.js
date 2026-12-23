@@ -3303,8 +3303,12 @@ function renderMembers(members) {
     const isMe = member.peerId === client?.self?.peerId;
     // الدور في مكانه، و حالة الصوت في مكانها: «متحدث» أو «الميكروفون مغلق»، لا «مستمع» بجانب «ميك مفتوح».
     const roleLabel = member.role === 'host' ? 'مضيف' : member.role === 'cohost' ? 'مضيف شريك' : '';
-    const stateLabel = member.muted ? 'الميكروفون مغلق' : 'متحدث';
-    const flags = `${member.muted ? '🔇' : '🎙️'}${member.hand ? ' ✋' : ''}${member.micRequest ? ' 🎤' : ''}`;
+    const stateLabel = member.muted
+      ? member.mutedBy === 'host'
+        ? 'مكتوم بواسطة المضيف'
+        : 'الميكروفون مغلق'
+      : 'متحدث';
+    const flags = `${member.muted ? (member.mutedBy === 'host' ? '🔒' : '🔇') : '🎙️'}${member.hand ? ' ✋' : ''}${member.micRequest ? ' 🎤' : ''}`;
     const node = el(
       'div',
       { class: `member${isMe ? ' me' : ''}${state.speaking?.[member.peerId] ? ' speaking' : ''}` },
@@ -3336,7 +3340,13 @@ function syncRoomControls() {
   const role = client.self?.role;
   const manager = role === 'host' || role === 'cohost';
   const muteAll = $('#mute-all');
-  if (muteAll) muteAll.hidden = !manager;
+  const unmuteAll = $('#unmute-all');
+  const others = (client.members || []).filter((m) => m.peerId !== client.self?.peerId && m.role !== 'host');
+  const hasOpen = others.some((m) => !m.muted);
+  const hasMuted = others.some((m) => m.muted);
+  if (muteAll) muteAll.hidden = !manager || !hasOpen;
+  if (unmuteAll) unmuteAll.hidden = !manager || !hasMuted;
+  updateMicButton();
   renderMicBar(manager);
 }
 
@@ -3373,7 +3383,9 @@ function renderMicBar(manager) {
     return;
   }
   if (client.muted && !client.micDenied) {
-    text.textContent = 'الميكروفون مغلق. تقدر تطلب الميكروفون من المضيف.';
+    text.textContent = client.mutedBy === 'host'
+      ? 'كتمك المضيف. تقدر تطلب منه فك الكتم.'
+      : 'الميكروفون مغلق. تقدر تطلب الميكروفون من المضيف.';
     ok.textContent = 'طلب الميكروفون';
     ok.hidden = false;
     ok.onclick = () => {
@@ -3445,6 +3457,12 @@ $('#react-bar')?.addEventListener('click', (event) => {
   client.react(button.dataset.react);
 });
 
+$('#unmute-all')?.addEventListener('click', () => {
+  const client = state.room;
+  if (!client) return;
+  client.unmuteAll();
+});
+
 $('#mute-all')?.addEventListener('click', () => {
   const client = state.room;
   if (!client) return;
@@ -3458,8 +3476,9 @@ function updateMicButton() {
   const muted = client?.muted ?? true;
   button.classList.toggle('off', muted);
   button.setAttribute('aria-pressed', String(!muted));
-  $('.ctrl-icon', button).textContent = muted ? '🔇' : '🎙️';
-  $('.ctrl-label', button).textContent = muted ? 'الميكروفون مغلق' : 'متحدث';
+  const byHost = muted && client?.mutedBy === 'host';
+  $('.ctrl-icon', button).textContent = byHost ? '🔒' : muted ? '🔇' : '🎙️';
+  $('.ctrl-label', button).textContent = byHost ? 'مكتوم بواسطة المضيف' : muted ? 'الميكروفون مغلق' : 'متحدث';
   updateRoomMini();
 }
 
@@ -3666,6 +3685,12 @@ function openMemberSheet(member, isMe) {
     if (!canManage) button.hidden = true;
     if (act === 'promote' && (member.role !== 'listener' || myRole !== 'host')) button.hidden = true;
     if (act === 'demote' && (member.role !== 'cohost' || myRole !== 'host')) button.hidden = true;
+    if (act === 'mute') {
+      // الزرار بيتبدّل حسب حالة العضو: كتم و لا فك كتم
+      button.textContent = member.muted ? 'فك الكتم' : 'كتم الميكروفون';
+      button.classList.toggle('danger', !member.muted);
+      button.classList.toggle('primary', !!member.muted);
+    }
   }
 
   sheet.onclick = (event) => {
@@ -3679,7 +3704,10 @@ function openMemberSheet(member, isMe) {
       if (act === 'cancel') return;
       if (act === 'promote') client.promote(member.peerId);
       if (act === 'demote') client.demote(member.peerId);
-      if (act === 'mute') client.mutePeer(member.peerId);
+      if (act === 'mute') {
+        if (member.muted) client.unmutePeer(member.peerId);
+        else client.mutePeer(member.peerId);
+      }
       if (act === 'kick' && confirm(`${member.name} سيخرج من الغرفة`)) client.kick(member.peerId);
     };
   });
