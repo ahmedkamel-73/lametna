@@ -6331,7 +6331,7 @@ function restoreFromHash() {
   if (!hash) return;
   if (hash.startsWith('room/')) {
     const code = hash.slice(5).toUpperCase();
-    if (/^[A-Z0-9]{4,12}$/.test(code)) {
+    if (/^[A-Z0-9-]{4,12}$/.test(code)) {
       switchView('rooms');
       openRoom(code);
     }
@@ -6364,6 +6364,7 @@ async function openThreadByCode(code) {
 }
 
 async function boot() {
+  window.__boot = 'started';
   try {
     const data = await api('/api/me');
     state.me = data.user;
@@ -6387,7 +6388,9 @@ async function boot() {
       })
       .catch(() => {});
     // أول مرة نسخة جديدة تاخد السيطرة: نعيد التحميل مرة واحدة بس (بحماية من التكرار)
-    if (!window.__swReloaded) {
+    // لو مفيش controller قبل كده، دي أول تثبيت مش تحديث — ما نعملش reload عشان ما يبقاش loop
+    const hadController = !!navigator.serviceWorker.controller;
+    if (!window.__swReloaded && hadController) {
       navigator.serviceWorker.addEventListener('controllerchange', () => {
         if (window.__swReloaded) return;
         window.__swReloaded = true;

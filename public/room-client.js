@@ -28,8 +28,7 @@ function platformName() {
   return 'desktop';
 }
 
-export 
-// تقليل استهلاك النت: Opus أحادي 24 كيلوبت/ثانية + كتم الصمت (DTX)
+// تقليل استهلاك النت: Opus أحادي 32 كيلوبت/ثانية + كتم الصمت (DTX)
 
 // ===== اشتراك أعلى 3 متكلمين (active-speaker subscription) =====
 // بنقيس مستوى الصوت من getSynchronizationSources، و بنحتفظ بأعلى 3 بس.
@@ -61,7 +60,7 @@ function tuneOpus(sdp, kbps) {
   return sdp.replace('a=rtpmap:' + pt + ' opus/48000/2', 'a=rtpmap:' + pt + ' opus/48000/2\r\na=fmtp:' + pt + ' ' + params);
 }
 
-class RoomClient extends EventTarget {
+export class RoomClient extends EventTarget {
   constructor(code) {
     super();
     this.code = code;

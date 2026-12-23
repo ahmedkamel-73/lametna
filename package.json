@@ -1,18 +1,19 @@
 {
   "name": "lametna",
-  "version": "2.38.3",
+  "version": "2.39.0",
   "private": true,
   "description": "لمتنا — مساحة حرة للحديث: تايملاين + غرف صوتية (Worker + D1 + Durable Object)",
   "type": "module",
   "scripts": {
     "dev": "wrangler dev",
-    "deploy": "node scripts/check-msa.mjs && wrangler deploy",
+    "deploy": "node scripts/check-msa.mjs && node scripts/check-exports.mjs && wrangler deploy",
     "db:local": "wrangler d1 migrations apply lametna --local",
     "db:remote": "wrangler d1 migrations apply lametna --remote",
     "test:local": "node test/e2e.mjs --base http://127.0.0.1:8787",
     "test:live": "node test/e2e.mjs --base https://lametna.us.ci",
     "check:msa": "node scripts/check-msa.mjs",
-    "strings": "node scripts/ui-strings.mjs --out docs/ui-strings.txt"
+    "strings": "node scripts/ui-strings.mjs --out docs/ui-strings.txt",
+    "check:exports": "node scripts/check-exports.mjs"
   },
   "devDependencies": {
     "wrangler": "^4.0.0"
