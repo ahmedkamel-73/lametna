@@ -56,7 +56,12 @@ export class RoomClient extends EventTarget {
     this.sfu = { mode: 'mesh', publishSession: '', pubPc: null, subs: new Map(), speakerCap: 6, maxMembers: 10 };
     // تسجيل الغرفة: بيشتغل عند المضيف بس، و بيتبعت على أجزاء للسيرفر أول بأول
     this.rec = { on: false, id: '', recorder: null, ctx: null, dest: null, sources: new Map(), seq: 0, queue: [], busy: false, mime: '', startedAt: 0, sent: 0, failed: 0, roomState: { on: false } };
-    this.onPageHide = () => this.flushRecording(true);
+    this.onPageHide = () => {
+      // بنسجّل بس لما الصفحة تختفي، و إلا الحدث بيجي مرتين و بيلخبط الطابور
+      if (!this.rec.on) return;
+      if (document.visibilityState === 'visible') return;
+      this.flushRecording(true);
+    };
   }
 
   emit(type, detail = {}) {
@@ -715,14 +720,143 @@ export class RoomClient extends EventTarget {
     }
   }
 
-  async startRecording() {
+  /** تشخيص على السيرفر: نسجّل سبب الفشل بالظبط بدل ما نخمّن. */
+  diag(event, detail = {}) {
+    try {
+      const body = JSON.stringify({
+        event,
+        recordingId: this.rec?.id || '',
+        detail: JSON.stringify(detail).slice(0, 700),
+      });
+      fetch(`/api/rooms/${encodeURIComponent(this.code)}/recording/diag`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'content-type': 'application/json' },
+        body,
+        keepalive: true,
+      }).catch(() => {});
+    } catch {
+      /* التشخيص مش حرج */
+    }
+  }
+
+  /** مصادر الصوت الحقيقية اللي ممكن تتسجل الآن (ميكروفونك + المشاركين). */
+  audibleTracks() {
+    const tracks = [];
+    for (const stream of this.recordingStreams()) {
+      for (const track of stream.getAudioTracks()) {
+        if (track.readyState === 'live' && track.enabled) tracks.push(track);
+      }
+    }
+    return tracks;
+  }
+
+  /** تنظيف خلّاط الصوت من غير ما نستنى close(): على أندرويد ممكن يعلّق للأبد. */
+  disposeGraph() {
+    for (const source of this.rec.sources?.values?.() || []) {
+      try {
+        source.disconnect();
+      } catch {
+        /* ignore */
+      }
+    }
+    this.rec.sources = new Map();
+    const ctx = this.rec.ctx;
+    this.rec.ctx = null;
+    this.rec.dest = null;
+    if (ctx) {
+      try {
+        Promise.resolve(ctx.close()).catch(() => {});
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+
+  /** إلغاء تسجيل فاشل: بنقفل الصف على السيرفر (و السيرفر بيحذفه لو فاضي). */
+  async abortRecording(reason = 'abort') {
+    clearTimeout(this.rec.watch);
+    clearInterval(this.rec.beat);
+    window.removeEventListener('pagehide', this.onPageHide);
+    document.removeEventListener('visibilitychange', this.onPageHide);
+    try {
+      if (this.rec.recorder && this.rec.recorder.state !== 'inactive') this.rec.recorder.stop();
+    } catch {
+      /* ignore */
+    }
+    const id = this.rec.id;
+    this.rec.on = false;
+    this.rec.id = '';
+    this.rec.recorder = null;
+    this.disposeGraph();
+    this.diag('aborted', { reason });
+    if (id) {
+      try {
+        await fetch(`/api/rooms/${encodeURIComponent(this.code)}/recording/${id}/stop`, {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'content-type': 'application/json' },
+          body: '{}',
+          keepalive: true,
+        });
+      } catch {
+        /* السيرفر بيقفل الصف لوحده بعد دقيقة */
+      }
+      this.ws?.send(JSON.stringify({ t: 'recording', on: false, id }));
+    }
+    this.emit('recording', { on: false, id: '', mine: true, saved: null, empty: true });
+  }
+
+  /**
+   * بدء التسجيل. لازم صوت حقيقي في الغرفة: من غير صوت كان التسجيل بيتحفظ صفر بايت
+   * و يفضل معلّق في «تسجيلاتي».
+   */
+  async startRecording(opts = {}) {
     if (this.rec.on) return this.rec.id;
     if (!this.isHost()) throw new Error('التسجيل للمضيف وحده.');
     if (typeof MediaRecorder === 'undefined' || !(window.AudioContext || window.webkitAudioContext)) {
-      throw new Error('هذا المتصفح لا يدعم التسجيل.');
+      throw new Error('هذا المتصفح لا يدعم تسجيل الصوت.');
     }
     const mime = this.recMime();
     if (!mime) throw new Error('هذا المتصفح لا يدعم تسجيل الصوت.');
+
+    const tracks = this.audibleTracks();
+    if (!tracks.length) {
+      const reason = this.micDenied ? 'mic_denied' : this.muted ? 'muted_no_peers' : 'no_audio';
+      this.diag('start_blocked', {
+        reason,
+        tracks: 0,
+        micDenied: !!this.micDenied,
+        muted: !!this.muted,
+        peers: this.peers.size,
+        sfu: this.sfu.subs.size,
+      });
+      if (this.micDenied) {
+        throw new Error(
+          'التسجيل يحتاج ميكروفونًا. اسمح للمتصفح باستخدام الميكروفون من إعدادات الموقع، ثم أعد المحاولة.'
+        );
+      }
+      if (this.muted) {
+        throw new Error('أنت مكتوم ولا يوجد مشارك آخر، فلا يوجد صوت للتسجيل. افتح الميكروفون أولًا.');
+      }
+      throw new Error('لا يوجد صوت في الغرفة الآن. افتح الميكروفون أو انتظر انضمام مشارك، ثم ابدأ التسجيل.');
+    }
+
+    // سياق الصوت لازم يشتغل في نفس لحظة الضغط؛ لو اتأخر أندرويد بيسيبه موقوف و ما بيتسجلش أي بايت
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    let ctx = opts.ctx && opts.ctx.state !== 'closed' ? opts.ctx : null;
+    if (!ctx) ctx = new Ctx();
+    if (ctx.state !== 'running') {
+      try {
+        await ctx.resume();
+      } catch {
+        /* نحاول نتحقق تحت */
+      }
+    }
+    if (ctx.state !== 'running') {
+      this.diag('start_blocked', { reason: `ctx_${ctx.state}` });
+      throw new Error('لم يستطع المتصفح تشغيل الصوت. اضغط زر التسجيل مرة أخرى.');
+    }
 
     const res = await fetch(`/api/rooms/${encodeURIComponent(this.code)}/recording/start`, {
       method: 'POST',
@@ -733,34 +867,77 @@ export class RoomClient extends EventTarget {
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.message || 'تعذّر بدء التسجيل.');
 
-    const ctx = new (window.AudioContext || window.webkitAudioContext)();
-    if (ctx.state === 'suspended') await ctx.resume().catch(() => {});
     this.rec.ctx = ctx;
     this.rec.dest = ctx.createMediaStreamDestination();
     this.rec.sources = new Map();
-    // مصدر صامت: من غيره، لو مفيش ميكروفون و لا مشاركين، المسجل ما بيسجلش أي بايت
-    this.rec.keepAlive = ctx.createConstantSource();
-    const silent = ctx.createGain();
-    silent.gain.value = 0;
-    this.rec.keepAlive.connect(silent).connect(this.rec.dest);
-    this.rec.keepAlive.start();
     this.rec.id = data.recording.id;
     this.rec.mime = mime;
     this.rec.seq = 0;
     this.rec.queue = [];
     this.rec.sent = 0;
     this.rec.failed = 0;
+    this.rec.chunks = 0;
     this.rec.startedAt = Date.now();
     this.rec.on = true;
     this.syncRecordingGraph();
+    this.diag('start_ok', {
+      mime,
+      ctx: ctx.state,
+      tracks: tracks.length,
+      peers: this.peers.size,
+      sfu: this.sfu.subs.size,
+    });
 
-    const recorder = new MediaRecorder(this.rec.dest.stream, { mimeType: mime, audioBitsPerSecond: 32000 });
+    let recorder;
+    try {
+      recorder = new MediaRecorder(this.rec.dest.stream, { mimeType: mime, audioBitsPerSecond: 32000 });
+    } catch (error) {
+      this.diag('recorder_init_failed', { name: error?.name || '', message: String(error?.message || '').slice(0, 200) });
+      await this.abortRecording('recorder_init');
+      throw new Error('تعذّر تشغيل المسجل في هذا المتصفح.');
+    }
     this.rec.recorder = recorder;
     recorder.addEventListener('dataavailable', (event) => {
-      if (event.data && event.data.size) this.queueRecordingChunk(event.data);
+      if (event.data && event.data.size) {
+        this.rec.chunks = (this.rec.chunks || 0) + 1;
+        if (this.rec.chunks === 1) {
+          this.diag('first_chunk', { size: event.data.size, ms: Date.now() - this.rec.startedAt });
+        }
+        this.queueRecordingChunk(event.data);
+      } else {
+        this.diag('empty_chunk', { ms: Date.now() - this.rec.startedAt });
+      }
     });
-    recorder.addEventListener('error', () => this.emit('notice', { text: 'حدثت مشكلة في التسجيل.' }));
-    recorder.start(10000); // جزء كل 10 ثوانٍ: لو النت قطع نخسر ثواني مش التسجيل كله
+    recorder.addEventListener('error', (event) => {
+      this.diag('recorder_error', {
+        name: event?.error?.name || '',
+        message: String(event?.error?.message || '').slice(0, 200),
+      });
+      this.emit('notice', { text: 'حدثت مشكلة في التسجيل، فأُوقف التسجيل.' });
+      this.stopRecording({ reason: 'recorder_error' }).catch(() => {});
+    });
+    recorder.start(6000); // جزء كل 6 ثوانٍ: لو الصفحة اتقفلت نخسر ثواني مش التسجيل كله
+    this.diag('recorder_started', { state: recorder.state, timeslice: 6000 });
+
+    // لو مفيش أي بايت وصل: التسجيل فاشل، فبنقفله و بنحذفه بدل ما يفضل معلّق
+    this.rec.watch = setTimeout(() => {
+      if (!this.rec.on || (this.rec.chunks || 0) > 0) return;
+      this.diag('watchdog_no_audio', { ms: Date.now() - this.rec.startedAt, ctx: ctx.state, rec: recorder.state });
+      this.emit('notice', { text: 'لم يصل أي صوت من الميكروفون، فأُلغي التسجيل ولم يُحفظ شيء.' });
+      this.stopRecording({ reason: 'no_audio' }).catch(() => {});
+    }, 10000);
+
+    // نبضة كل 15 ثانية: السيرفر بيعرف بيها إن التسجيل لسه شغال، و لو الصفحة اتقفلت بيقفله
+    this.rec.beat = setInterval(() => {
+      if (!this.rec.on || !this.rec.id) return;
+      fetch(`/api/rooms/${encodeURIComponent(this.code)}/recording/${this.rec.id}/heartbeat`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'content-type': 'application/json' },
+        body: '{}',
+        keepalive: true,
+      }).catch(() => {});
+    }, 15000);
 
     window.addEventListener('pagehide', this.onPageHide);
     document.addEventListener('visibilitychange', this.onPageHide);
@@ -781,6 +958,7 @@ export class RoomClient extends EventTarget {
     while (this.rec.queue.length) {
       const item = this.rec.queue[0];
       let ok = false;
+      let status = 0;
       for (let attempt = 0; attempt < 3 && !ok; attempt++) {
         try {
           const res = await fetch(
@@ -793,20 +971,25 @@ export class RoomClient extends EventTarget {
             }
           );
           ok = res.ok;
+          status = res.status;
         } catch {
           ok = false;
+          status = 0;
         }
         if (!ok) await new Promise((resolve) => setTimeout(resolve, 800 * (attempt + 1)));
       }
       if (ok) this.rec.sent += 1;
-      else this.rec.failed += 1;
+      else {
+        this.rec.failed += 1;
+        this.diag('chunk_failed', { seq: item.seq, size: item.blob.size, status });
+      }
       this.rec.queue.shift();
       this.emit('recording-progress', { sent: this.rec.sent, failed: this.rec.failed, pending: this.rec.queue.length });
     }
     this.rec.busy = false;
   }
 
-  /** إرسال آخر جزء قبل ما الصفحة تتقفل (الغرفة بتتقفل أو النت بيقطع). */
+  /** إرسال آخر جزء و إغلاق التسجيل قبل ما الصفحة تتقفل (الغرفة بتتقفل أو الصفحة بتتخفي). */
   flushRecording(beacon = false) {
     if (!this.rec.on || !this.rec.recorder) return;
     try {
@@ -814,66 +997,83 @@ export class RoomClient extends EventTarget {
     } catch {
       /* ignore */
     }
-    if (beacon && this.rec.queue.length) {
-      const item = this.rec.queue[this.rec.queue.length - 1];
+    if (!beacon) return;
+    const base = `/api/rooms/${encodeURIComponent(this.code)}/recording/${this.rec.id}`;
+    while (this.rec.queue.length) {
+      const item = this.rec.queue.shift();
       try {
-        navigator.sendBeacon?.(
-          `/api/rooms/${encodeURIComponent(this.code)}/recording/${this.rec.id}/chunk?seq=${item.seq}`,
-          item.blob
-        );
-        this.rec.queue.pop();
+        navigator.sendBeacon?.(`${base}/chunk?seq=${item.seq}`, item.blob);
       } catch {
         /* مش حرج: الأجزاء اللي قبل كده محفوظة */
       }
     }
+    // إغلاق التسجيل: من غيره الصف بيفضل «جارٍ» لحد ما السيرفر يقفله لوحده
+    try {
+      navigator.sendBeacon?.(`${base}/stop`, new Blob(['{}'], { type: 'application/json' }));
+    } catch {
+      /* ignore */
+    }
+    this.diag('pagehide_stop', { sent: this.rec.sent, failed: this.rec.failed });
   }
 
-  async stopRecording() {
+  /** إيقاف التسجيل و حفظه. الإيقاف بيوصل السيرفر قبل أي حاجة تانية ممكن تعلّق. */
+  async stopRecording(opts = {}) {
     if (!this.rec.on) return null;
     this.rec.on = false;
+    clearTimeout(this.rec.watch);
+    clearInterval(this.rec.beat);
     window.removeEventListener('pagehide', this.onPageHide);
     document.removeEventListener('visibilitychange', this.onPageHide);
+    const id = this.rec.id;
+    const code = this.code;
     try {
       if (this.rec.recorder && this.rec.recorder.state !== 'inactive') this.rec.recorder.stop();
     } catch {
       /* ignore */
     }
-    await new Promise((resolve) => setTimeout(resolve, 400));
+    await new Promise((resolve) => setTimeout(resolve, 600));
     await this.pumpRecording();
-    for (const source of this.rec.sources.values()) {
+    this.rec.recorder = null;
+    this.disposeGraph();
+
+    let data = null;
+    let ok = false;
+    try {
+      const res = await fetch(`/api/rooms/${encodeURIComponent(code)}/recording/${id}/stop`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'content-type': 'application/json' },
+        body: '{}',
+        keepalive: true,
+      });
+      ok = res.ok;
+      data = await res.json().catch(() => ({}));
+    } catch {
+      ok = false;
+    }
+    if (!ok) {
       try {
-        source.disconnect();
+        navigator.sendBeacon?.(
+          `/api/rooms/${encodeURIComponent(code)}/recording/${id}/stop`,
+          new Blob(['{}'], { type: 'application/json' })
+        );
       } catch {
         /* ignore */
       }
     }
-    this.rec.sources.clear();
-    try {
-      this.rec.keepAlive?.stop();
-      this.rec.keepAlive?.disconnect();
-    } catch {
-      /* ignore */
-    }
-    this.rec.keepAlive = null;
-    try {
-      await this.rec.ctx?.close();
-    } catch {
-      /* ignore */
-    }
-    this.rec.ctx = null;
-    this.rec.dest = null;
-
-    const res = await fetch(`/api/rooms/${encodeURIComponent(this.code)}/recording/${this.rec.id}/stop`, {
-      method: 'POST',
-      credentials: 'same-origin',
-      headers: { 'content-type': 'application/json' },
-      body: '{}',
+    this.diag('stop', {
+      reason: opts.reason || 'user',
+      ok,
+      sent: this.rec.sent,
+      failed: this.rec.failed,
+      empty: !!(data && data.empty),
     });
-    const data = await res.json().catch(() => ({}));
-    this.ws?.send(JSON.stringify({ t: 'recording', on: false, id: this.rec.id }));
-    const recording = data.recording || null;
+    this.ws?.send(JSON.stringify({ t: 'recording', on: false, id }));
     this.rec.id = '';
-    this.emit('recording', { on: false, id: '', mine: true, saved: data.empty ? null : recording, empty: !!data.empty });
+    const recording = data?.recording || null;
+    const empty = !!(data && data.empty);
+    this.emit('recording', { on: false, id: '', mine: true, saved: empty ? null : recording, empty });
+    if (!ok && !recording) return null;
     return recording;
   }
 

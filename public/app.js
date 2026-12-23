@@ -2114,18 +2114,48 @@ $('#rec-toggle').addEventListener('click', async () => {
   const client = state.room;
   if (!client) return;
   const button = $('#rec-toggle');
+  if (client.rec.on) {
+    button.disabled = true;
+    try {
+      await client.stopRecording();
+    } catch (error) {
+      toast(error.message, true);
+    } finally {
+      button.disabled = false;
+    }
+    return;
+  }
+  // سياق الصوت بيتعمل هنا فورًا في نفس لحظة الضغط: أندرويد بيعطّله لو اتأخر
+  // لحد بعد انتظار الشبكة، و بعدها المسجل بيسجل صفر بايت.
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  let ctx = null;
+  try {
+    ctx = Ctx ? new Ctx() : null;
+    if (ctx && ctx.state !== 'running') ctx.resume().catch(() => {});
+  } catch {
+    ctx = null;
+  }
+  const ok = confirm('سيبدأ التسجيل، وسيرى كل من في الغرفة أن التسجيل جارٍ. هل نبدأ؟');
+  if (!ok) {
+    try {
+      ctx?.close?.();
+    } catch {
+      /* ignore */
+    }
+    return;
+  }
   button.disabled = true;
   try {
-    if (client.rec.on) {
-      await client.stopRecording();
-    } else {
-      const ok = confirm('سيبدأ التسجيل، وسيرى كل من في الغرفة أن التسجيل جارٍ. هل نبدأ؟');
-      if (!ok) return;
-      await client.startRecording();
-      toast('بدأ التسجيل');
-    }
+    await client.startRecording({ ctx });
+    toast('بدأ التسجيل');
   } catch (error) {
+    try {
+      ctx?.close?.();
+    } catch {
+      /* ignore */
+    }
     toast(error.message, true);
+    showRoomNotice(error.message);
   } finally {
     button.disabled = false;
   }
@@ -3094,7 +3124,7 @@ function openRoom(code) {
     button.setAttribute('aria-pressed', on ? 'true' : 'false');
     button.querySelector('.ctrl-label').textContent = on ? 'إيقاف التسجيل' : 'تسجيل';
     if (!on && event.detail.empty) {
-      toast('لم يُسجَّل أي صوت، فلا يوجد تسجيل محفوظ', true);
+      toast('لم يُحفظ أي صوت، فلا يوجد تسجيل. تأكد من فتح الميكروفون ثم أعد المحاولة.', true);
       loadRoomRecordings(code);
     } else if (!on && event.detail.saved) {
       toast('تم حفظ التسجيل');
@@ -3358,11 +3388,11 @@ $('#room-mini-leave').addEventListener('click', () => leaveRoom(false));
 window.addEventListener('resize', () => { syncNavHeight(); syncMiniHeight(); });
 syncNavHeight();
 
-function leaveRoom(silent) {
+async function leaveRoom(silent) {
   if (state.room) {
-    // لو التسجيل شغال، بنقفله و بنحفظ اللي اتسجل قبل المغادرة
+    // لو التسجيل شغال، بنقفله و بنحفظ اللي اتسجل قبل المغادرة (بنستنى الحفظ قبل الخروج)
     if (state.room.rec?.on) {
-      state.room.stopRecording().catch(() => {});
+      await state.room.stopRecording().catch(() => {});
     }
     state.room.closedByMe = true;
     state.room.leave();

@@ -1941,10 +1941,29 @@ async function listRooms(request, env) {
 const REC_MAX_CHUNK = 4 * 1024 * 1024;          // أقصى حجم جزء واحد (10 ثوانٍ تقريبًا)
 const REC_MAX_BYTES = 200 * 1024 * 1024;        // أقصى حجم للتسجيل الواحد
 const REC_MAX_MS = 3 * 60 * 60 * 1000;          // أقصى مدة 3 ساعات
-const REC_STALE_MS = 2 * 60 * 1000;             // تسجيل حي مفيش منه جزء جديد من دقيقتين = اتقفل
+const REC_STALE_MS = 60 * 1000;                 // تسجيل حي مفيش منه جزء و لا نبضة دقيقة = اتقفل
 
 function partKey(rec, seq) {
   return `rec/${rec.host_id}/${rec.id}/${String(seq).padStart(5, '0')}.part`;
+}
+
+/** حذف تسجيل بكل أجزائه (من قاعدة البيانات و من R2). */
+async function purgeRecording(env, rec) {
+  if (!rec) return 0;
+  const { results } = await env.DB.prepare('SELECT seq FROM room_recording_parts WHERE recording_id = ?')
+    .bind(rec.id)
+    .all();
+  const keys = (results || []).map((row) => partKey(rec, row.seq));
+  for (const key of keys) {
+    try {
+      await env.MEDIA.delete(key);
+    } catch {
+      /* نكمل الباقي */
+    }
+  }
+  await env.DB.prepare('DELETE FROM room_recording_parts WHERE recording_id = ?').bind(rec.id).run();
+  await env.DB.prepare('DELETE FROM room_recordings WHERE id = ?').bind(rec.id).run();
+  return keys.length;
 }
 
 function recStamp(rec) {
@@ -1976,12 +1995,19 @@ async function getRecording(env, id) {
   return await env.DB.prepare('SELECT * FROM room_recordings WHERE id = ?').bind(id).first();
 }
 
-/** التسجيل الحي اللي اتقطع (قفل الغرفة أو النت) بيتقفل كـ«انتهى» عشان يظهر في تسجيلاتي. */
+/**
+ * التسجيل الحي اللي اتقطع (قفل الغرفة أو النت) بيتقفل كـ«انتهى» عشان يظهر في تسجيلاتي.
+ * و لو مفيش فيه أي صوت (مفيش أجزاء أو حجمها صفر) بيتحذف خالص بدل ما يفضل صف فاضي معلّق.
+ */
 async function settleRecording(env, rec) {
   if (!rec || rec.status !== 'live') return rec;
-  const last = rec.last_part_at || rec.started_at;
+  const last = Math.max(rec.last_part_at || 0, rec.heartbeat_at || 0, rec.started_at || 0);
   if (Date.now() - last < REC_STALE_MS) return rec;
-  const endedAt = last;
+  if (!rec.parts || !rec.size_bytes) {
+    await purgeRecording(env, rec);
+    return null;
+  }
+  const endedAt = rec.last_part_at || last;
   const duration = Math.max(0, Math.min(REC_MAX_MS, endedAt - rec.started_at));
   await env.DB.prepare(
     "UPDATE room_recordings SET status = 'ended', ended_at = ?, duration_ms = ? WHERE id = ? AND status = 'live'"
@@ -1989,6 +2015,35 @@ async function settleRecording(env, rec) {
     .bind(endedAt, duration, rec.id)
     .run();
   return { ...rec, status: 'ended', ended_at: endedAt, duration_ms: duration };
+}
+
+/** نبضة حياة من المتصفح أثناء التسجيل: تثبت إن الصفحة لسه فاتحة و بتسجل. */
+async function heartbeatRoomRecording(request, env, code, id) {
+  const user = await requireUser(request, env);
+  await hostRoom(env, user, code);
+  const rec = await getRecording(env, id);
+  if (!rec || rec.room_code !== code) throw new HttpError(404, 'not_found', 'التسجيل غير موجود.');
+  if (rec.host_id !== user.id) throw new HttpError(403, 'host_only', 'التسجيل للمضيف وحده.');
+  if (rec.status !== 'live') return json({ ok: true, status: rec.status });
+  await env.DB.prepare('UPDATE room_recordings SET heartbeat_at = ? WHERE id = ?').bind(now(), rec.id).run();
+  return json({ ok: true, status: 'live', parts: rec.parts || 0, size_bytes: rec.size_bytes || 0 });
+}
+
+/** سجل تشخيص من المتصفح: بيسجّل سبب الفشل بالظبط بدل التخمين. */
+async function recordingDiag(request, env, code) {
+  const user = await requireUser(request, env);
+  await hostRoom(env, user, code);
+  const body = await readJson(request).catch(() => ({}));
+  const event = String(body.event || '').slice(0, 40);
+  if (!event) throw new HttpError(400, 'bad_event', 'الحدث مطلوب.');
+  const detail = String(body.detail || '').slice(0, 800);
+  const ua = String(request.headers.get('user-agent') || '').slice(0, 300);
+  await env.DB.prepare(
+    'INSERT INTO recording_diag (id, room_code, recording_id, user_id, event, detail, ua, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+  )
+    .bind(newId(), code, String(body.recordingId || '').slice(0, 64), user.id, event, detail, ua, now())
+    .run();
+  return json({ ok: true });
 }
 
 async function startRoomRecording(request, env, code) {
@@ -2075,14 +2130,13 @@ async function stopRoomRecording(request, env, code, id) {
     await env.DB.prepare(
       "UPDATE room_recordings SET status = 'ended', ended_at = ?, duration_ms = ? WHERE id = ? AND status = 'live'"
     )
-      .bind(ts, duration, rec.id)
+      .bind(end, duration, rec.id)
       .run();
   }
   const after = await getRecording(env, id);
-  // تسجيل ما فيهوش أي جزء = مفيش صوت اتسجل، فما بنسيبش صف فاضي في «تسجيلاتي»
-  if (after && !after.parts) {
-    await env.DB.prepare('DELETE FROM room_recording_parts WHERE recording_id = ?').bind(id).run();
-    await env.DB.prepare('DELETE FROM room_recordings WHERE id = ?').bind(id).run();
+  // تسجيل بلا صوت (مفيش أجزاء أو حجمها صفر) بيترفض و بيتحذف: ما بنسيبش صف فاضي في «تسجيلاتي»
+  if (after && (!after.parts || !after.size_bytes)) {
+    await purgeRecording(env, after);
     return json({ empty: true, recording: null });
   }
   return json({ recording: recStamp(after) });
@@ -2111,8 +2165,10 @@ async function myRecordings(request, env, url) {
 
 async function recordingAudio(request, env, id, url) {
   const user = await requireUser(request, env);
-  const rec = await settleRecording(env, await getRecording(env, id));
-  if (!rec) throw new HttpError(404, 'not_found', 'التسجيل غير موجود.');
+  const row = await getRecording(env, id);
+  if (!row) throw new HttpError(404, 'not_found', 'التسجيل غير موجود.');
+  const rec = await settleRecording(env, row);
+  if (!rec) throw new HttpError(404, 'empty', 'التسجيل فارغ.');
   if (rec.host_id !== user.id) throw new HttpError(403, 'host_only', 'التسجيل للمضيف وحده.');
 
   const { results } = await env.DB.prepare(
@@ -3707,6 +3763,14 @@ export async function handleApi(request, env, ctx, url) {
     const recStopMatch = /^\/api\/rooms\/([A-Za-z0-9-]{4,12})\/recording\/([\w-]{8,64})\/stop$/.exec(path);
     if (recStopMatch && method === 'POST') {
       return await stopRoomRecording(request, env, recStopMatch[1].toUpperCase(), recStopMatch[2]);
+    }
+    const recBeatMatch = /^\/api\/rooms\/([A-Za-z0-9-]{4,12})\/recording\/([\w-]{8,64})\/heartbeat$/.exec(path);
+    if (recBeatMatch && method === 'POST') {
+      return await heartbeatRoomRecording(request, env, recBeatMatch[1].toUpperCase(), recBeatMatch[2]);
+    }
+    const recDiagMatch = /^\/api\/rooms\/([A-Za-z0-9-]{4,12})\/recording\/diag$/.exec(path);
+    if (recDiagMatch && method === 'POST') {
+      return await recordingDiag(request, env, recDiagMatch[1].toUpperCase());
     }
     const roomRecsMatch = /^\/api\/rooms\/([A-Za-z0-9-]{4,12})\/recordings$/.exec(path);
     if (roomRecsMatch && method === 'GET') {
