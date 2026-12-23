@@ -40,5 +40,9 @@ class_name = "RoomDO"
 tag = "v1"
 new_sqlite_classes = ["RoomDO"]
 
+# مهمة دورية: تحديث الأخبار + تذكيرات اللمة + فتح غرفتها في ميعادها
+[triggers]
+crons = ["*/5 * * * *"]
+
 [observability]
 enabled = true

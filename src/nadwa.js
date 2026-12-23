@@ -282,13 +282,13 @@ function reminderText(settings, next, kind) {
   };
 }
 
-async function broadcastNadwa(env, payload) {
+async function broadcastNadwa(env, payload, url = '/nadwa') {
   const rows = await env.DB.prepare('SELECT DISTINCT user_id FROM push_subscriptions').all();
   const ids = (rows.results || []).map((r) => r.user_id).filter(Boolean);
   let sent = 0;
   for (const id of ids.slice(0, 500)) {
     try {
-      await sendPushToUser(env, id, { ...payload, url: '/?nadwa=1' });
+      await sendPushToUser(env, id, { ...payload, url });
       sent++;
     } catch {
       /* مشترك واحد فشل ما يوقفش الباقي */
@@ -316,9 +316,73 @@ export async function maybeSendNadwaReminders(env) {
     await env.DB.prepare('INSERT OR IGNORE INTO nadwa_reminders (episode_date, kind, sent_at) VALUES (?, ?, ?)')
       .bind(next.dateKey, item.kind, t)
       .run();
-    total += await broadcastNadwa(env, reminderText(settings, next, item.kind));
+    const roomCode = await nadwaRoomCode(env, next.dateKey);
+    const url = roomCode ? `/#room/${roomCode}` : '/nadwa';
+    total += await broadcastNadwa(env, reminderText(settings, next, item.kind), url);
   }
   return { sent: total };
+}
+
+
+// ===== اللمة الأسبوعية: غرفة صوتية بتتفتح تلقائيًا في ميعادها =====
+const AR_MONTHS = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
+
+function episodeDateText(dateKey) {
+  const [y, m, d] = String(dateKey || '').split('-').map(Number);
+  if (!y || !m || !d || m < 1 || m > 12) return String(dateKey || '');
+  return `${d} ${AR_MONTHS[m - 1]}`;
+}
+
+function randomRoomCode() {
+  const alphabet = 'abcdefghjkmnpqrstuvwxyz23456789';
+  let out = '';
+  const bytes = crypto.getRandomValues(new Uint8Array(8));
+  for (const byte of bytes) out += alphabet[byte % alphabet.length];
+  return out;
+}
+
+export async function nadwaRoomCode(env, dateKey) {
+  try {
+    const row = await env.DB.prepare('SELECT room_code FROM nadwa_episodes WHERE episode_date = ?').bind(dateKey).first();
+    return row?.room_code || '';
+  } catch {
+    return '';
+  }
+}
+
+async function nadwaHostId(env) {
+  const row = await env.DB.prepare(
+    'SELECT id FROM users WHERE is_owner = 1 AND deleted_at IS NULL ORDER BY created_at ASC LIMIT 1'
+  ).first();
+  return row?.id || '';
+}
+
+/** تفتح غرفة اللمة لو إحنا جوه وقت الحلقة و لسه مفيش غرفة. */
+export async function maybeOpenNadwaRoom(env) {
+  const settings = await getNadwaSettings(env);
+  const t = now();
+  const next = nextOccurrence(settings, t);
+  if (!next) return { opened: false, code: '' };
+  const state = nadwaState(settings, next, t);
+  const existing = await nadwaRoomCode(env, next.dateKey);
+  if (state.phase !== 'live' || existing) return { opened: false, code: existing };
+  const hostId = await nadwaHostId(env);
+  if (!hostId) return { opened: false, code: '' };
+  const code = randomRoomCode();
+  const title = `${settings.title} — ${episodeDateText(next.dateKey)}`;
+  await env.DB.prepare(
+    "INSERT INTO rooms (code, title, host_id, created_at, last_active_at, visibility) VALUES (?, ?, ?, ?, ?, 'public')"
+  )
+    .bind(code, title.slice(0, 60), hostId, t, t)
+    .run();
+  await env.DB.prepare(
+    `INSERT INTO nadwa_episodes (id, episode_date, topic, guest, room_code, created_at)
+     VALUES (?, ?, ?, ?, ?, ?)
+     ON CONFLICT(episode_date) DO UPDATE SET room_code = excluded.room_code`
+  )
+    .bind(newId(), next.dateKey, settings.topic || '', settings.guest || '', code, t)
+    .run();
+  return { opened: true, code, dateKey: next.dateKey, title };
 }
 
 // ===== صفحة الندوة العامة: /nadwa =====

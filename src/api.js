@@ -2,6 +2,7 @@
 import { seriesCardPng } from './card.js';
 import { chaptersText } from './count.js';
 import { sendPushToUser, pushPublicKey } from './push.js';
+import { maybeOpenNadwaRoom } from './nadwa.js';
 import {
   json,
   fail,
@@ -30,7 +31,24 @@ import {
 import { NEWS_CATEGORIES, NEWS_SOURCES, getNewsSettings, getTrends, newsFor, recordNewsClick, refreshNews } from './news.js';
 import { nadwaInfo, nadwaSettingsUpdate, nadwaReaderSignup, nadwaReaderDelete, nadwaReaders, nadwaArchive, maybeSendNadwaReminders } from './nadwa.js';
 
-const POST_MAX = 20000;           // أقصى طول منشور (فصول الكتب)
+const POST_MAX = 20000;           // أقصى طول منشور جوه سلسلة (فصول الكتب)
+const PLAIN_POST_MAX = 1000;      // أقصى طول منشور عادي بدون سلسلة
+const CHAPTERS_PER_DAY = 10;      // أقصى عدد فصول في اليوم لأي حساب
+
+// بداية اليوم الحالي بتوقيت القاهرة (مللي ثانية UTC)
+function cairoDayStartMs(nowMs = Date.now()) {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).format(new Date(nowMs));
+  const [y, m, d] = parts.split('-').map(Number);
+  // منتصف ليل القاهرة = منتصف ليل UTC ناقص الإزاحة الحالية
+  const guess = Date.UTC(y, m - 1, d, 0, 0, 0);
+  const offsetText = new Intl.DateTimeFormat('en-US', { timeZone: 'Africa/Cairo', timeZoneName: 'shortOffset' })
+    .formatToParts(new Date(guess)).find((p) => p.type === 'timeZoneName')?.value || 'GMT+2';
+  const match = /GMT([+-])(\d{1,2})(?::(\d{2}))?/.exec(offsetText);
+  const offsetMs = match ? (match[1] === '-' ? -1 : 1) * ((Number(match[2]) * 60 + Number(match[3] || 0)) * 60000) : 7200000;
+  return guess - offsetMs;
+}
 // D1 بحد 2,000,000 بايت للصف، و base64 بياخد 1.37 من حجم الصورة تقريباً.
 // فالسقف على طول النص المخزّن نفسه، مش على حجم الصورة بس.
 const POST_IMAGE_MAX_B64 = 1600000;      // ≈ 1.2 ميجا صورة بعد الترميز
@@ -74,7 +92,7 @@ async function currentUser(request, env) {
   const session = await readSession(token, env.SESSION_SECRET);
   if (!session) return null;
   return env.DB.prepare(
-    `SELECT id, handle, username, display_name, bio, created_at, role, status, hidden_from_stats, is_owner, private_account, dm_policy, notify_prefs, ((users.is_owner = 1 OR users.verified = 1 OR EXISTS(SELECT 1 FROM verifications v WHERE v.user_id = users.id AND v.status = 'active' AND v.period_end > (strftime('%s','now') * 1000)))) AS verified, ${BADGE_SQL('users')} AS badge, deleted_at
+    `SELECT id, handle, username, display_name, bio, created_at, role, status, hidden_from_stats, is_owner, can_series, private_account, dm_policy, notify_prefs, ((users.is_owner = 1 OR users.verified = 1 OR EXISTS(SELECT 1 FROM verifications v WHERE v.user_id = users.id AND v.status = 'active' AND v.period_end > (strftime('%s','now') * 1000)))) AS verified, ${BADGE_SQL('users')} AS badge, deleted_at
      FROM users WHERE id = ?`
   )
     .bind(session.uid)
@@ -855,9 +873,27 @@ async function createPost(request, env) {
   // المنشور ممكن يكون صورة أو فيديو بدون نص، فالنص هنا اختياري — بس بشرط وجود ميديا
   const text = cleanTextOptional(body.text, POST_MAX);
   if (!text && body.media !== true) throw new HttpError(400, 'text_required', 'لا يمكن نشر منشور فارغ.');
+  // النشر في السلاسل و النصوص الطويلة: للكتّاب (شارة can_series) بس
+  const wantsSeries = Boolean(body.parent_id) || Boolean(cleanOptionalSeries(body.series_title));
+  if ((wantsSeries || text.length > PLAIN_POST_MAX) && !user.can_series) {
+    throw new HttpError(403, 'series_forbidden', 'النشر في السلاسل و النصوص الطويلة متاح لحسابات الكتّاب فقط.');
+  }
+  if (!wantsSeries && text.length > PLAIN_POST_MAX) {
+    throw new HttpError(400, 'text_too_long_plain', 'النص أطول من حد المنشور العادي. اختر سلسلة لنشر نص طويل.');
+  }
 
   let parentId = null;
   if (body.parent_id) {
+    // حد أقصى 10 فصول في اليوم لأي حساب
+    const dayStart = cairoDayStartMs();
+    const today = await env.DB.prepare(
+      'SELECT count(*) AS c FROM posts WHERE user_id = ? AND parent_id IS NOT NULL AND created_at >= ? AND deleted_at IS NULL'
+    )
+      .bind(user.id, dayStart)
+      .first();
+    if ((today?.c || 0) >= CHAPTERS_PER_DAY) {
+      throw new HttpError(400, 'daily_chapter_limit', 'تجاوزت حد النشر اليومي للفصول.');
+    }
     const parent = await env.DB.prepare(
       'SELECT id, parent_id FROM posts WHERE id = ? AND deleted_at IS NULL'
     )
@@ -1494,6 +1530,9 @@ async function editPost(request, env, postId) {
   const hasMedia = (post.images || 0) > 0 || (post.videos || 0) > 0;
   const text = hasMedia ? cleanTextOptional(body.text, POST_MAX) : cleanText(body.text, POST_MAX);
   if (post.user_id !== user.id) throw new HttpError(403, 'forbidden', 'لا يمكنك تعديل منشور ليس لك.');
+  if (text.length > PLAIN_POST_MAX && !user.can_series) {
+    throw new HttpError(403, 'series_forbidden', 'النصوص الطويلة متاحة لحسابات الكتّاب فقط.');
+  }
   if (post.repost_of) throw new HttpError(400, 'cannot_edit', 'إعادة النشر لا تُعدَّل. احذفها و أعد النشر.');
   const chapterTitle = body.chapter_title === undefined ? null : cleanOptionalSeries(body.chapter_title);
   const textChanged = post.text !== text;
@@ -3442,6 +3481,29 @@ async function adminStats(request, env) {
   return json({ stats: row });
 }
 
+/** قايمة الكتّاب اللي عندهم شارة النشر في السلاسل. */
+async function adminSeriesWriters(request, env) {
+  await requireAdmin(request, env);
+  const { results } = await env.DB.prepare(
+    `SELECT id, display_name, handle, username, created_at
+     FROM users WHERE can_series = 1 AND deleted_at IS NULL ORDER BY display_name ASC LIMIT 200`
+  ).all();
+  return json({ writers: results || [] });
+}
+
+/** إعطاء/سحب شارة الكاتب. */
+async function adminSetSeriesWriter(request, env, userId) {
+  await requireAdmin(request, env);
+  const body = await readJson(request);
+  const enabled = body.enabled ? 1 : 0;
+  const target = await env.DB.prepare('SELECT id, display_name FROM users WHERE id = ? AND deleted_at IS NULL')
+    .bind(userId)
+    .first();
+  if (!target) throw new HttpError(404, 'not_found', 'المستخدم غير موجود.');
+  await env.DB.prepare('UPDATE users SET can_series = ? WHERE id = ?').bind(enabled, userId).run();
+  return json({ ok: true, user_id: userId, can_series: enabled });
+}
+
 async function adminUsers(request, env, url) {
   await requireAdmin(request, env);
   const q = (url.searchParams.get('q') || '').trim();
@@ -3465,7 +3527,7 @@ async function adminUsers(request, env, url) {
   filters.push('u.deleted_at IS NULL');
 
   const { results } = await env.DB.prepare(
-    `SELECT u.id, u.display_name, u.handle, u.username, u.role, u.status, u.verified, u.is_owner,
+    `SELECT u.id, u.display_name, u.handle, u.username, u.role, u.status, u.verified, u.is_owner, u.can_series,
             ${BADGE_SQL('u')} AS badge, u.badge AS badge_raw, u.created_at, u.last_seen_at,
             (SELECT count(*) FROM posts p WHERE p.user_id = u.id AND p.deleted_at IS NULL) AS posts,
             (SELECT count(*) FROM avatars a WHERE a.user_id = u.id) AS has_avatar,
@@ -4807,6 +4869,14 @@ export async function handleApi(request, env, ctx, url) {
 
     // الغرف
     // ===== ندوة الخميس =====
+    // تشغيل يدوي لمهمة اللمة (للإدارة): فتح الغرفة + التذكيرات — نفس اللي الكرون بيعمله
+    if (path === '/api/nadwa/tick' && method === 'POST') {
+      await requireAdmin(request, env);
+      const opened = await maybeOpenNadwaRoom(env);
+      const reminders = await maybeSendNadwaReminders(env);
+      return json({ opened, reminders });
+    }
+
     if (path === '/api/nadwa' && method === 'GET') {
       let viewer = null;
       try {
@@ -5020,6 +5090,9 @@ export async function handleApi(request, env, ctx, url) {
       return await adminContactAction(request, env, adminContactMatch[1], adminContactMatch[2]);
     }
     if (path === '/api/admin/users' && method === 'GET') return await adminUsers(request, env, url);
+    if (path === '/api/admin/series-writers' && method === 'GET') return await adminSeriesWriters(request, env);
+    const writerMatch = /^\/api\/admin\/users\/([\w-]{8,64})\/series$/.exec(path);
+    if (writerMatch && method === 'POST') return await adminSetSeriesWriter(request, env, writerMatch[1]);
     if (path === '/api/admin/badges/log' && method === 'GET') return await adminBadgeLog(request, env);
     const adminUserMatch = /^\/api\/admin\/users\/([\w-]{8,64})$/.exec(path);
     if (adminUserMatch && method === 'GET') return await adminUserActivity(request, env, adminUserMatch[1]);

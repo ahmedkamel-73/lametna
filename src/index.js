@@ -4,7 +4,7 @@ import { handleApi } from './api.js';
 import { readSession, tokenFrom } from './auth.js';
 import { json, fail } from './util.js';
 import { RoomDO } from './room.js';
-import { getNadwaSettings, nextOccurrence, nadwaCardPath, nadwaShareText, nadwaTimeText, nadwaState, WEEKDAY_NAMES } from './nadwa.js';
+import { getNadwaSettings, nextOccurrence, nadwaCardPath, nadwaShareText, nadwaTimeText, nadwaState, WEEKDAY_NAMES, maybeSendNadwaReminders, maybeOpenNadwaRoom, nadwaRoomCode } from './nadwa.js';
 
 export { RoomDO };
 
@@ -420,6 +420,9 @@ export default {
   // تحديث دوري للأخبار (كل 15 دقيقة) عشان الكاش يفضل طازج.
   async scheduled(event, env, ctx) {
     ctx.waitUntil(refreshNews(env).catch(() => {}));
+    // اللمة الأسبوعية: تذكيرات قبلها بيوم و قبلها ساعة، و فتح الغرفة في ميعادها
+    ctx.waitUntil(maybeSendNadwaReminders(env).catch(() => {}));
+    ctx.waitUntil(maybeOpenNadwaRoom(env).catch(() => {}));
   },
 
   async fetch(request, env, ctx) {
@@ -532,6 +535,7 @@ async function renderNadwaPage(request, env) {
     : '';
   const timeText = next ? nadwaTimeText(settings.startMinute) : '';
   const state = nadwaState(settings, next);
+  const roomCode = next ? await nadwaRoomCode(env, next.dateKey) : '';
   const phase = state.phase;
   const dayName = WEEKDAY_NAMES[settings.weekday] || 'الخميس';
   const closedLabel = `تفتح ${dayName} ${timeText}`;
@@ -605,9 +609,11 @@ async function renderNadwaPage(request, env) {
     ${phase === 'before' && next ? `<p class="countdown" id="countdown" data-at="${next.startsAt}">—</p>` : ''}
     ${settings.guest ? `<p class="guest">ضيف الأسبوع: ${escapeHtml(settings.guest)}</p>` : ''}
     <div class="row">
-      ${phase === 'live'
-        ? '<a class="btn primary" href="/?nadwa=1">ادخل الندوة</a>'
-        : `<button class="btn primary" type="button" disabled>${escapeHtml(closedLabel)}</button>`}
+      ${phase === 'live' && roomCode
+        ? `<a class="btn primary" href="/#room/${escapeHtml(roomCode)}">ادخل اللمة</a>`
+        : phase === 'live'
+          ? '<button class="btn primary" type="button" disabled>الغرفة تُفتح الآن — حدّث الصفحة بعد دقيقة</button>'
+          : `<button class="btn primary" type="button" disabled>${escapeHtml(closedLabel)}</button>`}
       <a class="btn ghost" id="share-fb" href="https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(url)}" target="_blank" rel="noopener">شارك على فيسبوك</a>
       <button class="btn ghost" id="copy-link" type="button">نسخ الرابط</button>
     </div>

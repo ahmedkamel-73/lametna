@@ -293,6 +293,7 @@ $('#login-form').addEventListener('submit', async (event) => {
       }
     }
     state.me = data.user;
+    applySeriesVisibility();
     showApp();
     loadSeries();
     applySharedPayload();
@@ -630,34 +631,52 @@ $('#composer-photo-file').addEventListener('change', async (event) => {
   }
 });
 
-const POST_LIMIT = 1000;
+const POST_LIMIT = 20000;      // حد المنشور جوه سلسلة (نفس POST_MAX على السيرفر)
+const PLAIN_LIMIT = 1000;      // حد المنشور العادي بدون سلسلة
+const PLAIN_TOO_LONG = 'النص أطول من حد المنشور العادي. اختر سلسلة لنشر نص طويل.';
+
+// الحد بيتغيّر حسب اختيار السلسلة في الكومبوزر
+function currentPostLimit() {
+  const select = $('#composer-series-select');
+  const value = select ? select.value : '';
+  return value ? POST_LIMIT : PLAIN_LIMIT;
+}
+
+function applyPostLimit() {
+  const limit = currentPostLimit();
+  for (const box of composerBoxes()) box.maxLength = limit;
+  updateCounter();
+}
 const REPLY_LIMIT = 500;
 
-// العداد يظهر في آخر 100 حرف فقط، و يتلوّن بلون تحذيري.
+// العداد يظهر في آخر 10% من الحد بس، و يتلوّن لما يقرّب، و الأحمر لما يتعدى الحد.
 function paintCounter(node, used, limit) {
   if (!node) return;
   const remaining = limit - used;
-  if (remaining > 100) {
+  if (remaining > Math.floor(limit * 0.1)) {
     node.hidden = true;
     node.classList.remove('warn', 'over');
     return;
   }
   node.hidden = false;
   node.textContent = `${used} / ${limit}`;
-  node.classList.toggle('warn', remaining <= 100);
+  node.classList.toggle('warn', remaining <= Math.floor(limit * 0.05));
   node.classList.toggle('over', remaining < 0);
 }
 
 function updateCounter() {
   const boxes = composerBoxes();
   const used = boxes.reduce((sum, box) => sum + box.value.length, 0);
-  const limit = boxes.length * POST_LIMIT;
+  const perPost = currentPostLimit();
+  const limit = boxes.length * perPost;
   paintCounter($('#composer-count'), used, limit);
   const submit = $('#post-submit');
   if (submit) {
     const over = used > limit;
     submit.disabled = over;
-    submit.title = over ? `النص أطول من الحد المسموح (${limit} حرفًا).` : '';
+    submit.title = over
+      ? (perPost === PLAIN_LIMIT ? PLAIN_TOO_LONG : `النص أطول من الحد المسموح (${limit} حرفًا).`)
+      : '';
   }
 }
 
@@ -666,7 +685,7 @@ $('#composer-fields').addEventListener('input', updateCounter);
 $('#thread-add').addEventListener('click', () => {
   const box = el('textarea', {
     class: 'composer-input',
-    maxlength: '1000',
+    maxlength: String(currentPostLimit()),
     rows: '2',
     placeholder: 'أكمل التسلسل…',
     dir: 'auto',
@@ -685,7 +704,7 @@ function resetComposer() {
   fields.replaceChildren(
     el('textarea', {
       class: 'composer-input',
-      maxlength: '1000',
+      maxlength: String(currentPostLimit()),
       rows: '2',
       placeholder: 'ما الذي يحدث؟',
       dir: 'auto',
@@ -761,6 +780,18 @@ async function loadSeries() {
   syncSeriesFields();
 }
 
+// صف السلسلة يظهر لأصحاب شارة الكاتب بس (و السيرفر بيفرضها كمان)
+function applySeriesVisibility() {
+  const block = $('#composer-series');
+  if (block) block.hidden = !state.me?.can_series;
+  const editSelect = $('#edit-thread');
+  const editLabel = document.querySelector('label[for="edit-thread"]');
+  const editHint = $('#edit-thread-hint');
+  if (editSelect) editSelect.hidden = !state.me?.can_series;
+  if (editLabel) editLabel.hidden = !state.me?.can_series;
+  if (editHint) editHint.hidden = !state.me?.can_series;
+}
+
 function syncSeriesFields() {
   const select = $('#composer-series-select');
   const titleInput = $('#composer-series-title');
@@ -773,7 +804,7 @@ function syncSeriesFields() {
   if (value !== 'new') titleInput.value = '';
 }
 
-$('#composer-series-select')?.addEventListener('change', syncSeriesFields);
+$('#composer-series-select')?.addEventListener('change', () => { syncSeriesFields(); applyPostLimit(); });
 $('#composer-series-select')?.addEventListener('focus', () => { if (!userSeries.length) loadSeries(); });
 
 $('#post-submit').addEventListener('click', async () => {
@@ -782,6 +813,12 @@ $('#post-submit').addEventListener('click', async () => {
     .map((box) => box.value.trim())
     .filter(Boolean);
   const hasMedia = !!(state.pendingVideo || state.pendingImage || state.pendingAudio);
+  const seriesValue = $('#composer-series-select') ? $('#composer-series-select').value : '';
+  const tooLongPlain = !seriesValue && texts.some((text) => text.length > PLAIN_LIMIT);
+  if (tooLongPlain) {
+    toast(PLAIN_TOO_LONG, true);
+    return;
+  }
   if (!texts.length && !hasMedia) {
     toast('اكتب نصًا أو أضف صورة أو فيديو أو تسجيلًا صوتيًا قبل النشر.', true);
     return;
@@ -3020,14 +3057,22 @@ function openEditSheet(post) {
   }
 }
 
+function editLimit() {
+  return editingPost && editingPost.parent_id ? POST_LIMIT : PLAIN_LIMIT;
+}
+
 function updateEditCount() {
   const box = $('#edit-text');
-  paintCounter($('#edit-count'), box.value.length, POST_LIMIT);
+  const limit = editLimit();
+  box.maxLength = limit;
+  paintCounter($('#edit-count'), box.value.length, limit);
   const save = $('#edit-save');
   if (save) {
-    const over = box.value.length > POST_LIMIT;
+    const over = box.value.length > limit;
     save.disabled = over;
-    save.title = over ? `النص أطول من الحد المسموح (${POST_LIMIT} حرفًا).` : '';
+    save.title = over
+      ? (limit === PLAIN_LIMIT ? PLAIN_TOO_LONG : `النص أطول من الحد المسموح (${limit} حرفًا).`)
+      : '';
   }
 }
 
@@ -4420,6 +4465,18 @@ async function renderAdminUsers(body) {
 
   body.append(el('div', { class: 'admin-badges-bar' }, search, filter));
 
+  // قايمة الحسابات المسموح لها بالسلاسل (صلاحية داخلية، مش شارة ظاهرة)
+  try {
+    const writers = await api('/api/admin/series-writers');
+    const names = (writers.writers || []).map((w) => w.display_name).filter(Boolean);
+    body.append(el('p', {
+      class: 'hint admin-writers',
+      text: names.length ? `مسموح لهم بالسلاسل (${names.length}): ${names.join(' · ')}` : 'لا يوجد حساب مسموح له بالسلاسل حتى الآن.',
+    }));
+  } catch {
+    /* القايمة مش حرجة */
+  }
+
   if (!data.users.length) {
     body.append(el('p', { class: 'hint', text: 'لا يوجد مستخدمون مطابقون لهذا البحث.' }));
   }
@@ -4498,7 +4555,22 @@ async function renderAdminUsers(body) {
                 type: 'button',
                 text: user.role === 'admin' ? 'إزالة الإدارة' : 'اجعله مشرفًا',
                 onclick: () => adminUserSet(user.id, { role: user.role === 'admin' ? 'user' : 'admin' }),
-              })
+              }),
+          el('button', {
+            class: `btn small${user.can_series ? ' primary' : ''}`,
+            type: 'button',
+            text: user.can_series ? 'السلاسل: مسموح' : 'السلاسل: موقوف',
+            title: user.can_series ? 'إيقاف السماح بالسلاسل و النصوص الطويلة لهذا الحساب' : 'السماح لهذا الحساب بالسلاسل و النصوص الطويلة',
+            onclick: async () => {
+              try {
+                await api(`/api/admin/users/${user.id}/series`, { method: 'POST', body: { enabled: !user.can_series } });
+                toast(user.can_series ? 'تم إيقاف السماح بالسلاسل' : 'تم السماح بالسلاسل');
+                renderAdminUsers(body);
+              } catch (error) {
+                toast(error.message, true);
+              }
+            },
+          })
         )
       )
     );
