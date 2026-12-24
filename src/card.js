@@ -28,35 +28,67 @@ function escapeXml(value) {
     .replace(/"/g, '&quot;');
 }
 
-/** تقسيم النص على سطور بعدد حروف تقريبي لكل سطر */
-function wrapText(text, maxChars, maxLines) {
-  const words = String(text || '').replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
+// عرض تقديري للحرف نسبةً لحجم الخط. عربي أعرض قليلًا من لاتيني، و بناخد الأسوأ.
+const CHAR_W = 0.6;
+
+/**
+ * تخطيط العنوان على الكارت: الحجم يتقلّص لحد ما أطول كلمة تدخل في العرض المتاح،
+ * و الكلمات الطويلة جدًا (زي الروابط) بتتقسم بدل ما تطلع بره الكارت.
+ */
+function layoutTitle(rawTitle, avail, maxLines = 3) {
+  const clean = String(rawTitle || '').replace(/\s+([:،.؛!؟])/g, '$1').trim();
+  const words = clean.split(/\s+/).filter(Boolean);
+  const base = words.length >= 12 ? 64 : 100;
+  const minSize = 36;
+  let size = base;
+
+  // أطول كلمة: لازم تدخل في سطر واحد
+  const longest = words.reduce((max, word) => Math.max(max, word.length), 0);
+  if (longest > 0) size = Math.min(size, Math.floor(avail / (CHAR_W * longest)));
+  size = Math.max(minSize, Math.min(base, size));
+
+  const maxChars = Math.max(8, Math.floor(avail / (CHAR_W * size)));
+  // لو لسه فيه كلمة أطول من السطر عند أقل حجم: نقسمها بمقاطع
+  const tokens = [];
+  for (const word of words) {
+    if (word.length <= maxChars) {
+      tokens.push(word);
+      continue;
+    }
+    for (let i = 0; i < word.length; i += maxChars) tokens.push(word.slice(i, i + maxChars));
+  }
+
   const lines = [];
   let line = '';
-  for (const word of words) {
-    const next = line ? `${line} ${word}` : word;
+  for (const token of tokens) {
+    const next = line ? `${line} ${token}` : token;
     if (next.length > maxChars && line) {
       lines.push(line);
-      line = word;
-      if (lines.length === maxLines) break;
+      line = token;
     } else {
       line = next;
     }
   }
-  if (lines.length < maxLines && line) lines.push(line);
-  return lines.slice(0, maxLines);
+  if (line) lines.push(line);
+
+  if (lines.length > maxLines) {
+    const kept = lines.slice(0, maxLines);
+    kept[maxLines - 1] = `${kept[maxLines - 1].replace(/\s+$/, '')}…`;
+    return { lines: kept, size };
+  }
+  return { lines, size };
 }
 
 function buildCoverSvg({ title, series, author, cover }) {
   const clean = String(title || '').replace(/\s+([:،.؛!؟])/g, '$1');
-  const lines = wrapText(clean, 14, 3);
-  const size = lines.length >= 3 ? 64 : lines.length === 2 ? 80 : 100;
-  const lineHeight = Math.round(size * 1.32);
-  const centerY = 330;
-  const startY = centerY - ((lines.length - 1) * lineHeight) / 2 + size * 0.34;
   const coverH = 560;
   const coverW = Math.round((coverH * 2) / 3);
   const textRight = 1140;
+  const avail = textRight - (60 + coverW + 40);
+  const { lines, size } = layoutTitle(clean, avail, 3);
+  const lineHeight = Math.round(size * 1.32);
+  const centerY = 330;
+  const startY = centerY - ((lines.length - 1) * lineHeight) / 2 + size * 0.34;
   const titleSvg = lines
     .map((line, i) => `<text x="${textRight}" y="${startY + i * lineHeight}" text-anchor="end" font-family="Cairo" font-weight="700" font-size="${size}" fill="#ffffff">${escapeXml(line)}</text>`)
     .join('\n    ');
@@ -77,12 +109,11 @@ function buildCoverSvg({ title, series, author, cover }) {
 // الكارت من غير غلاف: نفس شبكة كارت الغلاف بالظبط، بس بخلفية كريمي و ألوان غامقة
 function buildSvg({ title, series, author }) {
   const clean = String(title || '').replace(/\s+([:،.؛!؟])/g, '$1');
-  const lines = wrapText(clean, 14, 3);
-  const size = lines.length >= 3 ? 64 : lines.length === 2 ? 80 : 100;
+  const textRight = 1140;
+  const { lines, size } = layoutTitle(clean, textRight - 60, 3);
   const lineHeight = Math.round(size * 1.32);
   const centerY = 330;
   const startY = centerY - ((lines.length - 1) * lineHeight) / 2 + size * 0.34;
-  const textRight = 1140;
   const titleSvg = lines
     .map((line, i) => `<text x="${textRight}" y="${startY + i * lineHeight}" text-anchor="end" font-family="Cairo" font-weight="700" font-size="${size}" fill="#241c12">${escapeXml(line)}</text>`)
     .join('\n    ');
@@ -112,7 +143,9 @@ async function loadFonts(env) {
 
 /** بيرسم كارت السلسلة و يخزنه في R2 عشان ما يترسمش كل مرة */
 export async function seriesCardPng(env, key, data) {
-  const cacheKey = `cards/v7-${key}.png`;
+  // نسخة الكارت: نرفعها لما يتغيّر الرسم أو الخط، عشان ما تتقدّمش صورة قديمة من الكاش
+const CARD_VERSION = 'v9';
+  const cacheKey = `cards/${CARD_VERSION}-${key}.png`;
   const cached = await env.MEDIA.get(cacheKey);
   if (cached) return new Uint8Array(await cached.arrayBuffer());
 

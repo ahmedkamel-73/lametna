@@ -398,9 +398,12 @@ async function renderReaderPage(request, env, code) {
   const description = descriptionFromText(bodyText, 150) || `فصل من ${first.display_name} — لمتنا`;
   const ogTitle = seriesTitle && firstChapter ? `${seriesTitle}: ${firstChapter}` : heading;
   const withImage = posts.find((item) => item.image_at);
+  // v= في رابط الكارت بيجبر فيسبوك و تيليجرام و واتساب يعيدوا سحب الصورة
+  // بدل ما يفضلوا على نسخة قديمة مخزّنة عندهم
+  const CARD_V = '9';
   const image = withImage
     ? `${origin}/api/post-image/${withImage.id}?v=${withImage.image_at}`
-    : `${origin}/api/series/card?c=${rootCode}`;
+    : `${origin}/api/series/card?c=${rootCode}&v=${CARD_V}`;
   const totalReplies = posts.reduce((sum, item) => sum + (item.reply_count || 0), 0);
   const imageAlt = seriesTitle ? `${seriesTitle} — ${firstChapter || 'فصل'}` : heading;
 
@@ -415,7 +418,7 @@ async function renderReaderPage(request, env, code) {
   const pageDescription = chapterPost
     ? (descriptionFromText(chapterPost.text.trim(), 150) || description)
     : description;
-  const pageImage = chapterPost ? `${origin}/api/series/card?c=${code}` : image;
+  const pageImage = chapterPost ? `${origin}/api/series/card?c=${code}&v=${CARD_V}` : image;
   const pageImageAlt = chapterPost
     ? (seriesTitle ? `${seriesTitle} — ${chapterName || `الفصل ${chapterIndex + 1}`}` : heading)
     : imageAlt;

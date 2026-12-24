@@ -5497,7 +5497,11 @@ export async function handleApi(request, env, ctx, url) {
             series: seriesLine,
             author: row.display_name || '',
             cover,
-          }).catch(() => null);
+          }).catch((error) => {
+            // فشل الرسم كان بيرجع كارت افتراضي في صمت؛ نسجّل السبب عشان يبان في اللوج
+            console.error('series_card_failed', error && error.message ? error.message : String(error));
+            return null;
+          });
           if (png) {
             return new Response(isHead ? null : png, {
               headers: {
