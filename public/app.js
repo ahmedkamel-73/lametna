@@ -2315,17 +2315,21 @@ function renderPost(post, { compact = false, chain = null, full = false } = {}) 
   const parts = [head];
   // منشور بصورة أو فيديو بس: ما بنحطش سطر نص فاضي
   if (post.text && post.text.trim()) {
-    // في الخط الزمني: أول 600 حرف بس + «اقرأ المزيد». في صفحة المنشور/السلسلة: النص كامل.
-    const FOLD = 600;
-    const tooLong = !full && !compact && post.text.length > FOLD + 80;
-    let shown = tooLong ? `${post.text.slice(0, FOLD).trim()}…` : post.text;
+    // في الخط الزمني: 4 سطور بس (قصّ بصري) + «اقرأ المزيد». في صفحة المنشور/السلسلة: النص كامل.
+    // القصّ عرض مش تعديل: النص كله موجود في الصفحة و في الرابط، ما بيتغيّرش حرف.
+    const FOLD_CHARS = 220;
+    // نفس القصّ في الردود المتسلسلة كمان: فصل طويل جوه سلسلة ما ياخدش الشاشة كلها
+    const tooLong = !full && post.text.length > FOLD_CHARS;
+    let shown = post.text;
     // لينك بيتحوّل لإمبيد: ما نعرضش نصه الخام فوق الفيديو
     const embedUrl = firstUrl(shown);
     if (embedUrl && videoEmbedFor(embedUrl)) {
       shown = shown.replace(embedUrl, '').replace(/\n{3,}/g, '\n\n').trim();
     }
     if (post.chapter_title) parts.push(el('p', { class: 'post-chapter', text: post.chapter_title }));
-    if (shown.trim()) parts.push(el('p', { class: 'post-text' }, ...textNodes(shown)));
+    if (shown.trim()) {
+      parts.push(el('p', { class: `post-text${tooLong ? ' post-text-clamped' : ''}` }, ...textNodes(shown)));
+    }
     if (tooLong) {
       const more = el('button', { class: 'read-more', type: 'button', text: 'اقرأ المزيد' });
       more.addEventListener('click', () => {

@@ -335,6 +335,14 @@ textarea { resize: vertical; min-height: 72px; }
 .post-author { font-weight: 600; }
 .post-time { color: var(--muted); font-size: .875rem; }
 .post-text { white-space: pre-wrap; overflow-wrap: anywhere; margin: .6rem 0 .5rem; }
+/* المنشور الطويل في الخط الزمني: 4 سطور + «اقرأ المزيد» (القصّ عرض، النص ما بيتغيّرش) */
+.post-text-clamped {
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
 /* عنوان الفصل داخل كارت المنشور */
 .post-chapter { margin: .55rem 0 0; font-size: .875rem; font-weight: 600; color: var(--brand-dark, #b45309); }
 /* صف مشاركة تحت المنشور: الرابط فقط */

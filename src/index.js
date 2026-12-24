@@ -128,8 +128,18 @@ function descriptionFromText(text, max = 180) {
   const flat = String(text || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
   if (flat.length <= max) return flat;
   const cut = flat.slice(0, max);
-  const space = cut.lastIndexOf(' ');
-  return `${(space > 40 ? cut.slice(0, space) : cut).trim()}…`;
+  // نفضّل نقف عند نهاية جملة أو فاصلة قريبة من الحد، عشان الوصف يبقى جملة مش مقطع
+  const stops = ['.', '!', '؟', '…', '،'];
+  let best = -1;
+  for (const stop of stops) {
+    const at = cut.lastIndexOf(stop);
+    if (at >= Math.floor(max * 0.45) && at > best) best = at + 1;
+  }
+  const body = best > 0 ? cut.slice(0, best) : (() => {
+    const space = cut.lastIndexOf(' ');
+    return space > 40 ? cut.slice(0, space) : cut;
+  })();
+  return `${body.trim().replace(/[،,؛;]+$/, '').trim()}…`;
 }
 
 
@@ -395,7 +405,7 @@ async function renderReaderPage(request, env, code) {
   const bodyText = seriesTitle
     ? first.text.trim()
     : first.text.slice(first.text.indexOf(firstLine) + firstLine.length).trim();
-  const description = descriptionFromText(bodyText, 150) || `فصل من ${first.display_name} — لمتنا`;
+  const description = descriptionFromText(bodyText, 100) || `فصل من ${first.display_name} — لمتنا`;
   const ogTitle = seriesTitle && firstChapter ? `${seriesTitle}: ${firstChapter}` : heading;
   const withImage = posts.find((item) => item.image_at);
   // v= في رابط الكارت بيجبر فيسبوك و تيليجرام و واتساب يعيدوا سحب الصورة
@@ -416,7 +426,7 @@ async function renderReaderPage(request, env, code) {
     ? (seriesTitle ? `${seriesTitle}: ${chapterName || `الفصل ${chapterIndex + 1}`}` : heading)
     : ogTitle;
   const pageDescription = chapterPost
-    ? (descriptionFromText(chapterPost.text.trim(), 150) || description)
+    ? (descriptionFromText(chapterPost.text.trim(), 100) || description)
     : description;
   const pageImage = chapterPost ? `${origin}/api/series/card?c=${code}&v=${CARD_V}` : image;
   const pageImageAlt = chapterPost
