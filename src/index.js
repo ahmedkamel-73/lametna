@@ -400,7 +400,7 @@ async function renderReaderPage(request, env, code) {
   const withImage = posts.find((item) => item.image_at);
   // v= في رابط الكارت بيجبر فيسبوك و تيليجرام و واتساب يعيدوا سحب الصورة
   // بدل ما يفضلوا على نسخة قديمة مخزّنة عندهم
-  const CARD_V = '9';
+  const CARD_V = '10';
   const image = withImage
     ? `${origin}/api/post-image/${withImage.id}?v=${withImage.image_at}`
     : `${origin}/api/series/card?c=${rootCode}&v=${CARD_V}`;

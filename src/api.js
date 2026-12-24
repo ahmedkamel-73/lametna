@@ -5494,7 +5494,8 @@ export async function handleApi(request, env, ctx, url) {
           const coverTag = cover ? `-${String(root.series_cover || '').replace(/[^a-z0-9]/gi, '').slice(-14)}` : '';
           const png = await seriesCardPng(env, `${root.short_code || code}-${encodeURIComponent(title).slice(0, 24)}${coverTag}`, {
             title,
-            series: seriesLine,
+            series: chapterNumber && seriesTitle ? seriesTitle : seriesLine,
+            chapterNo: chapterNumber || 0,
             author: row.display_name || '',
             cover,
           }).catch((error) => {
