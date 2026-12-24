@@ -424,8 +424,10 @@ async function renderReaderPage(request, env, code) {
     : imageAlt;
   const isSiteAccount = (first.display_name || '').trim() === 'لمتنا';
   const byline = isSiteAccount ? '' : `${first.display_name} · `;
+  // رقم الفصل في السطر الفرعي لازم يتبع الفصل المطلوب، مش يفضل «الفصل 1» على طول
+  const requestedChapterNumber = chapterPost ? chapterIndex + 1 : 1;
   const sub = seriesTitle
-    ? `${byline}الفصل 1 من «${seriesTitle}»${totalReplies ? ` · ${repliesText(totalReplies)}` : ''}`
+    ? `${byline}الفصل ${requestedChapterNumber} من «${seriesTitle}»${totalReplies ? ` · ${repliesText(totalReplies)}` : ''}`
     : `${byline}${posts.length > 1 ? chaptersText(posts.length) : 'منشور على لمتنا'}${totalReplies ? ` · ${repliesText(totalReplies)}` : ''}${posts.length > 1 ? ' · تنقّل بين الفصول من أسفل كل فصل' : ''}`;
   const cta = 'للرد أو المتابعة، أنشئ حساباً.';
   posts.forEach((item, index) => {
